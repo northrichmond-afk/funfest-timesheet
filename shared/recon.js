@@ -210,6 +210,7 @@ export const STATUS = {
   staff: { label: 'Paid (staff member)', cls: 'ok' },
   refunded: { label: 'Refunded', cls: 'muted' },
   notdue: { label: 'Not due', cls: 'muted' },
+  closed: { label: 'Closed (before reset)', cls: 'muted' },
 };
 
 /**
@@ -226,6 +227,14 @@ export function linkInfo(o) {
 }
 
 export const DISMISS_KEY = { site: '_bank', order_id: 0 };
+// Totals reset: orders up to and including this number per club are closed (override row site '_closed',
+// note = JSON { northrichmond: 2926, hounslow: 5951 }). They stay matched but count for nothing.
+export const CLOSED_KEY = { site: '_closed', order_id: 0 };
+export function closedUpTo(overrides = []) {
+  const o = overrides.find(x => x.site === CLOSED_KEY.site && +x.order_id === CLOSED_KEY.order_id);
+  try { return JSON.parse(o?.note || '{}'); } catch { return {}; }
+}
+
 export function dismissedIds(overrides = []) {
   const o = overrides.find(x => x.site === DISMISS_KEY.site && +x.order_id === DISMISS_KEY.order_id);
   try { return JSON.parse(o?.note || '{}').dismissed || []; } catch { return []; }
@@ -389,6 +398,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     payByOrder.get(k).push(p);
   }
   const ov = new Map(overrides.map(o => [`${o.site}|${o.order_id}`, o]));
+  const closed = closedUpTo(overrides);
 
   // A changed booking: the website cancels the old order and makes a new one with
   // previous_booking = the old order's booking_id. The payment stays on the old order, so carry
@@ -458,6 +468,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     else if (received + transit >= due - 0.01) status = 'transit';
     else if (received > 0) status = 'part';
     else status = age > grace ? 'missing' : 'pending';
+    if (+o.number && +o.number <= +(closed[o.site] || 0) && override?.status !== 'unpaid') status = 'closed';   // flagged unpaid: stays on the Missing list
     rows.push({ order: o, due, received, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
   }
 
@@ -469,7 +480,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   const dismissedCredits = credits.filter(c => dismissed.has(c.id));
   const unmatchedPayments = [...payByOrder.values()].flat().filter(p => toDay(p.created_at) >= from);
   const sum = (list, f) => pounds(list.reduce((a, x) => a + f(x), 0));
-  const due = rows.filter(r => !['refunded', 'notdue', 'staff'].includes(r.status));
+  const due = rows.filter(r => !['refunded', 'notdue', 'staff', 'closed'].includes(r.status));
   const totals = {
     orders: due.length,
     expected: sum(due, r => r.due),
