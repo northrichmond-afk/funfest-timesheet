@@ -1,0 +1,32 @@
+// Clubs come from the database (table `clubs`, migration 018). The rest of the app still uses the
+// lists it always has (SITES, CLUB_OPTIONS, CLUBS); loadClubs() fills them in place from the table,
+// so every page that imported them sees the clubs in the database. Without the table (or offline)
+// the built-in North Richmond / Hounslow values stay.
+import { SITES, SITE_URLS } from './recon.js';
+import { CLUB_OPTIONS } from './accidents.js';
+
+export let clubsLoaded = [];
+
+/** Read clubs from the database and update the shared lists. extra(club) lets a page add its own fields. */
+export async function loadClubs(sb, extra) {
+  let rows;
+  try {
+    const { data, error } = await sb.from('clubs').select('*').eq('active', true).order('sort').order('name');
+    if (error || !data?.length) return clubsLoaded;
+    rows = data;
+  } catch { return clubsLoaded; }
+  for (const k of Object.keys(SITES)) delete SITES[k];
+  for (const k of Object.keys(SITE_URLS)) delete SITE_URLS[k];
+  CLUB_OPTIONS.splice(0, CLUB_OPTIONS.length);
+  for (const c of rows) {
+    SITES[c.slug] = c.label || c.name;
+    SITE_URLS[c.slug] = String(c.website || '').replace(/\/+$/, '');
+    CLUB_OPTIONS.push([c.slug, c.label || c.name]);
+    extra?.(c);
+  }
+  clubsLoaded = rows;
+  return rows;
+}
+
+/** The WooCommerce orders page of a club's booking website. */
+export const ordersPage = website => `${String(website || '').replace(/\/+$/, '')}/wp-admin/admin.php?page=wc-orders`;

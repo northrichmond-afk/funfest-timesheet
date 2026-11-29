@@ -8,8 +8,21 @@
 //  • childcare vouchers / Childcare Grant: the voucher provider pays the club direct
 //  • anything else (e.g. a parent's own bank transfer for an order not paid through PonchoPay)
 
+// Clubs: built-in defaults, replaced at startup from the database by shared/clubs.js (loadClubs)
 export const SITES = { northrichmond: 'North Richmond', hounslow: 'Hounslow' };
-export const siteFromUrl = u => (/hounslow/i.test(u || '') ? 'hounslow' : /northrichmond|north-richmond/i.test(u || '') ? 'northrichmond' : '');
+export const SITE_URLS = { northrichmond: 'https://fun-fest.co.uk/northrichmond', hounslow: 'https://fun-fest.co.uk/hounslow' };
+/** Which club a booking-website address belongs to (e.g. PonchoPay's "integration.location"). */
+export const siteFromUrl = u => {
+  const s = String(u || '').toLowerCase().replace(/\/+$/, '');
+  if (!s) return '';
+  // the longest matching club website wins (https://x/abc before https://x)
+  const hit = Object.entries(SITE_URLS).filter(([, w]) => w && (s === w.toLowerCase() || s.startsWith(w.toLowerCase() + '/')))
+    .sort((a, b) => b[1].length - a[1].length)[0];
+  if (hit) return hit[0];
+  // a name instead of an address: match the club's slug or label
+  const flat = s.replace(/[^a-z]/g, '');
+  return Object.keys(SITES).find(k => flat.includes(k.replace(/[^a-z]/g, '')) || flat.includes(String(SITES[k]).toLowerCase().replace(/[^a-z]/g, ''))) || '';
+};
 const pounds = v => Math.round(Number(v || 0) * 100) / 100;
 const pence = v => Math.round(Number(v || 0)) / 100;
 const dayMs = 86400000;

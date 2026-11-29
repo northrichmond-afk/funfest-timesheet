@@ -42,6 +42,21 @@ export const CLUBS = {
 };
 export const CLUB_DEFAULTS = CLUBS.northrichmond;
 
+/** Replace the built-in clubs with the ones in the database (table clubs). */
+export function setClubsFromDb(rows) {
+  if (!rows?.length) return;
+  for (const k of Object.keys(CLUBS)) delete CLUBS[k];
+  for (const c of rows) {
+    CLUBS[c.slug] = {
+      ...COMMON, ...(c.details || {}),
+      label: c.label || c.name, name: c.name, base: String(c.website || '').replace(/\/+$/, ''),
+      fileTag: c.file_tag || (c.label || c.name).replace(/[^A-Za-z0-9]/g, ''),
+      premises: c.premises || '', ofsted: c.ofsted || '',
+    };
+  }
+  if (!CLUBS[clubId]) clubId = Object.keys(CLUBS)[0];
+}
+
 const getJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 const setJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 export const conn = () => ({ user: '', pass: '', ...getJSON(LS_CONN, {}) });
