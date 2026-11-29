@@ -368,8 +368,10 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
       r.state = t.covered >= net - 0.01 ? 'received' : t.covered > 0 ? 'part' : 'awaiting';
       if (r.state !== 'received') late.push({ p, s, r, w });
     }
-    // PonchoPay says it's in the bank, but the statements we have end before that date
-    if (r.state !== 'received' && r.state !== 'refunded' && s.inBank && toDay(s.inBank) > bankTo) r.state = r.state === 'part' ? 'part' : 'paidout';
+    // PonchoPay says it's in the bank, but the statements we have end before that date. Only card money goes
+    // through a PonchoPay payout; for Tax-Free Childcare and vouchers PonchoPay's "in bank" is just a mark someone
+    // set, so those stay missing until the money is found in the bank.
+    if (s.scheme === 'card' && r.state !== 'received' && r.state !== 'refunded' && s.inBank && toDay(s.inBank) > bankTo) r.state = r.state === 'part' ? 'part' : 'paidout';
     p.subs.push(r);
   }
   // Second pass: money that arrived late (after the usual window) and that no other booking claimed
