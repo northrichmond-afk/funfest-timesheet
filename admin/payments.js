@@ -7,6 +7,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
+import { RECENT_SRC } from '../shared/ppsync.js';
 import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 
@@ -210,8 +211,9 @@ export function bookmarklet() {
   const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(ADMIN_ORIGIN)};if(location.origin!=='${PP_ORIGIN}'){document.title='Open PonchoPay first';return}`
     + `let ready=false,data=null,sent=false;const w=window.open(A,'ffsync');const send=()=>{if(ready&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
     + `const h=e=>{if(e.origin!==O)return;if(e.data==='ff-ready'){ready=true;send()}if(e.data&&e.data.type==='ff-done'){document.title='Fun Fest sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='Fun Fest sync failed: '+e.data.message};addEventListener('message',h);`
-    + `const all=async p=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();out.push(...j.results);document.title='Fun Fest sync '+out.length;if(out.length>=j.total||!j.results.length)break}return out};`
-    + `try{const payments=await all('/api/payment/search?guaranteed=true');const payouts=await all('/api/payout/search');data={type:'ff-ponchopay',payments,payouts};send()}`
+    + RECENT_SRC
+    + `const C=new Date(Date.now()-365*864e5).toISOString().slice(0,10);`   // the last 12 months
+    + `try{const payments=await recent('/api/payment/search?guaranteed=true',C);const payouts=await recent('/api/payout/search',C);data={type:'ff-ponchopay',payments,payouts};send()}`
     + `catch(e){document.title='Fun Fest sync failed: '+e.message;console.error(e)}})()`;
   return 'javascript:' + encodeURIComponent(code);
 }
@@ -430,7 +432,8 @@ function render(view, settings, data, res) {
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
-            Add it once by dragging this to your bookmarks bar: <a class="btn small" id="pmBm" href="#">⭐ Fun Fest sync</a></div></td>
+            Add it once by dragging this to your bookmarks bar: <a class="btn small" id="pmBm" href="#">⭐ Fun Fest sync</a>
+            <br>It loads the last 12 months only. <b>Updated 29 Nov 2026:</b> delete the old bookmark and drag this one in again.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></td></tr>
         <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
