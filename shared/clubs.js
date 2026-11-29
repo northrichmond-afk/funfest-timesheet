@@ -12,8 +12,8 @@ export async function loadClubs(sb, extra) {
   let rows;
   try {
     const { data, error } = await sb.from('clubs').select('*').eq('active', true).order('sort').order('name');
-    if (error || !data?.length) return clubsLoaded;
-    rows = data;
+    if (error) return clubsLoaded;   // table not there yet: keep the built-in clubs
+    rows = data || [];               // a new franchisee may have none yet
   } catch { return clubsLoaded; }
   for (const k of Object.keys(SITES)) delete SITES[k];
   for (const k of Object.keys(SITE_URLS)) delete SITE_URLS[k];

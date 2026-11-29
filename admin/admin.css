@@ -29,3 +29,5 @@ button.stat.active { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink
 tr.hl-export td { background: #fef3c7; }
 tr.hl-export td:first-child { box-shadow: inset 4px 0 0 #f59e0b; }
 .pmNote { width: 100%; min-width: 160px; font-size: .85rem; resize: vertical; }
+ol.setup { list-style: none; padding: 0; line-height: 1.9; }
+ol.setup li.ok { color: #64748b; }

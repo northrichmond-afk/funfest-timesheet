@@ -292,6 +292,8 @@ async function refreshFromWebsite(club) {
 }
 
 export async function attendancePane(box, ctx, force = false) {
+  if (!CLUB_OPTIONS.length) { box.innerHTML = '<div class="card msg warn">Add your club first: <b>Clubs</b> tab.</div>'; return; }
+  if (!CLUB_OPTIONS.some(([k]) => k === reg.club)) reg.club = CLUB_OPTIONS[0][0];
   const head = `
     <div class="card">
       <div class="toolbar">
