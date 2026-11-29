@@ -5,6 +5,7 @@
 import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
 import { setClubsFromDb } from './invoice.js';
+import { loadOrg } from '../shared/org.js';
 
 const DETAIL_FIELDS = [
   ['phone', 'Phone (on invoices)'], ['email', 'Email (on invoices)'], ['sendFrom', 'Send invoices from (Gmail address)'],
@@ -108,6 +109,7 @@ function editOrg(ctx, org, after) {
     <div class="row"><label>Company number<input name="companyNo" value="${esc(d.companyNo || '')}"></label>
       <label>Phone<input name="phone" value="${esc(d.phone || '')}"></label></div>
     <label>Registered address<input name="address" value="${esc(d.address || '')}"></label>
+    <label>Send emails from (Gmail address)<input name="sendFrom" type="email" value="${esc(d.sendFrom || '')}" placeholder="the Google account you send invites and reminders from"></label>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
   dlg.showModal();
@@ -116,8 +118,9 @@ function editOrg(ctx, org, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const { error } = await sb.from('orgs').update({ name: f.name.trim(), brand: f.brand.trim() || 'Fun Fest',
-      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim() } }).eq('id', org.id);
+      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim(), sendFrom: f.sendFrom.trim() } }).eq('id', org.id);
     toast(error ? error.message : 'Business details saved');
+    if (!error) await loadOrg(sb);
     after();
   };
 }

@@ -9,6 +9,7 @@ import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
+import { fileBrand } from '../shared/org.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
@@ -488,7 +489,7 @@ function render(view, settings, data, res) {
     if (!text) data.overrides = data.overrides.filter(x => !(x.site === 'note:' + site && +x.order_id === +id));
     toast(text ? 'Note saved' : 'Note removed');
   });
-  $('pmCsv').onclick = () => download(`funfest-payments-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([
+  $('pmCsv').onclick = () => download(`${fileBrand()}-payments-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([
     ['Club', 'Order', 'PonchoPay reference', 'Order date', 'WooCommerce status', 'Parent', 'Email', 'Children', 'Due', 'Received', 'In transit', 'Card fees', 'Status', 'Paid by', 'Note', 'Admin notes'],
     ...rows.map(r => [SITES[r.order.site], r.order.number, r.payments.map(p => p.reference).join(', '), String(r.order.created_at).slice(0, 10), r.order.status, r.order.parent, r.order.email, r.order.children,
       r.due, r.received, r.transit, r.fees, STATUS[r.status].label,

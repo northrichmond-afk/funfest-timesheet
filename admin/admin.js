@@ -3,7 +3,7 @@ import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV } from '../shared/hours.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
-import { tabAdmin, ensureConn, setClubsFromDb } from './invoice.js';
+import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { CLUB_OPTIONS } from '../shared/accidents.js';
@@ -16,6 +16,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
+import { org, loadOrg, brand, fileBrand, defaultSender } from '../shared/org.js';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -78,7 +79,7 @@ async function boot() {
   document.getElementById('who').textContent = state.me.email;
   document.getElementById('nav').classList.remove('hidden');
   document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
-  await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb)]);
+  await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb), loadOrg(sb)]);
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
     listenForPonchoPay(() => go('payments'));
@@ -586,7 +587,7 @@ async function reportStaffList() {
   const $ = id => document.getElementById(id);
   $('slStatus').onchange = () => { f.status = $('slStatus').value; reportStaffList(); };
   let t; $('slQ').oninput = () => { clearTimeout(t); t = setTimeout(() => { f.q = $('slQ').value; reportStaffList().then(() => { const q = $('slQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 300); };
-  $('slCsv').onclick = () => download(`funfest-staff-list-${today()}.csv`, toCSV([
+  $('slCsv').onclick = () => download(`${fileBrand()}-staff-list-${today()}.csv`, toCSV([
     ['Name', 'Login email', 'Personal email', 'Phone', 'Address', 'Date of birth', 'DBS certificate number', 'DBS issue date', 'DBS Update Service ID', 'Update Service renewal date', 'DBS checked on', 'Status'],
     ...rows.map(r => [r.name, r.email, r.personal, r.phone, r.address, r.dob, r.dbs, r.issued, r.update, r.renewal, r.checked, r.s.status]),
   ]));
@@ -656,7 +657,7 @@ async function reportCritical() {
   const $ = id => document.getElementById(id);
   $('crStatus').onchange = () => { f.status = $('crStatus').value; reportCritical(); };
   view.querySelectorAll('[data-only]').forEach(b => b.onclick = () => { f.only = b.dataset.only; reportCritical(); });
-  $('crCsv').onclick = () => download(`funfest-missing-info-${today()}.csv`, toCSV([
+  $('crCsv').onclick = () => download(`${fileBrand()}-missing-info-${today()}.csv`, toCSV([
     ['Name', 'Status', 'Login email', 'Personal email', 'Phone', 'Start date', 'Date of birth', 'DBS certificate', 'Update Service ID', 'Update Service renewal', 'DBS expiry', 'DBS status check', 'Checked', 'Problems'],
     ...rows.map(r => [r.s.name, r.s.status, r.s.email, r.p.personal_email || '', r.p.phone || r.s.phone || '', r.p.start_date || '', r.p.date_of_birth || '', r.p.dbs_certificate_number || '', r.p.dbs_update_service_number || '', r.p.dbs_update_renewal_date || '', r.p.dbs_expiry_date || '', r.p.dbs_status || '', (r.p.dbs_status_checked_at || '').slice(0, 10), r.issues.map(x => x.text).join('; ')]),
   ]));
@@ -766,13 +767,13 @@ async function reportTimesheets() {
     const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
     set(first, addDays(next.toISOString().slice(0, 10), -1)); };
   $('print').onclick = () => window.print();
-  $('csvSum').onclick = () => download(`funfest-hours-${f.from}-to-${f.to}.csv`, toCSV([
+  $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
     ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay'],
     ...rows.map(r => { const s = state.staff.find(x => x.id === r.id) || {};
       return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), r.planned ? decimalHours(r.paid - r.planned) : '',
               r.late, r.early, s.hourly_rate ?? '', s.hourly_rate ? ((r.paid / 60) * s.hourly_rate).toFixed(2) : '']; }),
   ]));
-  $('csvDet').onclick = () => download(`funfest-shifts-${f.from}-to-${f.to}.csv`, toCSV([
+  $('csvDet').onclick = () => download(`${fileBrand()}-shifts-${f.from}-to-${f.to}.csv`, toCSV([
     ['Date', 'Staff', 'Email', 'Venue', 'Planned start', 'Planned end', 'Break mins', 'Actual start', 'Actual end', 'Paid hours', 'Status', 'Source', 'Notes'],
     ...detail.map(({ e, c }) => { const s = state.staff.find(x => x.id === e.staff_id) || {}; const p = e.planned_shifts;
       return [localDate(e.actual_start), s.name, s.email, siteName(e.site_id), p?.expected_start?.slice(0,5) ?? '', p?.expected_end?.slice(0,5) ?? '',
@@ -877,7 +878,7 @@ function renderStaffList() {
 function inviteText(s) {
   return `Hi ${s.name.split(' ')[0]},
 
-You've been added to the Fun Fest Timesheet app, which we use to record your shift times.
+You've been added to the ${brand()} Timesheet app, which we use to record your shift times.
 
 1. On your phone, open: ${INVITE_URL}
 2. Sign in, either:
@@ -890,7 +891,7 @@ At work, tap Start shift when you arrive at the venue and End shift when you lea
 
 Any problems, just let me know.
 
-Fun Fest`;
+${brand()}`;
 }
 
 // Invite text as HTML: the app link becomes a clickable hyperlink
@@ -898,12 +899,10 @@ function inviteHTML(text) {
   const link = `<a href="${INVITE_URL}">${INVITE_URL}</a>`;
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(text).split(esc(INVITE_URL)).join(link)}</div>`;
 }
-function inviteSender() {
-  try { return JSON.parse(localStorage.getItem('ff.invoice.club.northrichmond'))?.sendFrom || ''; } catch { return ''; }
-}
+function inviteSender() { return defaultSender(CLUBS); }
 
 function invite(s) {
-  const subject = 'Your Fun Fest Timesheet app';
+  const subject = `Your ${brand()} Timesheet app`;
   const text = inviteText(s);
   const mailto = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
   const wa = s.phone ? `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(text)}` : null;
@@ -936,7 +935,7 @@ function invite(s) {
     btn.disabled = true;
     try {
       const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
-      await sendGmail({ token, from: from || email, fromName: 'Fun Fest', to, subject: subj, text, html: inviteHTML(text) });
+      await sendGmail({ token, from: from || email, fromName: brand(), to, subject: subj, text, html: inviteHTML(text) });
       dlg.close();
       toast(`Invite emailed to ${to} ✓`, 5000);
     } catch (e) {

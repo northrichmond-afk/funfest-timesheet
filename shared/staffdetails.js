@@ -2,6 +2,7 @@
 // One definition drives the staff app form, the admin view/edit and the PDF in the staff folder.
 
 import { esc } from './ui.js';
+import { brand } from './org.js';
 
 // [column, label, type, extra]   types: text | textarea | email | tel | date | yesno
 export const SECTIONS = [
@@ -217,18 +218,18 @@ export const renewalRequestOpen = (p = {}, todayIso = new Date().toISOString().s
 export function renewalRequestEmail(name, appUrl) {
   const first = String(name || '').split(' ')[0] || 'there';
   return {
-    subject: 'Fun Fest: your DBS Update Service renewal date',
+    subject: `${brand()}: your DBS Update Service renewal date`,
     text: `Hi ${first},
 
 Please could you let us know when your DBS Update Service subscription is due for renewal (its expiry date)?
 
-You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the Fun Fest Timesheet app under My details › DBS:
+You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the ${brand()} Timesheet app under My details › DBS:
 ${appUrl}
 
 If your subscription has lapsed, please renew it, or tell us so we can arrange a new DBS check.
 
 Thank you,
-Fun Fest`,
+${brand()}`,
   };
 }
 
