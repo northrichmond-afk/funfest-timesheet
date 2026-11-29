@@ -241,7 +241,7 @@ async function fileSigned(ctx, ask) {
 
 // ═════════════════ Attending children ═════════════════
 
-const reg = { club: 'northrichmond', day: isoDay() };
+const reg = { club: 'northrichmond', day: isoDay(), autoNext: true, skipped: null };   // autoNext: on opening, jump to the next day with bookings
 const cache = {};   // `${club}|${day}` → { at, kids }
 
 // Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
@@ -271,6 +271,15 @@ async function bookedChildren(club, day, force) {
   return kids;
 }
 
+// The first day after `day` with any live booking at this club (null if none)
+async function nextBookedDay(club, day) {
+  const { data: lines } = await sb.from('booking_lines').select('day,order_id').eq('site', club).gt('day', day).eq('refunded', false).order('day').limit(300);
+  if (!lines?.length) return null;
+  const { data: ords } = await sb.from('recon_orders').select('order_id,status').eq('site', club).in('order_id', [...new Set(lines.map(l => l.order_id))]);
+  const live = new Set((ords || []).filter(o => !['cancelled', 'refunded', 'failed', 'trash', 'pending'].includes(o.status)).map(o => o.order_id));
+  return lines.find(l => live.has(l.order_id))?.day || null;
+}
+
 // "Refresh bookings": fetch orders changed on the website in the last 3 days into the database
 async function refreshFromWebsite(club) {
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
@@ -294,12 +303,13 @@ export async function attendancePane(box, ctx, force = false) {
       <div id="rgBody"><p class="muted">Loading bookings…</p></div>
     </div>`;
   box.innerHTML = head;
-  box.querySelector('#rgClub').onchange = (e) => { reg.club = e.target.value; attendancePane(box, ctx); };
-  box.querySelector('#rgDay').onchange = (e) => { reg.day = e.target.value || isoDay(); attendancePane(box, ctx); };
-  const step = n => { const [y, m, d] = reg.day.split('-').map(Number); reg.day = isoDay(new Date(y, m - 1, d + n)); attendancePane(box, ctx); };
+  const pick = () => { reg.autoNext = false; reg.skipped = null; };
+  box.querySelector('#rgClub').onchange = (e) => { reg.club = e.target.value; reg.autoNext = true; reg.skipped = null; reg.day = isoDay(); attendancePane(box, ctx); };
+  box.querySelector('#rgDay').onchange = (e) => { pick(); reg.day = e.target.value || isoDay(); attendancePane(box, ctx); };
+  const step = n => { pick(); const [y, m, d] = reg.day.split('-').map(Number); reg.day = isoDay(new Date(y, m - 1, d + n)); attendancePane(box, ctx); };
   box.querySelector('#rgPrev').onclick = () => step(-1);
   box.querySelector('#rgNext').onclick = () => step(1);
-  box.querySelector('#rgToday')?.addEventListener('click', () => { reg.day = isoDay(); attendancePane(box, ctx); });
+  box.querySelector('#rgToday')?.addEventListener('click', () => { pick(); reg.day = isoDay(); attendancePane(box, ctx); });
   box.querySelector('#rgReload').onclick = () => attendancePane(box, ctx, true);
   const body = box.querySelector('#rgBody');
   let kids, att;
@@ -309,12 +319,19 @@ export async function attendancePane(box, ctx, force = false) {
       sb.from('attendance').select('*').eq('club', reg.club).eq('day', reg.day),
     ]);
   } catch (e) { body.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; return; }
+  // opening on a day with no bookings: show the next day that has some
+  if (!kids.length && reg.autoNext) {
+    reg.autoNext = false;
+    const next = await nextBookedDay(reg.club, reg.day).catch(() => null);
+    if (next) { reg.skipped = reg.day; reg.day = next; return attendancePane(box, ctx); }
+  }
   const A = Object.fromEntries((att || []).map(r => [r.child_key, r]));
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
   const groups = ['All day', 'AM', 'PM', 'Day'].map(s => [s, kids.filter(k => k.session === s)]).filter(([, l]) => l.length);
   const label = { 'All day': 'All day (AM + PM)', AM: 'Morning only (AM)', PM: 'Afternoon only (PM)', Day: 'Booked' };
-  body.innerHTML = kids.length ? `
+  const skippedNote = reg.skipped ? `<p class="msg info small">No bookings on ${esc(new Date(reg.skipped + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}, so showing the next booked day: <b>${esc(new Date(reg.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b>.</p>` : '';
+  body.innerHTML = skippedNote + (kids.length ? `
     <div class="stats">
       <div class="stat"><div class="v">${kids.length}</div><div class="k">Booked</div></div>
       <div class="stat"><div class="v">${arrived - left}</div><div class="k">Here now</div></div>
@@ -333,7 +350,7 @@ export async function attendancePane(box, ctx, force = false) {
           <td>${r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
           <td><button class="small" data-par="${esc(k.key)}">👪 Parent</button></td></tr>`; }).join('')}
-      </table></div>`).join('')}` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`;
+      </table></div>`).join('')}` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
   const kid = key => kids.find(k => k.key === key);
   const save = async (k, patch) => {
