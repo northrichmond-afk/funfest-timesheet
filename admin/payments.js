@@ -307,6 +307,7 @@ function render(view, settings, data, res) {
   const rows = res.rows.filter(r => (!filter.site || r.order.site === filter.site)
     && (filter.status === 'all' ? true : filter.status === 'problems' ? problems(r) : filter.status === 'export' ? hl(r) : filter.status === 'paid' ? ['paid', 'staff'].includes(r.status) : r.status === filter.status)
     && (!q || [r.order.number, r.order.parent, r.order.email, r.order.children, noteOf(r), ...r.payments.map(p => p.reference)].join(' ').toLowerCase().includes(q)));
+  if (filter.status === 'all') rows.sort((a, b) => (+b.order.number || 0) - (+a.order.number || 0) || a.order.site.localeCompare(b.order.site));   // All: newest order number first
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000;
   const orderLink = o => `${CLUBS[o.site]?.base || ''}/wp-admin/admin.php?page=wc-orders&action=edit&id=${o.order_id}`;
   const paidBy = r => [
