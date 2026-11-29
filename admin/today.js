@@ -7,7 +7,7 @@ import { esc, toast } from '../shared/ui.js';
 import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS } from '../shared/accidents.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
-import { CLUBS, conn, wc, loadJsPDF, imageData } from './invoice.js';
+import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -244,21 +244,42 @@ async function fileSigned(ctx, ask) {
 const reg = { club: 'northrichmond', day: isoDay() };
 const cache = {};   // `${club}|${day}` → { at, kids }
 
+// Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
 async function bookedChildren(club, day, force) {
   const k = `${club}|${day}`;
-  if (!force && cache[k] && Date.now() - cache[k].at < 5 * 60000) return cache[k].kids;
-  const base = CLUBS[club].base;
-  const after = new Date(new Date(day + 'T00:00:00Z').getTime() - 180 * 864e5).toISOString().slice(0, 19);
-  const orders = [];
-  for (let page = 1; page <= 30; page++) {
-    const list = await wc(`/wp-json/wc/v3/orders?per_page=100&page=${page}&after=${after}&status=processing,completed,on-hold`
-      + '&_fields=id,number,status,billing,line_items,refunds', base);
-    orders.push(...list);
-    if (list.length < 100) break;
-  }
+  if (force) await refreshFromWebsite(club);
+  else if (cache[k] && Date.now() - cache[k].at < 5 * 60000) return cache[k].kids;
+  const { data: lines, error } = await sb.from('booking_lines').select('*').eq('site', club).eq('day', day).eq('refunded', false);
+  if (error) throw new Error(error.message);
+  const ids = [...new Set((lines || []).map(l => l.order_id))];
+  const { data: ords, error: e2 } = ids.length
+    ? await sb.from('recon_orders').select('order_id,number,status,parent,phone,email').eq('site', club).in('order_id', ids)
+    : { data: [] };
+  if (e2) throw new Error(e2.message);
+  // shape them like website orders so the same counting rules apply
+  const orders = (ords || []).map(o => ({
+    id: o.order_id, number: o.number, status: o.status,
+    billing: { first_name: o.parent || '', last_name: '', phone: o.phone || '', email: o.email || '' },
+    line_items: lines.filter(l => l.order_id === o.order_id).map(l => ({
+      id: l.line_id, name: l.activity,
+      meta_data: [['Date', l.day], ['Child', l.child], ['_child_id', l.child_id], ['Timeslot', l.slot], ['Timetable', l.timetable], ['_child_social_worker', l.social_worker]]
+        .filter(([, v]) => v).map(([key, value]) => ({ key, value })),
+    })),
+  }));
   const kids = childrenOnDay(orders, day);
   cache[k] = { at: Date.now(), kids };
   return kids;
+}
+
+// "Refresh bookings": fetch orders changed on the website in the last 3 days into the database
+async function refreshFromWebsite(club) {
+  const since = new Date(Date.now() - 3 * 864e5).toISOString();
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await sb.rpc('recon_sync_woo_page', { p_site: club, p_page: page, p_after: since });
+    if (error) throw new Error(error.message);
+    if (page >= data.pages || !data.saved) break;
+  }
+  Object.keys(cache).forEach(x => { if (x.startsWith(club + '|')) delete cache[x]; });
 }
 
 export async function attendancePane(box, ctx, force = false) {
@@ -270,7 +291,7 @@ export async function attendancePane(box, ctx, force = false) {
         ${reg.day !== isoDay() ? '<button type="button" id="rgToday">Today</button>' : ''}
         <button id="rgReload">↻ Refresh bookings</button>
       </div>
-      <div id="rgBody"><p class="muted">Loading bookings from the website…</p></div>
+      <div id="rgBody"><p class="muted">Loading bookings…</p></div>
     </div>`;
   box.innerHTML = head;
   box.querySelector('#rgClub').onchange = (e) => { reg.club = e.target.value; attendancePane(box, ctx); };
@@ -281,11 +302,6 @@ export async function attendancePane(box, ctx, force = false) {
   box.querySelector('#rgToday')?.addEventListener('click', () => { reg.day = isoDay(); attendancePane(box, ctx); });
   box.querySelector('#rgReload').onclick = () => attendancePane(box, ctx, true);
   const body = box.querySelector('#rgBody');
-  const c = conn();
-  if (!c.user || !c.pass) {
-    body.innerHTML = '<div class="msg warn">Connect this browser to the website first: <b>Invoices › Website connection</b> (the same login is used for both clubs).</div>';
-    return;
-  }
   let kids, att;
   try {
     [kids, { data: att }] = await Promise.all([
