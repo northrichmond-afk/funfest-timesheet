@@ -339,3 +339,14 @@ test('reconcile: a changed booking with a cancelled copy carries the payment to 
   const r = reconcile({ orders: [ord(1467, 'cancelled', 'A', null, '08:41'), ord(1469, 'cancelled', 'B', 'A', '11:46'), ord(1470, 'completed', 'B', 'A', '11:47')], payments: [pay], payouts: [po], bank }, { from: '2025-01-01', today: '2026-11-28' });
   assert.equal(r.rows.find(x => x.order.order_id === 1470).status, 'paid');
 });
+
+test('reconcile: orders up to the reset number are closed and left out of the totals', () => {
+  const ord = (id) => ({ site: 'northrichmond', order_id: id, number: String(id), status: 'completed', created_at: '2026-11-01T09:00:00Z', total: 40, refunded: 0 });
+  const overrides = [{ site: '_closed', order_id: 0, status: 'closed', note: JSON.stringify({ northrichmond: 2926 }) }];
+  const r = reconcile({ orders: [ord(2926), ord(2927)], overrides }, { today: '2026-11-29' });
+  const st = Object.fromEntries(r.rows.map(x => [x.order.order_id, x.status]));
+  assert.equal(st[2926], 'closed');
+  assert.equal(st[2927], 'missing');
+  assert.equal(r.totals.orders, 1);
+  assert.equal(r.totals.expected, 40);
+});

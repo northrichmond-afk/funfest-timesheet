@@ -7,7 +7,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
-import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
+import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 
 const ADMIN_ORIGIN = location.origin;
@@ -343,7 +343,7 @@ function render(view, settings, data, res) {
   }
   const FILTERS = [['problems', `Missing / part paid (${(counts.missing || 0) + (counts.part || 0)})`], ['pending', `Waiting (${counts.pending || 0})`], ['transit', `In transit (${counts.transit || 0})`],
     ...(exp ? [['export', `⚠️ Not in bank, from export (${res.rows.filter(hl).length})`]] : []),
-    ['paid', `Paid (${(counts.paid || 0) + (counts.staff || 0)})`], ['manual', `Marked paid (${counts.manual || 0})`], ['all', `All (${res.rows.length})`]];
+    ['paid', `Paid (${(counts.paid || 0) + (counts.staff || 0)})`], ['manual', `Marked paid (${counts.manual || 0})`], ...(counts.closed ? [['closed', `Closed (${counts.closed})`]] : []), ['all', `All (${res.rows.length})`]];
 
   view.innerHTML = `
     <div class="card">
@@ -357,6 +357,7 @@ function render(view, settings, data, res) {
       </div>
       <div class="toolbar">
         <label>From<input type="date" id="pmFrom" value="${esc(settings.start_date)}"></label>
+        <label title="Orders up to and including this number are closed: they don't count in the totals">Reset up to #<span class="daynav">${Object.entries(SITES).map(([k, l]) => `<input type="number" class="pmClosed" data-site="${k}" value="${esc(String(closedUpTo(data.overrides)[k] || ''))}" placeholder="${esc(l)}" title="${esc(l)}" style="width:6.5em">`).join('')}</span></label>
         <label>Club<select id="pmSite"><option value="">Both</option>${Object.entries(SITES).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Search<input id="pmQ" value="${esc(filter.q)}" placeholder="order, PP- ref, parent, child"></label>
         <button id="pmCsv">⬇️ CSV</button>
@@ -446,6 +447,13 @@ function render(view, settings, data, res) {
   view.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { filter.status = b.dataset.pf; render(view, settings, data, res); });
   $('pmSite').onchange = () => { filter.site = $('pmSite').value; render(view, settings, data, res); };
   $('pmQ').onchange = () => { filter.q = $('pmQ').value; render(view, settings, data, res); };
+  view.querySelectorAll('.pmClosed').forEach(i => i.onchange = async () => {
+    const cut = closedUpTo(data.overrides);
+    const v = parseInt(i.value, 10);
+    if (v > 0) cut[i.dataset.site] = v; else delete cut[i.dataset.site];
+    const { error } = await sb.from('recon_overrides').upsert({ ...CLOSED_KEY, status: 'closed', note: JSON.stringify(cut), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' });
+    if (error) toast(error.message); else { toast(`Totals reset: ${Object.entries(cut).map(([k, n]) => `${SITES[k]} up to #${n}`).join(', ') || 'none'}`); again(); }
+  });
   $('pmFrom').onchange = async () => {
     const { error } = await sb.from('recon_settings').update({ start_date: $('pmFrom').value || '2026-01-01' }).eq('id', 1);
     if (error) toast(error.message); else again();
