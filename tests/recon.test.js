@@ -359,3 +359,14 @@ test('reconcile: an order flagged unpaid stays missing after a totals reset', ()
   assert.equal(r.rows[0].status, 'missing');
   assert.equal(r.totals.missingAmount, 360);
 });
+
+test('siteFromUrl: club websites and names (clubs from the database)', async () => {
+  const { siteFromUrl, SITES, SITE_URLS } = await import('../shared/recon.js');
+  assert.equal(siteFromUrl('https://fun-fest.co.uk/northrichmond'), 'northrichmond');
+  assert.equal(siteFromUrl('https://fun-fest.co.uk/hounslow/'), 'hounslow');
+  assert.equal(siteFromUrl('Fun Fest Hounslow'), 'hounslow');
+  SITES.kingston = 'Kingston'; SITE_URLS.kingston = 'https://fun-fest.co.uk/kingston';
+  assert.equal(siteFromUrl('https://fun-fest.co.uk/kingston'), 'kingston');
+  delete SITES.kingston; delete SITE_URLS.kingston;
+  assert.equal(siteFromUrl(''), '');
+});
