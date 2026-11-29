@@ -468,7 +468,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     else if (received + transit >= due - 0.01) status = 'transit';
     else if (received > 0) status = 'part';
     else status = age > grace ? 'missing' : 'pending';
-    if (+o.number && +o.number <= +(closed[o.site] || 0)) status = 'closed';
+    if (+o.number && +o.number <= +(closed[o.site] || 0) && override?.status !== 'unpaid') status = 'closed';   // flagged unpaid: stays on the Missing list
     rows.push({ order: o, due, received, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
   }
 
