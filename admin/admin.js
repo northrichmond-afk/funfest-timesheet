@@ -5,6 +5,8 @@ import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
+import { tabClubs, tabFranchisees } from './clubs.js';
+import { CLUB_OPTIONS } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane } from './today.js';
 import { tabForms } from './forms.js';
@@ -76,7 +78,8 @@ async function boot() {
   document.getElementById('who').textContent = state.me.email;
   document.getElementById('nav').classList.remove('hidden');
   document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
-  await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb)]);   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
+  await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb)]);
+  sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
     listenForPonchoPay(() => go('payments'));
     return go('payments');
@@ -102,7 +105,7 @@ function go(tab) {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSites, settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: () => tabClubs({ sb, view, dlg, state, loadRef, editSite }), franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Today ────────────────────────────────────────────────────
@@ -229,7 +232,7 @@ let rotaWeek = mondayOf(today());
 let rotaSite = null;
 
 async function tabRota() {
-  if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Venues tab).</div>`; return; }
+  if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
   rotaSite = rotaSite || state.sites.find(s => s.active)?.id || state.sites[0].id;
   const days = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
   const { data: plans } = await sb.from('planned_shifts').select('*').gte('shift_date', days[0]).lte('shift_date', days[6]);
@@ -976,33 +979,16 @@ function editStaff(s, after = tabStaff) {
   };
 }
 
-// ── Venues (sites + geofences) ───────────────────────────────
+// ── Clubs and venues: see clubs.js (venue editor below is shared) ──
 
-async function tabSites() {
-  await loadRef();
-  view.innerHTML = `
-    <div class="card">
-      <h2>Venues</h2>
-      <p class="muted small">Staff can only start a shift within the venue's radius. 150 m suits most schools and halls; increase it for large sites or poor GPS.</p>
-      <div class="table-wrap"><table>
-        <tr><th>Name</th><th>Address</th><th>Location</th><th class="num">Radius</th><th>Status</th><th></th></tr>
-        ${state.sites.map(s => `<tr><td>${esc(s.name)}</td><td class="small">${esc(s.address || '')}</td>
-          <td class="small"><a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener">${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}</a></td>
-          <td class="num">${s.geofence_radius_m} m</td><td>${s.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Inactive</span>'}</td>
-          <td><button data-ed="${s.id}">Edit</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No venues yet.</td></tr>'}
-      </table></div>
-      <p><button class="primary" id="add">+ Add venue</button></p>
-    </div>`;
-  document.getElementById('add').onclick = () => editSite({ geofence_radius_m: 150, active: true });
-  view.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editSite(state.sites.find(s => s.id === b.dataset.ed)));
-}
-
-function editSite(s) {
+async function tabSites() { return go('sites'); }
+function editSite(s, after = tabSites) {
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>${s.id ? 'Edit venue' : 'Add venue'}</h2>
       <label>Name<input name="name" value="${esc(s.name || '')}" required placeholder="e.g. North Richmond"></label>
       <label>Address<input name="address" value="${esc(s.address || '')}"></label>
+      ${CLUB_OPTIONS.length ? `<label>Club<select name="club_slug">${CLUB_OPTIONS.map(([k, l]) => `<option value="${k}" ${s.club_slug === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
       <div class="row">
         <label>Latitude<input name="lat" type="number" step="any" value="${s.lat ?? ''}" required></label>
         <label>Longitude<input name="lng" type="number" step="any" value="${s.lng ?? ''}" required></label>
@@ -1030,11 +1016,11 @@ function editSite(s) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const row = { name: f.name, address: f.address || null, lat: +f.lat, lng: +f.lng,
-                  geofence_radius_m: +f.geofence_radius_m, active: f.active === 'true' };
+                  geofence_radius_m: +f.geofence_radius_m, active: f.active === 'true', ...(f.club_slug ? { club_slug: f.club_slug } : {}) };
     if (isNaN(row.lat) || isNaN(row.lng)) return toast('Latitude/longitude must be numbers');
     const { error } = s.id ? await sb.from('sites').update(row).eq('id', s.id) : await sb.from('sites').insert(row);
     toast(error ? error.message : 'Venue saved');
-    tabSites();
+    after();
   };
 }
 
