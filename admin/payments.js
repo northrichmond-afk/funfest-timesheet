@@ -150,8 +150,8 @@ async function readBank(ask, all = false) {
     const { data } = await sb.from('bank_tx').select('id').in('id', rows.slice(i, i + 150).map(r => r.id));
     (data || []).forEach(r => ids.add(r.id));
   }
-  if (rows.length) await upsertAll('bank_tx', rows, 'id');
-  await sb.from('recon_overrides').upsert({ ...FILES_KEY, status: 'files', note: JSON.stringify({ read: { ...seen, ...sigs } }), set_at: new Date().toISOString() }, { onConflict: 'site,order_id' });
+  if (rows.length) await upsertAll('bank_tx', rows, 'org_id,id');
+  await sb.from('recon_overrides').upsert({ ...FILES_KEY, status: 'files', note: JSON.stringify({ read: { ...seen, ...sigs } }), set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
   await sb.from('recon_settings').update({ bank_synced_at: new Date().toISOString() }).eq('id', 1);
   return { files: lists.length, skipped, rows: rows.length, added: rows.filter(r => !ids.has(r.id)).length, bad };
 }
@@ -451,7 +451,7 @@ function render(view, settings, data, res) {
     const cut = closedUpTo(data.overrides);
     const v = parseInt(i.value, 10);
     if (v > 0) cut[i.dataset.site] = v; else delete cut[i.dataset.site];
-    const { error } = await sb.from('recon_overrides').upsert({ ...CLOSED_KEY, status: 'closed', note: JSON.stringify(cut), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' });
+    const { error } = await sb.from('recon_overrides').upsert({ ...CLOSED_KEY, status: 'closed', note: JSON.stringify(cut), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
     if (error) toast(error.message); else { toast(`Totals reset: ${Object.entries(cut).map(([k, n]) => `${SITES[k]} up to #${n}`).join(', ') || 'none'}`); again(); }
   });
   $('pmFrom').onchange = async () => {
@@ -478,7 +478,7 @@ function render(view, settings, data, res) {
     const [site, id] = t.dataset.note.split('|');
     const text = t.value.trim();
     const { error } = text
-      ? await sb.from('recon_overrides').upsert({ site: 'note:' + site, order_id: +id, status: 'note', note: text, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' })
+      ? await sb.from('recon_overrides').upsert({ site: 'note:' + site, order_id: +id, status: 'note', note: text, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' })
       : await sb.from('recon_overrides').delete().eq('site', 'note:' + site).eq('order_id', +id);
     if (error) return toast(error.message);
     const k = `${site}|${id}`;
@@ -524,7 +524,7 @@ function render(view, settings, data, res) {
     if (undo) { await sb.from('recon_overrides').delete().eq('site', site).eq('order_id', +id); return again(); }
     const note = window.prompt(`Mark ${SITES[site]} order #${id} as paid. Note (e.g. "paid in cash 3 Mar"):`); // eslint-disable-line no-alert
     if (note === null) return;
-    const { error } = await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'paid', note: note.trim() || null, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' });
+    const { error } = await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'paid', note: note.trim() || null, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
     if (error) toast(error.message); else again();
   };
   view.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => mark(b.dataset.mark, false));
@@ -533,7 +533,7 @@ function render(view, settings, data, res) {
   const setDismissed = async (id, on) => {
     const ids = new Set(dismissedIds(data.overrides));
     if (on) ids.add(id); else ids.delete(id);
-    const { error } = await sb.from('recon_overrides').upsert({ ...DISMISS_KEY, status: 'dismissed', note: JSON.stringify({ dismissed: [...ids] }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' });
+    const { error } = await sb.from('recon_overrides').upsert({ ...DISMISS_KEY, status: 'dismissed', note: JSON.stringify({ dismissed: [...ids] }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
     if (error) toast(error.message); else again();
   };
   view.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = () => setDismissed(b.dataset.dismiss, true));
@@ -583,7 +583,7 @@ function render(view, settings, data, res) {
       ev.preventDefault();
       const text = dlg.querySelector('#lkNote').value.trim();
       const { error } = chosen.size
-        ? await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'linked', note: JSON.stringify({ credits: [...chosen], text }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'site,order_id' })
+        ? await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'linked', note: JSON.stringify({ credits: [...chosen], text }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' })
         : await sb.from('recon_overrides').delete().eq('site', site).eq('order_id', +id).eq('status', 'linked');
       if (error) return toast(error.message);
       dlg.close(); toast(chosen.size ? `Linked ${chosen.size} bank payment${chosen.size === 1 ? '' : 's'} to ${label}` : 'Link removed'); again();
