@@ -310,7 +310,13 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   const pays = payments.map(x => ({ ...x, subs: [] }));
   const allSubs = pays.flatMap(p => (p.subsidies || []).map(s => ({ p, s }))).sort((a, b) => String(a.p.created_at).localeCompare(String(b.p.created_at)));
   const tfcPool = refs => credits.filter(c => c.kind === 'tfc' && refs.some(r => c.description.toUpperCase().includes(r)));
-  const stemPool = stems => credits.filter(c => c.kind === 'tfc' && stems.some(st => new RegExp(`\\b${st}\\d{5}\\b`).test(c.description.toUpperCase())));
+  // each Tax-Free Childcare credit's reference stems (letters before 5 digits), worked out once
+  const tfcCredits = credits.filter(c => c.kind === 'tfc');
+  const byStem = new Map();
+  for (const c of tfcCredits) for (const m of c.description.toUpperCase().matchAll(/\b([A-Z]{4})\d{5}\b/g)) {
+    if (!byStem.has(m[1])) byStem.set(m[1], new Set()); byStem.get(m[1]).add(c);
+  }
+  const stemPool = stems => { const hit = new Set(stems.flatMap(st => [...(byStem.get(st) || [])])); return tfcCredits.filter(c => hit.has(c)); };
   const voucherPool = key => {
     const keys = [key, 'other', ...(['kiddivouchers', 'grant'].includes(key) ? ['widerplan'] : [])];
     return credits.filter(c => c.kind === 'voucher' && keys.includes(bankVoucherKey(c.description)));
@@ -359,7 +365,8 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     if (paidVia.has(k) || pinned.has(k) || o.previous_booking || due <= 0 || NOT_DUE.has(o.status) || ['refunded', 'staff-member'].includes(o.status) || toDay(o.created_at) < from) continue;
     const stems = refStems(o.children);
     if (!stems.length) continue;
-    const c = stemPool(stems).find(x => x.left > 0.004 && same(x.left, due) && x.date >= addDays(o.created_at, -7) && x.date <= addDays(o.created_at, 45));
+    const lo = addDays(o.created_at, -7), hi = addDays(o.created_at, 45);
+    const c = stemPool(stems).find(x => x.left > 0.004 && same(x.left, due) && x.date >= lo && x.date <= hi);
     if (c) { c.left = 0; directTfc.set(k, c); }
   }
   const late = [];
@@ -462,7 +469,8 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     if (due > 0 && received < due - 0.01 && !NOT_DUE.has(o.status) && !pinned.has(k)) {
       const numRe = new RegExp(`(^|\\D)${String(o.number).replace(/\D/g, '')}(\\D|$)`);
       const surname = String(o.parent || '').trim().split(/\s+/).at(-1)?.toUpperCase() || '';
-      const window = c => c.date >= addDays(o.created_at, -7) && c.date <= addDays(o.created_at, 60) && c.left > 0.004;
+      const lo = addDays(o.created_at, -7), hi = addDays(o.created_at, 60);
+      const window = c => c.date >= lo && c.date <= hi && c.left > 0.004;
       let pool = others.filter(c => window(c) && numRe.test(c.description));
       if (!pool.length && surname.length > 2) pool = others.filter(c => window(c) && same(c.left, due - received) && c.description.toUpperCase().includes(surname));
       const t = take(pool, pounds(due - received), '0000');
