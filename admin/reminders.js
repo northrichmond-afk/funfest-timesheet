@@ -5,11 +5,11 @@ import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { staffNotifications, notificationsEmail } from '../shared/notifications.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
+import { brand, defaultSender } from '../shared/org.js';
+import { CLUBS } from './invoice.js';
 
 const APP_URL = new URL('../app/', location.href).href;
-function clubSender() {
-  try { return JSON.parse(localStorage.getItem('ff.invoice.club.northrichmond'))?.sendFrom || ''; } catch { return ''; }
-}
+const clubSender = () => defaultSender(CLUBS);
 
 /** Notifications for each of these staff: [{ s, p, email, items }] (only people with something to do). */
 export async function notificationsFor(staff) {
@@ -65,7 +65,7 @@ export async function remindersForm(container, staff, done) {
     for (const [i, x] of picked.entries()) {
       out.innerHTML = `<p class="small muted">Sending ${i + 1} of ${picked.length}: ${esc(x.s.name)}…</p>`;
       const m = notificationsEmail(x.p?.full_name || x.s.name, x.items, APP_URL);
-      try { await sendGmail({ token, from: from || sender, fromName: 'Fun Fest', to: x.email, subject: m.subject, text: m.text }); ok++; }
+      try { await sendGmail({ token, from: from || sender, fromName: brand(), to: x.email, subject: m.subject, text: m.text }); ok++; }
       catch (e) { bad.push(`${x.s.name}: ${e.message}`); }
     }
     out.innerHTML = `<div class="msg ${bad.length ? 'warn' : 'ok'}">Sent ${ok} reminder${ok === 1 ? '' : 's'}.${bad.length ? `<br>${bad.map(esc).join('<br>')}` : ''}</div>`;

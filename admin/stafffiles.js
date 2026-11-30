@@ -10,6 +10,8 @@ import { esc, toast } from '../shared/ui.js';
 import { renewalRequestOpen, renewalRequestEmail, detailsViewHTML, detailsFormHTML, wireDetailsForm, readDetailsForm, checkDetails, SECTIONS, OFFICE_SECTIONS, OFFICE_FIELDS,
   displayValue, matchFolder, safeName, docFileName, detailsFileName, DOC_KINDS } from '../shared/staffdetails.js';
 import { loadJsPDF, imageData } from './invoice.js';
+import { brand, defaultSender } from '../shared/org.js';
+import { CLUBS } from './invoice.js';
 
 const BUCKET = 'staff-docs';
 const DB = 'ff-folders', STORE = 'handles', KEY = 'staffRoot';
@@ -242,9 +244,7 @@ const row = (k, v) => `<tr><th style="width:40%;font-weight:600">${esc(k)}</th><
 // Sets dbs_renewal_requested_at (the staff app then shows a request on My details) and,
 // optionally, emails them from the club's Google account through Gmail.
 const APP_URL = new URL('../app/', location.href).href;
-function clubSender() {
-  try { return JSON.parse(localStorage.getItem('ff.invoice.club.northrichmond'))?.sendFrom || ''; } catch { return ''; }
-}
+const clubSender = () => defaultSender(CLUBS);
 function requestRenewal(dlg, s, p, done) {
   const to = [p?.personal_email, s.email].find(isEmail) || '';
   const from = clubSender();
@@ -277,7 +277,7 @@ function requestRenewal(dlg, s, p, done) {
     try {
       if (mail) {
         const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
-        await sendGmail({ token, from: from || email, fromName: 'Fun Fest', to: v('to'), subject: v('subject'), text: form.querySelector('[name=text]').value });
+        await sendGmail({ token, from: from || email, fromName: brand(), to: v('to'), subject: v('subject'), text: form.querySelector('[name=text]').value });
       }
       const { error } = await sb.from('staff_profiles').upsert(
         { staff_id: s.id, ...(p ? {} : { full_name: s.name }), dbs_renewal_requested_at: new Date().toISOString() }, { onConflict: 'staff_id' });
