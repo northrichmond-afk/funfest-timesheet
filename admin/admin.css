@@ -5,6 +5,8 @@ nav button.active { background: var(--purple); color: #fff; }
 .rota td.name { min-width: 150px; font-weight: 600; }
 .rota input[type=time] { padding: .25rem; font-size: .85rem; }
 .rota .cell { display: grid; gap: 2px; }
+.rota .venues { font-weight: normal; color: var(--muted); margin-top: 2px; }
+.rota .venues label { white-space: nowrap; margin-right: 6px; }
 .rota .other { font-size: .75rem; color: var(--muted); }
 .toolbar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-bottom: 1rem; }
 .toolbar label { margin: 0; }
