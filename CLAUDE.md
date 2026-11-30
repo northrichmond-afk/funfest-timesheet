@@ -28,7 +28,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 
 ## Key points
 - **Franchisees:** every table has `org_id` with a restrictive RLS policy using `current_org_id()`. Security-definer functions must be limited to the caller's org.
-- **Staff details, two kinds:** the Staff list's **Admin** button holds admin-only fields (name, login email, role, status, rate, venues). Everything else about a person (personal details, DBS, certificates) is entered by the staff member through their own login in the staff app (My details); admins only view it under Details & files.
+- **Staff details, two kinds:** the Staff list's **Admin** button holds admin-only fields (name, login email, role, status, rate, venues). Everything else about a person (personal details, DBS, certificates) is entered by the staff member through their own login in the staff app (My details); admins see it (and can correct it) under Details & files.
 - **Clubs:** the `clubs` table holds each club's booking website (`https://fun-fest.co.uk/<slug>`). Venues (`sites`) link to clubs by `club_slug`.
 - **Bookings:** cron job `ff-woo-orders-daily` at 05:00 UTC copies WooCommerce orders into `recon_orders` and `booking_lines` (`recon_sync_woo_all`). Attending children and the rota's opening days read from those tables.
 - **Reconciliation overrides:** in `recon_overrides`. Special rows: site `_bank` (removed credits), `_closed` (totals reset up to an order number), `_files` (bank files already read), `note:<club>` (notes).
