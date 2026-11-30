@@ -521,7 +521,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     received: sum(due, r => Math.min(r.received, r.due)),
     transit: sum(due, r => r.transit),
     fees: sum(due, r => r.fees),
-    missing: due.filter(r => r.status === 'missing').length,
+    missing: due.filter(r => r.status === 'missing' || r.status === 'part').length,   // part paid orders are still owed money
     missingAmount: sum(due.filter(r => r.status === 'missing' || r.status === 'part'), r => r.due - r.received - r.transit),
     pending: due.filter(r => r.status === 'pending').length,
   };

@@ -404,3 +404,14 @@ test('reads the "recent transactions" layout: one signed Amount column, name run
 30 Nov 2026,CR,"NATIONAL SAVINGS A ABCD12345",,36.00,`;
   assert.equal(parseHsbcCsv(S)[0].id, t[2].id);
 });
+
+test('totals: the missing count includes part paid orders, like the missing amount', () => {
+  const ord = (id, total) => ({ site: 'northrichmond', order_id: id, number: String(id), status: 'completed', created_at: '2026-11-02T09:00:00Z', total, refunded: 0, children: 'Sam Stone' });
+  const bank = parseHsbcCsv(`Date,Type,Description,Paid Out,Paid In,Balance
+03 Nov 2026,CR,"J PARENT",,20.00,`, 's');
+  const link = { site: 'northrichmond', order_id: 2, status: 'linked', note: JSON.stringify({ credits: bank.map(t => t.id) }) };
+  const r = reconcile({ orders: [ord(1, 50), ord(2, 50)], bank, overrides: [link] }, { from: '2026-11-01', today: '2026-11-30' });
+  assert.deepEqual(r.rows.map(x => x.status).sort(), ['missing', 'part']);
+  assert.equal(r.totals.missing, 2);
+  assert.equal(r.totals.missingAmount, 80);
+});
