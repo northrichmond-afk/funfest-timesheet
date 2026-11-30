@@ -140,9 +140,9 @@ async function readBank(ask, all = false) {
     try {
       const f = await h.getFile();
       const sig = `${f.size}|${f.lastModified}`;
-      sigs[path] = sig;
       if (seen[path] === sig) { skipped++; continue; }
       lists.push(parseHsbcCsv(await f.text(), path));
+      sigs[path] = sig;   // only files that read cleanly count as read, so a failed one is tried again next time
     } catch (e) { bad.push(e.message); }
   }
   const rows = mergeBank(...lists).map(t => ({ id: t.id, date: t.date, type: t.type || null, description: t.description, amount: t.amount, source: t.source }));
@@ -535,7 +535,7 @@ function render(view, settings, data, res) {
       if (!r) { $('pmBankMsg').textContent = ''; if (!pick) return bankGo(true, all); return; }
       toast(r.files
         ? `Read ${r.files} new statement${r.files === 1 ? '' : 's'}: ${r.added} new transaction${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} already read)` : ''}${r.bad.length ? ` (${r.bad.length} couldn’t be read)` : ''}`
-        : `No new statements: all ${r.skipped} have been read already`, 6000);
+        : r.bad.length ? `Couldn’t read: ${r.bad.join('; ')}` : `No new statements: all ${r.skipped} have been read already`, 8000);
       again();
     } catch (e) { $('pmBankMsg').textContent = e.message; }
   };

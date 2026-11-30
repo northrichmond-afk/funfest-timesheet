@@ -62,6 +62,15 @@ const num = s => { const v = String(s || '').replace(/[£,\s]/g, ''); return v =
  * the amount and the occurrence number of that date+amount in the file, so the same
  * transaction gets the same id from either layout and re-imports don't duplicate.
  */
+// HSBC's 18-character payer name sometimes runs straight into the reference
+// ("NATIONAL SAVINGS AABCD12345", "Poncho Care LimitePonchoPay payout"): put the space back
+export function unglue(d) {
+  const a = d[17], b = d[18];
+  if (!a || !b || /\s/.test(a) || /\s/.test(b)) return d;
+  if (/^[A-Z]{4}\d{5}/.test(d.slice(18)) || (/[a-z]/.test(a) && /[A-Z0-9]/.test(b))) return `${d.slice(0, 18)} ${d.slice(18)}`;
+  return d;
+}
+
 export function parseHsbcCsv(text, source = '') {
   const lines = String(text).replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
   if (!lines.length) return [];
@@ -69,17 +78,18 @@ export function parseHsbcCsv(text, source = '') {
   const col = re => head.findIndex(h => re.test(h));
   const iDate = col(/^date/);
   const iIn = col(/paid in/), iOut = col(/paid out/);
+  const iAmt = iIn < 0 && iOut < 0 ? col(/^amount/) : -1;   // the "recent transactions" download: one signed Amount column
   const iDesc = col(/^description|payment description/), iPayee = col(/payee|payer/), iType = col(/^type|transaction type/);
-  if (iDate < 0 || (iIn < 0 && iOut < 0)) throw new Error(`${source || 'CSV'}: not an HSBC transaction list (no Date / Paid in columns)`);
+  if (iDate < 0 || (iIn < 0 && iOut < 0 && iAmt < 0)) throw new Error(`${source || 'CSV'}: not an HSBC transaction list (no Date / Paid in columns)`);
   const seen = {};
   const out = [];
   for (const line of lines.slice(1)) {
     const r = csvRow(line);
     const date = hsbcDate(r[iDate]);
     if (!date) continue;
-    const amount = pounds(num(r[iIn]) - num(r[iOut]));
+    const amount = pounds(iAmt >= 0 ? num(r[iAmt]) : num(r[iIn]) - num(r[iOut]));
     if (!amount) continue;
-    const description = [iPayee >= 0 ? r[iPayee] : '', iDesc >= 0 ? r[iDesc] : ''].map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
+    const description = [iPayee >= 0 ? r[iPayee] : '', iDesc >= 0 ? unglue(r[iDesc] || '') : ''].map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
     const k = `${date}|${amount.toFixed(2)}`;
     seen[k] = (seen[k] || 0) + 1;
     out.push({ id: `${k}|${seen[k]}`, date, type: iType >= 0 ? r[iType] : '', description, amount, source });
