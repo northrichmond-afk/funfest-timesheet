@@ -212,7 +212,7 @@ async function todayShifts() {
           <td><div class="actions">
             ${(open || []).some(e => e.staff_id === s.id) ? `<button data-sedit="${s.id}">End / edit shift</button>` : ''}
             ${s.status !== 'left' ? `<button data-sinv="${s.id}">Invite</button>` : ''}
-            <button data-sed="${s.id}">Edit</button>
+            <button data-sed="${s.id}">Admin</button>
           </div></td></tr>`).join('')}
       </table></div>` : '<p class="muted">No staff match your search.</p>'}`;
     results.querySelectorAll('[data-sed]').forEach(b => b.onclick = () => editStaff(state.staff.find(x => x.id === b.dataset.sed), tabToday));
@@ -883,7 +883,7 @@ function renderStaffList() {
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>
         <td><div class="actions">
           ${s.status !== 'left' ? `<button data-inv="${s.id}">Invite</button>` : ''}
-          <button data-ed="${s.id}">Edit</button>
+          <button data-ed="${s.id}">Admin</button>
           <button data-det="${s.id}">Details &amp; files</button>
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
