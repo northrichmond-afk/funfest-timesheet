@@ -247,11 +247,11 @@ test('reconcile: a cancelled order with an unpaid PonchoPay record is not due', 
 
 test('reconcile: a booking paid straight from Tax-Free Childcare (no PonchoPay) takes its exact credit', () => {
   const bank = parseHsbcCsv(`Date,Type,Description,Paid Out,Paid In,Balance
-17 Aug 2026,CR,"NATIONAL SAVINGS A SSTA16955",,40.00,`, 's');
-  const big = compactPonchoPayment({ uuid: 'b', reference: 'PP-b', amount: 13600, createdDate: '2026-08-07T10:00:00Z', completedDate: '2026-08-07T10:00:00Z', children: [{ name: 'Sienna Stanbury' }],
+17 Aug 2026,CR,"NATIONAL SAVINGS A SSTO12345",,40.00,`, 's');
+  const big = compactPonchoPayment({ uuid: 'b', reference: 'PP-b', amount: 13600, createdDate: '2026-08-07T10:00:00Z', completedDate: '2026-08-07T10:00:00Z', children: [{ name: 'Sam Stone' }],
     integration: { metadata: '2616', location: 'https://fun-fest.co.uk/northrichmond' },
-    subsidies: [{ scheme: 'tax-free-childcare', amount: 13600, refunds: [], payments: [], childReferenceCode: 'SSTA16955TFC' }] });
-  const ord = (id, day, total) => ({ site: 'northrichmond', order_id: id, number: String(id), status: 'completed', created_at: `2026-08-${day}T09:00:00Z`, total, refunded: 0, children: 'Sienna Stanbury' });
+    subsidies: [{ scheme: 'tax-free-childcare', amount: 13600, refunds: [], payments: [], childReferenceCode: 'SSTO12345TFC' }] });
+  const ord = (id, day, total) => ({ site: 'northrichmond', order_id: id, number: String(id), status: 'completed', created_at: `2026-08-${day}T09:00:00Z`, total, refunded: 0, children: 'Sam Stone' });
   const r = reconcile({ orders: [ord(2616, '07', 136), ord(2727, '17', 40)], payments: [big], bank }, { today: '2026-11-24' });
   const st = Object.fromEntries(r.rows.map(x => [x.order.order_id, x.status]));
   assert.equal(st[2727], 'paid');
@@ -384,4 +384,23 @@ test('reconcile: an older order flagged unpaid, then part paid by linked bank pa
   assert.equal(r.rows[0].status, 'part');
   assert.equal(r.rows[0].received, 91.7);
   assert.equal(r.totals.missingAmount, 58.3);
+});
+
+test('reads the "recent transactions" layout: one signed Amount column, name run into the reference', () => {
+  const RT = `Date,Type,Description,Amount,Balance
+30 Nov 2026,CR,Poncho Care LimitePonchoPay payout,100.00,1000.00
+30 Nov 2026,VIS,Sample Shop LimitLondon,-50.00,900.00
+30 Nov 2026,CR,NATIONAL SAVINGS AABCD12345,36.00,950.00
+29 Nov 2026,BP,Alex Example FunFest May 26,-49.00,1.00`;
+  const t = parseHsbcCsv(RT, 'rt.csv');
+  assert.equal(t.length, 4);
+  assert.deepEqual(t.map(x => x.amount), [100, -50, 36, -49]);
+  assert.equal(t[0].description, 'Poncho Care Limite PonchoPay payout');
+  assert.equal(t[2].description, 'NATIONAL SAVINGS A ABCD12345');
+  assert.equal(t[3].description, 'Alex Example FunFest May 26');
+  assert.equal(bankKind(t[2]), 'tfc');
+  // same ids as the monthly statement layout, so a later statement doesn't add copies
+  const S = `Date,Type,Description,Paid Out,Paid In,Balance
+30 Nov 2026,CR,"NATIONAL SAVINGS A ABCD12345",,36.00,`;
+  assert.equal(parseHsbcCsv(S)[0].id, t[2].id);
 });
