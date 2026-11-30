@@ -232,7 +232,6 @@ async function todayShifts() {
 
 let rotaWeek = mondayOf(today());
 let rotaSite = null;
-let rotaAll = false;   // show every active member of staff, to tick who works at this venue
 
 async function tabRota() {
   if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
@@ -249,8 +248,7 @@ async function tabRota() {
   const plannedHere = s => (plans || []).some(p => p.staff_id === s.id && p.site_id === rotaSite);
   const worksHere = s => (s.site_ids || []).includes(rotaSite);
   const team = state.staff.filter(s => s.status === 'active' && s.role !== 'admin');
-  const people = state.staff.filter(s => plannedHere(s) || (team.includes(s) && (rotaAll || worksHere(s))));
-  const venues = state.sites.filter(v => v.active);
+  const people = state.staff.filter(s => plannedHere(s) || (team.includes(s) && worksHere(s)));
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
@@ -270,16 +268,14 @@ async function tabRota() {
         <button id="fill">Fill open days for everyone</button>
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
-      <label class="small"><input type="checkbox" id="rotaAll" ${rotaAll ? 'checked' : ''}> Show all active staff (to tick who works at ${esc(siteName(rotaSite))})</label>
-      ${people.length ? '' : `<div class="msg warn">Nobody is ticked for ${esc(siteName(rotaSite))} yet. Tick “Show all active staff”, then tick this venue next to each person who works here.</div>`}
+      ${people.length ? '' : `<div class="msg warn">Nobody works at ${esc(siteName(rotaSite))} yet. Tick it under “Works at” when editing each person (Staff tab).</div>`}
       <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
         <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : ''}</th>`).join('')}</tr>
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
-          return `<tr data-staff="${p.id}"><td class="name">${esc(p.name)}
-            <div class="venues small">${venues.map(v => `<label title="Works at ${esc(v.name)}"><input type="checkbox" class="ven" data-v="${v.id}" ${(p.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join(' ')}</div></td>
+          return `<tr data-staff="${p.id}"><td class="name">${esc(p.name)}</td>
             <td><input type="number" class="brk" min="0" value="${anyBreak ?? state.settings.default_break ?? 30}" style="width:64px"></td>
             ${days.map(d => {
               const pl = planOf(p.id, d);
@@ -296,16 +292,6 @@ async function tabRota() {
 
   const $ = id => document.getElementById(id);
   $('site').onchange = e => { rotaSite = e.target.value; tabRota(); };
-  $('rotaAll').onchange = e => { rotaAll = e.target.checked; tabRota(); };
-  view.querySelectorAll('.ven').forEach(cb => cb.onchange = async () => {
-    const sid = cb.closest('tr').dataset.staff, person = state.staff.find(x => x.id === sid);
-    const ids = [...cb.closest('.venues').querySelectorAll('.ven:checked')].map(x => x.dataset.v);
-    const { error } = await sb.from('staff').update({ site_ids: ids }).eq('id', sid);
-    if (error) { cb.checked = !cb.checked; return toast(error.message); }
-    person.site_ids = ids;
-    toast(`${person.name}: ${ids.length ? ids.map(siteName).join(', ') : 'no venues'}`);
-    if (!rotaAll && !ids.includes(rotaSite)) tabRota();
-  });
   $('week').onchange = e => { rotaWeek = mondayOf(e.target.value); tabRota(); };
   $('prev').onclick = () => { rotaWeek = addDays(rotaWeek, -7); tabRota(); };
   $('next').onclick = () => { rotaWeek = addDays(rotaWeek, 7); tabRota(); };
