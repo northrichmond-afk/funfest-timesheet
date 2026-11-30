@@ -7,7 +7,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
-import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
+import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
 
@@ -241,7 +241,7 @@ export async function tabPayments(ctx) {
       sb.rpc('recon_wp_login_saved').then(r => r.data),
     ]);
     // older orders an admin flagged 'unpaid' (before the start date) stay on the list
-    const flagged = overrides.filter(o => o.status === 'unpaid');
+    const flagged = overrides.filter(isFlagged);
     for (const site of new Set(flagged.map(o => o.site))) {
       const ids = flagged.filter(o => o.site === site).map(o => +o.order_id);
       const [{ data: old }, { data: oldPays }] = await Promise.all([
@@ -275,6 +275,13 @@ export async function tabPayments(ctx) {
     if (earliest < addDays(from, -10)) {
       const older = await selectAll('bank_tx', 'id,date,type,description,amount,source', q => q.gte('date', addDays(earliest, -10)).lt('date', addDays(from, -10)).order('date').order('id'));
       bank.push(...older);
+    }
+    // bank payments linked by hand to an older order: load them too, however old
+    const haveTx = new Set(bank.map(t => t.id));
+    const linkedIds = [...new Set(overrides.flatMap(o => linkInfo(o)?.credits || []))].filter(id => !haveTx.has(id));
+    for (let i = 0; i < linkedIds.length; i += 150) {
+      const { data: tx } = await sb.from('bank_tx').select('id,date,type,description,amount,source').in('id', linkedIds.slice(i, i + 150));
+      bank.push(...(tx || []));
     }
     data = { orders: orders.map(o => ({ ...o, total: +o.total, refunded: +o.refunded })), payments: payments.map(p => ({ ...p, amount: +p.amount })),
       payouts: payouts.map(p => ({ ...p, amount: +p.amount })), bank: bank.map(t => ({ ...t, amount: +t.amount })), overrides, wpSaved };
@@ -360,6 +367,7 @@ function render(view, settings, data, res) {
         <label>From<input type="date" id="pmFrom" value="${esc(settings.start_date)}"></label>
         <label title="Orders up to and including this number are closed: they don't count in the totals">Reset up to #<span class="daynav">${Object.entries(SITES).map(([k, l]) => `<input type="number" class="pmClosed" data-site="${k}" value="${esc(String(closedUpTo(data.overrides)[k] || ''))}" placeholder="${esc(l)}" title="${esc(l)}" style="width:6.5em">`).join('')}</span></label>
         <label>Club<select id="pmSite"><option value="">Both</option>${Object.entries(SITES).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label title="Put an older order (before the start date or the reset) back on the list as unpaid, then use 🔗 Link bank for any part payments">Flag unpaid #<span class="daynav"><select id="pmOldSite">${Object.entries(SITES).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="number" id="pmOldNo" placeholder="order" style="width:6.5em"><button id="pmOld" class="small">Flag</button></span></label>
         <label>Search<input id="pmQ" value="${esc(filter.q)}" placeholder="order, PP- ref, parent, child"></label>
         <button id="pmCsv">⬇️ CSV</button>
         <button id="pmExp" title="Upload a PonchoPay payments export to see which of its payments aren’t in the bank">📄 Check PonchoPay export</button>
@@ -447,6 +455,20 @@ function render(view, settings, data, res) {
   const $ = id => document.getElementById(id);
   view.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { filter.status = b.dataset.pf; render(view, settings, data, res); });
   $('pmSite').onchange = () => { filter.site = $('pmSite').value; render(view, settings, data, res); };
+  $('pmOld').onclick = async () => {
+    const site = $('pmOldSite').value, num = $('pmOldNo').value.trim();
+    if (!num) return;
+    const { data: o, error } = await sb.from('recon_orders').select('order_id').eq('site', site).eq('number', num).maybeSingle();
+    if (error || !o) return toast(error?.message || `${SITES[site]} order #${num} isn’t in the orders list`);
+    const cur = data.overrides.find(x => x.site === site && +x.order_id === +o.order_id);
+    const li = linkInfo(cur);
+    const row = li ? { site, order_id: +o.order_id, status: 'linked', note: JSON.stringify({ credits: li.credits, text: li.text, owed: true }) }
+      : { site, order_id: +o.order_id, status: 'unpaid', note: null };
+    const { error: e2 } = await sb.from('recon_overrides').upsert({ ...row, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
+    if (e2) return toast(e2.message);
+    toast(`${SITES[site]} #${num} flagged unpaid`);
+    filter.q = num; again();
+  };
   $('pmQ').onchange = () => { filter.q = $('pmQ').value; render(view, settings, data, res); };
   view.querySelectorAll('.pmClosed').forEach(i => i.onchange = async () => {
     const cut = closedUpTo(data.overrides);
@@ -584,7 +606,7 @@ function render(view, settings, data, res) {
       ev.preventDefault();
       const text = dlg.querySelector('#lkNote').value.trim();
       const { error } = chosen.size
-        ? await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'linked', note: JSON.stringify({ credits: [...chosen], text }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' })
+        ? await sb.from('recon_overrides').upsert({ site, order_id: +id, status: 'linked', note: JSON.stringify({ credits: [...chosen], text, ...(isFlagged(r.override) ? { owed: true } : {}) }), set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' })
         : await sb.from('recon_overrides').delete().eq('site', site).eq('order_id', +id).eq('status', 'linked');
       if (error) return toast(error.message);
       dlg.close(); toast(chosen.size ? `Linked ${chosen.size} bank payment${chosen.size === 1 ? '' : 's'} to ${label}` : 'Link removed'); again();

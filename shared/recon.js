@@ -232,12 +232,15 @@ export const STATUS = {
  * Returns { rows, payouts, unmatchedBank, otherCredits, unmatchedPayments, bankFrom, bankTo, totals }.
  */
 // Bank payments an admin linked to an order by hand: an override with status 'linked' and
-// note = JSON { credits: [bank ids], text }. Those credits go to that order and nowhere else.
+// note = JSON { credits: [bank ids], text, owed }. Those credits go to that order and nowhere else.
+// owed: the order was flagged unpaid before its payments were linked, so it stays on the list (see isFlagged).
 export function linkInfo(o) {
   if (o?.status !== 'linked') return null;
-  try { const j = JSON.parse(o.note || '{}'); return { credits: Array.isArray(j.credits) ? j.credits : [], text: j.text || '' }; }
-  catch { return { credits: [], text: '' }; }
+  try { const j = JSON.parse(o.note || '{}'); return { credits: Array.isArray(j.credits) ? j.credits : [], text: j.text || '', owed: !!j.owed }; }
+  catch { return { credits: [], text: '', owed: false }; }
 }
+// An admin flagged the order as still owed: it stays on the list even before the start date or the totals reset
+export const isFlagged = o => o?.status === 'unpaid' || !!linkInfo(o)?.owed;
 
 export const DISMISS_KEY = { site: '_bank', order_id: 0 };
 // Totals reset: orders up to and including this number per club are closed (override row site '_closed',
@@ -446,8 +449,8 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
 
   // 3. orders
   const rows = [];
-  // an order from before the start date that an admin flagged 'unpaid' stays on the list
-  const inRange = orders.filter(o => toDay(o.created_at) >= from || ov.get(`${o.site}|${o.order_id}`)?.status === 'unpaid').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  // an order from before the start date that an admin flagged unpaid stays on the list
+  const inRange = orders.filter(o => toDay(o.created_at) >= from || isFlagged(ov.get(`${o.site}|${o.order_id}`))).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const others = credits.filter(c => c.kind === 'other');
   for (const o of inRange) {
     const k = `${o.site}|${o.order_id}`;
@@ -489,7 +492,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     else if (received + transit >= due - 0.01) status = 'transit';
     else if (received > 0) status = 'part';
     else status = age > grace ? 'missing' : 'pending';
-    if (+o.number && +o.number <= +(closed[o.site] || 0) && override?.status !== 'unpaid') status = 'closed';   // flagged unpaid: stays on the Missing list
+    if (+o.number && +o.number <= +(closed[o.site] || 0) && !isFlagged(override)) status = 'closed';   // flagged unpaid: stays on the Missing list
     rows.push({ order: o, due, received, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
   }
 

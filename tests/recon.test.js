@@ -370,3 +370,18 @@ test('siteFromUrl: club websites and names (clubs from the database)', async () 
   delete SITES.kingston; delete SITE_URLS.kingston;
   assert.equal(siteFromUrl(''), '');
 });
+
+test('reconcile: an older order flagged unpaid, then part paid by linked bank payments, stays as part paid', () => {
+  const o = { site: 'northrichmond', order_id: 1729, number: '1729', status: 'completed', created_at: '2025-11-20T09:00:00Z', total: 150, refunded: 0 };
+  const bank = parseHsbcCsv(`Date,Type,Description,Paid Out,Paid In,Balance
+25 Nov 2025,CR,NATIONAL SAVINGS A HBAG43959,,30.90,
+25 Nov 2025,CR,NATIONAL SAVINGS A HBAG43959,,60.80,`, 's');
+  const closed = { site: '_closed', order_id: 0, status: 'closed', note: JSON.stringify({ northrichmond: 2926 }) };
+  const link = owed => ({ site: 'northrichmond', order_id: 1729, status: 'linked', note: JSON.stringify({ credits: bank.map(t => t.id), ...(owed ? { owed: true } : {}) }) });
+  // linked without the unpaid flag: before the start date, so it stays off the list as before
+  assert.equal(reconcile({ orders: [o], bank, overrides: [closed, link(false)] }, { from: '2026-01-01', today: '2026-11-30' }).rows.length, 0);
+  const r = reconcile({ orders: [o], bank, overrides: [closed, link(true)] }, { from: '2026-01-01', today: '2026-11-30' });
+  assert.equal(r.rows[0].status, 'part');
+  assert.equal(r.rows[0].received, 91.7);
+  assert.equal(r.totals.missingAmount, 58.3);
+});
