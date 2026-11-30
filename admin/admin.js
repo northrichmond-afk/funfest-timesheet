@@ -6,9 +6,10 @@ import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
-import { CLUB_OPTIONS } from '../shared/accidents.js';
+import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
-import { attendancePane } from './today.js';
+import { attendancePane, nextBookedDay } from './today.js';
+import { openDays } from '../shared/bookings.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
 import { dbsStatusHTML, dbsCheckForm } from './dbscheck.js';
@@ -234,9 +235,16 @@ let rotaSite = null;
 async function tabRota() {
   if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
   rotaSite = rotaSite || state.sites.find(s => s.active)?.id || state.sites[0].id;
-  const days = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
-  const { data: plans } = await sb.from('planned_shifts').select('*').gte('shift_date', days[0]).lte('shift_date', days[6]);
-  const people = state.staff.filter(s => s.status !== 'left');
+  const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
+  const club = state.sites.find(s => s.id === rotaSite)?.club_slug;
+  const [{ data: plans }, booked] = await Promise.all([
+    sb.from('planned_shifts').select('*').gte('shift_date', week[0]).lte('shift_date', week[6]),
+    club ? openDays(sb, club, week).catch(() => week) : Promise.resolve(week),
+  ]);
+  // Only the club's opening days (days with bookings), plus any day already on this venue's rota
+  const days = week.filter(d => booked.includes(d) || (plans || []).some(p => p.site_id === rotaSite && p.shift_date === d));
+  // Active staff only, plus anyone else already on this week's rota here
+  const people = state.staff.filter(s => s.status === 'active' || (plans || []).some(p => p.staff_id === s.id && p.site_id === rotaSite));
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
@@ -253,11 +261,12 @@ async function tabRota() {
         <label>Template start<input type="time" id="tS" value="08:00"></label>
         <label>Template end<input type="time" id="tE" value="18:00"></label>
         <label>Break (mins)<input type="number" id="tB" value="30" min="0" style="width:90px"></label>
-        <button id="fill">Fill Mon–Fri for everyone</button>
+        <button id="fill">Fill open days for everyone</button>
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
-      <p class="muted small">Leave both times empty for no shift. Cells planned at another venue are shown greyed out.</p>
-      <div class="table-wrap"><table class="rota">
+      <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out.</p>
+      ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
+      <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
         <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : ''}</th>`).join('')}</tr>
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
@@ -285,11 +294,15 @@ async function tabRota() {
     view.querySelectorAll('tr[data-staff]').forEach(tr => {
       tr.querySelector('.brk').value = $('tB').value;
       tr.querySelectorAll('.cell').forEach((c, i) => {
-        const idx = days.indexOf(c.dataset.day);
-        if (idx < 5 && !c.querySelector('.s').disabled) { c.querySelector('.s').value = $('tS').value; c.querySelector('.e').value = $('tE').value; }
+        if (!c.querySelector('.s').disabled) { c.querySelector('.s').value = $('tS').value; c.querySelector('.e').value = $('tE').value; }
       });
     });
     toast('Filled. Clear any days people aren\'t working, then Save.');
+  };
+  if ($('nextOpen')) $('nextOpen').onclick = async () => {
+    const d = club && await nextBookedDay(club, week[6]);
+    if (!d) return toast('No later bookings found.');
+    rotaWeek = mondayOf(d); tabRota();
   };
   $('clear').onclick = () => view.querySelectorAll('.cell input:not(:disabled)').forEach(i => i.value = '');
   $('copy').onclick = async () => {

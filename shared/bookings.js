@@ -43,3 +43,18 @@ export function childrenOnDay(orders, day) {
     };
   }).sort((a, b) => a.ageGroup.localeCompare(b.ageGroup, 'en', { numeric: true }) || a.name.localeCompare(b.name));
 }
+
+const DEAD = ['cancelled', 'refunded', 'failed', 'trash', 'pending'];
+
+// The days in `days` on which the club has at least one live booking (its opening days)
+export async function openDays(db, club, days) {
+  const per = await Promise.all(days.map(d =>
+    db.from('booking_lines').select('day,order_id').eq('site', club).eq('day', d).eq('refunded', false).limit(300)));
+  const lines = per.flatMap(r => r.data || []);
+  if (!lines.length) return [];
+  const { data: ords } = await db.from('recon_orders').select('order_id,status').eq('site', club).in('order_id', [...new Set(lines.map(l => l.order_id))]);
+  const live = new Set((ords || []).filter(o => !DEAD.includes(o.status)).map(o => o.order_id));
+  const open = new Set(lines.filter(l => live.has(l.order_id)).map(l => l.day));
+  return days.filter(d => open.has(d));
+}
+

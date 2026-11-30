@@ -280,6 +280,9 @@ async function nextBookedDay(club, day) {
   return lines.find(l => live.has(l.order_id))?.day || null;
 }
 
+// The first opening day after `day` is exported for the rota
+export { nextBookedDay };
+
 // "Refresh bookings": fetch orders changed on the website in the last 3 days into the database
 async function refreshFromWebsite(club) {
   const since = new Date(Date.now() - 3 * 864e5).toISOString();
