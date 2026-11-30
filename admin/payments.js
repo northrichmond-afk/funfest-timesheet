@@ -85,7 +85,10 @@ async function pickBankRoot() {
     const h = await window.showDirectoryPicker({ id: 'ff-bank', mode: 'read', startIn: 'documents' });
     await idb('readwrite', s => s.put(h, KEY));
     return h;
-  } catch (e) { if (e.name !== 'AbortError') toast(e.message); return null; }
+  } catch (e) {
+    if (e.name !== 'AbortError') bankMsg = e.name === 'SecurityError' ? 'Chrome needs a fresh click to show the folder picker: click “Change folder”.' : e.message;
+    return null;
+  }
 }
 async function canRead(h, ask) {
   let p = await h.queryPermission({ mode: 'read' });
@@ -145,17 +148,26 @@ async function readBank(ask, all = false) {
       sigs[path] = sig;   // only files that read cleanly count as read, so a failed one is tried again next time
     } catch (e) { bad.push(e.message); }
   }
+  const added = await saveBank(lists);
+  const { error } = await sb.from('recon_overrides').upsert({ ...FILES_KEY, status: 'files', note: JSON.stringify({ read: { ...seen, ...sigs } }), set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
+  if (error) throw new Error(`Saving the list of statements read: ${error.message}`);
+  return { files: lists.length, skipped, added, bad };
+}
+
+// Save parsed statements; returns how many transactions were new
+async function saveBank(lists) {
   const rows = mergeBank(...lists).map(t => ({ id: t.id, date: t.date, type: t.type || null, description: t.description, amount: t.amount, source: t.source }));
   const ids = new Set();   // which of these are already saved (to count the new ones)
   for (let i = 0; i < rows.length; i += 150) {
-    const { data } = await sb.from('bank_tx').select('id').in('id', rows.slice(i, i + 150).map(r => r.id));
+    const { data, error } = await sb.from('bank_tx').select('id').in('id', rows.slice(i, i + 150).map(r => r.id));
+    if (error) throw new Error(`bank_tx: ${error.message}`);
     (data || []).forEach(r => ids.add(r.id));
   }
   if (rows.length) await upsertAll('bank_tx', rows, 'org_id,id');
-  await sb.from('recon_overrides').upsert({ ...FILES_KEY, status: 'files', note: JSON.stringify({ read: { ...seen, ...sigs } }), set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' });
   await sb.from('recon_settings').update({ bank_synced_at: new Date().toISOString() }).eq('id', 1);
-  return { files: lists.length, skipped, rows: rows.length, added: rows.filter(r => !ids.has(r.id)).length, bad };
+  return rows.filter(r => !ids.has(r.id)).length;
 }
+let bankMsg = '';   // the last bank read result, kept on screen after the page redraws
 
 async function refreshOrders(settings, onProgress) {
   const since = settings.woo_synced_at ? new Date(new Date(settings.woo_synced_at) - 3 * 86400000).toISOString() : null;
@@ -445,9 +457,9 @@ function render(view, settings, data, res) {
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></td></tr>
         <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
-            ${canPick() ? '' : '<div class="msg warn small">Reading the bank folder needs Chrome or Edge on the Mac.</div>'}</td>
+            ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
-          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button>' : ''}<div id="pmBankMsg" class="small muted"></div></td></tr>
+          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose HSBC CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
       </table></div>
     </div>`;
 
@@ -527,18 +539,35 @@ function render(view, settings, data, res) {
     try { const n = await refreshOrders(settings, m => { $('pmOrdersMsg').textContent = m; }); toast(`${n} orders updated ✓`); again(); }
     catch (e) { $('pmOrdersMsg').textContent = ''; toast(e.message, 8000); ev.currentTarget.disabled = false; }
   });
+  const say = m => { bankMsg = m; $('pmBankMsg').textContent = m; };
   const bankGo = async (pick, all = false) => {
-    if (pick && !(await pickBankRoot())) return;
-    $('pmBankMsg').textContent = 'Reading…';
+    if (pick && !(await pickBankRoot())) return say(bankMsg || 'No folder chosen.');
+    say('Reading…');
     try {
       const r = await readBank(true, all);
-      if (!r) { $('pmBankMsg').textContent = ''; if (!pick) return bankGo(true, all); return; }
-      toast(r.files
-        ? `Read ${r.files} new statement${r.files === 1 ? '' : 's'}: ${r.added} new transaction${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} already read)` : ''}${r.bad.length ? ` (${r.bad.length} couldn’t be read)` : ''}`
-        : r.bad.length ? `Couldn’t read: ${r.bad.join('; ')}` : `No new statements: all ${r.skipped} have been read already`, 8000);
+      if (!r) {
+        if (!pick) return bankGo(true, all);   // no folder yet, or Chrome forgot the permission: choose it
+        return say('Chrome didn’t allow reading that folder. Click “Change folder” and choose it again, or use Upload CSV.');
+      }
+      say(r.files
+        ? `Read ${r.files} new statement${r.files === 1 ? '' : 's'}: ${r.added} new transaction${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} already read)` : ''}${r.bad.length ? `. Couldn’t read: ${r.bad.join('; ')}` : ''}`
+        : r.bad.length ? `Couldn’t read: ${r.bad.join('; ')}` : `No new statements: all ${r.skipped} have been read already. Use “Re-read all” to read them again.`);
       again();
-    } catch (e) { $('pmBankMsg').textContent = e.message; }
+    } catch (e) { say(`Couldn’t read the statements: ${e.message}`); }
   };
+  $('pmBankUp')?.addEventListener('click', () => $('pmBankFile').click());
+  $('pmBankFile')?.addEventListener('change', async (ev) => {
+    const files = [...ev.target.files]; ev.target.value = '';
+    if (!files.length) return;
+    say('Reading…');
+    const lists = [], bad = [];
+    for (const f of files) { try { lists.push(parseHsbcCsv(await f.text(), f.name)); } catch (e) { bad.push(e.message); } }
+    try {
+      const added = await saveBank(lists);
+      say(`Read ${lists.length} file${lists.length === 1 ? '' : 's'}: ${added} new transaction${added === 1 ? '' : 's'} ✓${bad.length ? `. Couldn’t read: ${bad.join('; ')}` : ''}`);
+      again();
+    } catch (e) { say(`Couldn’t save: ${e.message}`); }
+  });
   $('pmBank')?.addEventListener('click', () => bankGo(false));
   $('pmBankAll')?.addEventListener('click', () => bankGo(false, true));
   $('pmBankPick')?.addEventListener('click', () => bankGo(true));
