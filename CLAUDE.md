@@ -1,0 +1,41 @@
+# Fun Fest Timesheet: notes for Claude Code
+
+Staff timesheet and club admin app for Vadivu Fun Fest Club Ltd (North Richmond and Hounslow), now being opened up to other Fun Fest franchisees.
+
+- **Live site:** https://northrichmond-afk.github.io/funfest-timesheet/ (staff app `/app/`, admin `/admin/`)
+- **Hosting:** GitHub Pages from this public repo, deployed by `.github/workflows/pages.yml` on every push to `main`
+- **Database:** Supabase project `xruuvtnidllhgzplxkny` (Postgres, row-level security, pg_cron)
+- **Admin account:** northrichmond@funfestholidayclub.co.uk (also the platform owner)
+
+## Never commit
+The repo is public. Never commit staff, parent or child data, bank or payment details, the Supabase service key, WordPress passwords or any other secret.
+
+## How changes ship
+1. Build on a branch, run `npm test`, open a PR.
+2. Nothing goes live until the owner says **"push"**. Then:
+   1. If the PR adds a file in `supabase/`, run it in the Supabase SQL editor first (Supabase dashboard › SQL editor, signed in as the admin account).
+   2. Squash-merge the PR.
+   3. Check the "Deploy to GitHub Pages" run. If it fails (often "no artifacts"), re-run `pages.yml` with workflow_dispatch.
+   4. Check the live site (hard refresh, as browsers cache the modules).
+3. Keep the docs in `docs/` up to date when a plan changes.
+
+## Code layout
+- `app/`: staff PWA (clock in/out with geofence). `ios/` + `capacitor.config.json`: native iPhone wrapper.
+- `admin/`: admin pages. `admin.js` (shell, tabs, rota, timesheets), `today.js` (Today, Attending children, accidents), `payments.js` (Missing payments / reconciliation), `clubs.js` (Clubs and Franchisees tabs), `invoice.js`.
+- `shared/`: shared modules. `recon.js` (matches WooCommerce orders with PonchoPay and HSBC CSV credits), `bookings.js`, `clubs.js` (loads clubs into the shared lists), `org.js` (franchisee brand and email sender), `ppsync.js` (PonchoPay bookmark).
+- `supabase/`: numbered SQL migrations (`schema.sql`, then `002_…` to `020_…`). New changes go in the next number.
+- `tests/`: `node --test` with jsdom. Run `npm test`.
+
+## Key points
+- **Franchisees:** every table has `org_id` with a restrictive RLS policy using `current_org_id()`. Security-definer functions must be limited to the caller's org.
+- **Clubs:** the `clubs` table holds each club's booking website (`https://fun-fest.co.uk/<slug>`). Venues (`sites`) link to clubs by `club_slug`.
+- **Bookings:** cron job `ff-woo-orders-daily` at 05:00 UTC copies WooCommerce orders into `recon_orders` and `booking_lines` (`recon_sync_woo_all`). Attending children and the rota's opening days read from those tables.
+- **Reconciliation overrides:** in `recon_overrides`. Special rows: site `_bank` (removed credits), `_closed` (totals reset up to an order number), `_files` (bank files already read), `note:<club>` (notes).
+- **Testing SQL locally:** a scratch Postgres 16 with stubbed `auth.uid()`, `auth.jwt()` and the `http` extension works for checking migrations before running them live.
+
+## Docs
+- `docs/project-plan.md`: original plan (architecture, login, data model, GDPR).
+- `docs/franchise-platform-plan.md`: franchise platform plan and progress (phases 1–4 live, phase 5 pilot next).
+- `docs/admin-invoices.md`: invoices from website orders.
+- `docs/phone-usage-log-plan.md`: plan for logging phone use during shifts (not built).
+- The Edenred voucher payments list contains parents' names, so it stays in the claude.ai Project, not here.
