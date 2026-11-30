@@ -849,6 +849,7 @@ async function tabStaff() {
     const f = Object.fromEntries(new FormData(ev.target));
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null;
+    f.site_ids = f.default_site_id ? [f.default_site_id] : [];
     const { data, error } = await sb.from('staff').insert(f).select().single();
     if (error) return toast(error.code === '23505' ? 'That email is already on the staff list' : error.message);
     toast(`${f.name} added`);
@@ -994,12 +995,18 @@ function editStaff(s, after = tabStaff) {
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
           ${['invited', 'active', 'left'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${x === 'left' ? 'Left (block sign-in)' : x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select></label>
       </div>
+      <fieldset class="venues"><legend>Works at (shown on these venues' rotas)</legend>
+        ${state.sites.filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
+      </fieldset>
       <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
     </form>`;
   dlg.showModal();
   dlg.querySelector('form').onsubmit = async (ev) => {
     if (ev.submitter?.value !== 'ok') return;
-    const f = Object.fromEntries(new FormData(ev.target));
+    const fd = new FormData(ev.target);
+    const f = Object.fromEntries(fd);
+    f.site_ids = fd.getAll('site_ids');
+    if (f.default_site_id && !f.site_ids.includes(f.default_site_id)) f.site_ids.push(f.default_site_id);   // they work at their default venue
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;

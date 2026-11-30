@@ -33,3 +33,6 @@ tr.hl-export td:first-child { box-shadow: inset 4px 0 0 #f59e0b; }
 .pmNote { width: 100%; min-width: 160px; font-size: .85rem; resize: vertical; }
 ol.setup { list-style: none; padding: 0; line-height: 1.9; }
 ol.setup li.ok { color: #64748b; }
+
+fieldset.venues { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 10px; }
+fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: center; margin-right: 12px; }
