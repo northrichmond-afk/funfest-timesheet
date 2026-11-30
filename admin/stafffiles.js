@@ -320,12 +320,13 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
         <form method="dialog" style="display:flex;gap:.4rem"><button type="button" id="pdf">⬇️ PDF</button><button>Close</button></form>
       </div>
 
-      <h3>Summary</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Summary</h3>${ctx.editAccount ? '<button type="button" id="editAccount">✏️ Edit name, login, venues, role…</button>' : ''}</div>
       <table class="small">
         ${row('Login email', esc(s.email))}
         ${row('Phone', esc(p?.phone || s.phone || ''))}
         ${row('Role', s.role === 'admin' ? 'Admin' : 'Staff')}
         ${row('Default venue', esc(ctx.siteName ? (s.default_site_id ? ctx.siteName(s.default_site_id) : '') : ''))}
+        ${row('Works at', esc(ctx.siteName ? (s.site_ids || []).map(ctx.siteName).join(', ') : ''))}
         ${row('Hourly rate', s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : '')}
         ${row('Date of birth', p?.date_of_birth ? esc(displayValue('date', p.date_of_birth)) : '<span class="muted">not given yet</span>')}
         ${row('Start date', p?.start_date ? esc(displayValue('date', p.start_date)) : '')}
@@ -440,5 +441,6 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
     };
   };
   dlg.querySelector('#editStaff').onclick = editor('#det', SECTIONS, undefined);
+  dlg.querySelector('#editAccount')?.addEventListener('click', () => ctx.editAccount(s));
   dlg.querySelector('#editOffice').onclick = editor('#off', OFFICE_SECTIONS, OFFICE_FIELDS);
 }

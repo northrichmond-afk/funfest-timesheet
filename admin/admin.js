@@ -212,10 +212,10 @@ async function todayShifts() {
           <td><div class="actions">
             ${(open || []).some(e => e.staff_id === s.id) ? `<button data-sedit="${s.id}">End / edit shift</button>` : ''}
             ${s.status !== 'left' ? `<button data-sinv="${s.id}">Invite</button>` : ''}
-            <button data-sed="${s.id}">Edit</button>
+            <button data-sed="${s.id}">Edit / details</button>
           </div></td></tr>`).join('')}
       </table></div>` : '<p class="muted">No staff match your search.</p>'}`;
-    results.querySelectorAll('[data-sed]').forEach(b => b.onclick = () => editStaff(state.staff.find(x => x.id === b.dataset.sed), tabToday));
+    results.querySelectorAll('[data-sed]').forEach(b => b.onclick = () => staffScreen(state.staff.find(x => x.id === b.dataset.sed)));
     results.querySelectorAll('[data-sinv]').forEach(b => b.onclick = () => invite(state.staff.find(x => x.id === b.dataset.sinv)));
     results.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => editEntry(open.find(e => e.staff_id === b.dataset.sedit), tabToday));
   };
@@ -883,14 +883,12 @@ function renderStaffList() {
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>
         <td><div class="actions">
           ${s.status !== 'left' ? `<button data-inv="${s.id}">Invite</button>` : ''}
-          <button data-ed="${s.id}">Edit</button>
-          <button data-det="${s.id}">Details &amp; files</button>
+          <button data-det="${s.id}">Edit / details</button>
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
   box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
   box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => invite(state.staff.find(s => s.id === b.dataset.inv)));
-  box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editStaff(state.staff.find(s => s.id === b.dataset.ed)));
-  box.querySelectorAll('[data-det]').forEach(b => b.onclick = () => openStaffDetails(dlg, state.staff.find(s => s.id === b.dataset.det), { siteName, me: state.me }));
+  box.querySelectorAll('[data-det]').forEach(b => b.onclick = () => staffScreen(state.staff.find(s => s.id === b.dataset.det)));
 }
 
 function inviteText(s) {
@@ -963,7 +961,13 @@ function invite(s) {
   };
 }
 
-function editStaff(s, after = tabStaff) {
+// One screen per person: details, files and the account editor (✏️ button)
+function staffScreen(s) {
+  openStaffDetails(dlg, s, { siteName, me: state.me,
+    editAccount: x => editStaff(x, () => { const fresh = state.staff.find(y => y.id === x.id); renderStaffList?.(); staffScreen(fresh || x); }, () => staffScreen(x)) });
+}
+
+function editStaff(s, after = tabStaff, back = null) {
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>Edit ${esc(s.name)}</h2>
@@ -986,9 +990,9 @@ function editStaff(s, after = tabStaff) {
       </fieldset>
       <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
     </form>`;
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
   dlg.querySelector('form').onsubmit = async (ev) => {
-    if (ev.submitter?.value !== 'ok') return;
+    if (ev.submitter?.value !== 'ok') { if (back) { ev.preventDefault(); back(); } return; }
     const fd = new FormData(ev.target);
     const f = Object.fromEntries(fd);
     f.site_ids = fd.getAll('site_ids');
