@@ -332,6 +332,7 @@ export async function attendancePane(box, ctx, force = false) {
   }
   const A = Object.fromEntries((att || []).map(r => [r.child_key, r]));
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
+  const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
   const groups = ['All day', 'AM', 'PM', 'Day'].map(s => [s, kids.filter(k => k.session === s)]).filter(([, l]) => l.length);
   const label = { 'All day': 'All day (AM + PM)', AM: 'Morning only (AM)', PM: 'Afternoon only (PM)', Day: 'Booked' };
@@ -340,7 +341,8 @@ export async function attendancePane(box, ctx, force = false) {
     <div class="stats">
       <div class="stat"><div class="v">${kids.length}</div><div class="k">Booked</div></div>
       <div class="stat"><div class="v">${arrived - left}</div><div class="k">Here now</div></div>
-      <div class="stat"><div class="v">${kids.length - arrived}</div><div class="k">Not arrived</div></div>
+      <div class="stat"><div class="v">${kids.length - arrived - absent}</div><div class="k">Not arrived</div></div>
+      <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
     </div>
     ${groups.map(([g, list]) => `
@@ -351,8 +353,10 @@ export async function attendancePane(box, ctx, force = false) {
           <td><strong>${esc(k.name)}</strong>${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
-          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>` : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button>`}</td>
-          <td>${r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
+          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>`
+            : r.absent_at ? `<button class="small" data-abs="${esc(k.key)}" title="Change or undo">🚫 Absent${r.absent_note ? `<div class="muted">${esc(r.absent_note)}</div>` : ''}</button>`
+            : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
+          <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
           <td><button class="small" data-par="${esc(k.key)}">👪 Parent</button></td></tr>`; }).join('')}
       </table></div>`).join('')}` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
@@ -364,7 +368,9 @@ export async function attendancePane(box, ctx, force = false) {
     attendancePane(box, ctx);
   };
   body.querySelectorAll('[data-arr]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.arr), 'arrive',
-    (who, sig) => save(kid(b.dataset.arr), { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig })));
+    (who, sig) => save(kid(b.dataset.arr), { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig, absent_at: null, absent_note: null })));
+  body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => absentDialog(ctx, kid(b.dataset.abs), A[b.dataset.abs],
+    note => save(kid(b.dataset.abs), note === null ? { absent_at: null, absent_note: null } : { absent_at: A[b.dataset.abs]?.absent_at || new Date().toISOString(), absent_note: note || null })));
   body.querySelectorAll('[data-unarr]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.unarr), A[b.dataset.unarr], 'arrive',
     () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null })));
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
@@ -372,6 +378,28 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+}
+
+// Mark a booked child absent (or change the note, or undo). done(note) — note null means "not absent"
+export const ABSENT_NOTE = 'Called parent to confirm';
+function absentDialog(ctx, k, r = {}, done) {
+  const dlg = ctx.dlg;
+  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(420px,100%)">
+    <h2>${esc(k.name)}: absent</h2>
+    <label>Note<textarea name="note" rows="3">${esc(r.absent_at ? (r.absent_note || '') : ABSENT_NOTE)}</textarea></label>
+    <p class="small muted">Parent: ${esc(k.parent?.name || '—')}${k.parent?.phone ? ` · <a href="tel:${esc(k.parent.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(k.parent.phone)}</a>` : ''}</p>
+    <div class="row">
+      <button value="cancel" formnovalidate>Cancel</button>
+      ${r.absent_at ? '<button value="undo" class="danger">Not absent</button>' : ''}
+      <button value="ok" class="primary">${r.absent_at ? 'Save note' : 'Mark absent'}</button>
+    </div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector('form').onsubmit = ev => {
+    const v = ev.submitter?.value;
+    if (v === 'ok') done(ev.target.note.value.trim());   // an empty note still marks them absent
+    else if (v === 'undo') done(null);
+  };
 }
 
 function parentDialog(ctx, k) {
