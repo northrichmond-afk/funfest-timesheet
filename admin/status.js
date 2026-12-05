@@ -13,7 +13,7 @@ export async function tabStatus({ view }) {
       sb.from('clubs').select('slug,name,label,active').eq('active', true).order('sort'),
       sb.from('recon_settings').select('woo_synced_at,woo_last_error,pp_synced_at,bank_synced_at').maybeSingle(),
       sb.from('bank_tx').select('date').order('date', { ascending: false }).limit(1),
-      sb.from('pp_events').select('received_at').order('received_at', { ascending: false }).limit(1),
+      sb.from('pp_events').select('received_at').neq('event', 'selftest').order('received_at', { ascending: false }).limit(1),
     ]);
     const tests = Object.fromEntries(await Promise.all((clubs || []).map(async c => {
       const { data, error } = await sb.rpc('club_test_connection', { p_slug: c.slug });
@@ -49,7 +49,7 @@ export async function tabStatus({ view }) {
     btn.textContent = 'Reading bank statements…';
     try {
       const r = await readBank(true);
-      notes.push(!r ? 'Bank: no access to the bank folder in this browser: use Payments › Read bank statements (or Upload CSV).'
+      notes.push(!r ? 'Bank: no access to the bank folder in this browser: use Admin › Settings › Data sources › Read bank statements (or Upload CSV).'
         : r.files ? `Bank: read ${r.files} new statement${r.files === 1 ? '' : 's'}, ${r.added} new transaction${r.added === 1 ? '' : 's'}.`
           : 'Bank: no new statements in the folder.');
     } catch (e) { notes.push(`Bank: ${esc(e.message)}`); }

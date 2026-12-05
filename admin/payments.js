@@ -229,6 +229,99 @@ export function bookmarklet() {
   return 'javascript:' + encodeURIComponent(code);
 }
 
+// ── Data sources (shown on Admin › Settings) ──────────────────
+
+let sourcesSettings = {};
+/** Admin › Settings › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
+export async function dataSourcesHtml() {
+  const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
+  const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
+  sourcesSettings = settings || {};
+  const from = sourcesSettings.start_date || '2026-01-01';
+  const [orders, payments, payouts, bank, last, wpSaved] = await Promise.all([
+    count('recon_orders', q => q.gte('created_at', from)), count('pp_payments'), count('pp_payouts'), count('bank_tx'),
+    sb.from('bank_tx').select('date').order('date', { ascending: false }).limit(1).then(r => r.data?.[0]?.date || null),
+    sb.rpc('recon_wp_login_saved').then(r => r.data),
+  ]);
+  const data = { orders: { length: orders }, payments: { length: payments }, payouts: { length: payouts }, bank: { length: bank }, wpSaved };
+  const res = { bankTo: last };
+  const c = conn();
+  const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000;
+  return `
+    <div class="card" id="dataSources">
+      <h2>Data sources</h2>
+      <div class="table-wrap"><table>
+        <tr><th>Source</th><th>Last updated</th><th></th></tr>
+        <tr><td><b>Booking orders</b> (WooCommerce, both sites)<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically every morning.</div>
+            ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
+            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Admin › Settings:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
+          <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
+          <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
+            ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
+        <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
+            To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
+            Add it once by dragging this to your bookmarks bar: <a class="btn small" id="pmBm" href="#">⭐ Fun Fest sync</a></div></td>
+          <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
+          <td><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></td></tr>
+        <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
+            ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
+          <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
+          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose HSBC CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
+      </table></div>
+    </div>`;
+}
+
+export function bindDataSources(redraw) {
+  const $ = id => document.getElementById(id);
+  const c = conn();
+  const settings = sourcesSettings;
+  const again = redraw;
+  $('pmBm').href = bookmarklet();
+  $('pmBm').onclick = (e) => { e.preventDefault(); toast('Drag this button onto your bookmarks bar, then click it while PonchoPay is open.', 6000); };
+
+  $('pmWp')?.addEventListener('click', async () => {
+    const { error } = await sb.rpc('recon_set_wp_login', { p_user: c.user, p_pass: c.pass });
+    if (error) toast(error.message); else { toast('Saved: orders will be fetched every morning ✓'); again(); }
+  });
+  $('pmOrders')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { const n = await refreshOrders(settings, m => { $('pmOrdersMsg').textContent = m; }); toast(`${n} orders updated ✓`); again(); }
+    catch (e) { $('pmOrdersMsg').textContent = ''; toast(e.message, 8000); ev.currentTarget.disabled = false; }
+  });
+  const say = m => { bankMsg = m; $('pmBankMsg').textContent = m; };
+  const bankGo = async (pick, all = false) => {
+    if (pick && !(await pickBankRoot())) return say(bankMsg || 'No folder chosen.');
+    say('Reading…');
+    try {
+      const r = await readBank(true, all);
+      if (!r) {
+        if (!pick) return bankGo(true, all);   // no folder yet, or Chrome forgot the permission: choose it
+        return say('Chrome didn’t allow reading that folder. Click “Change folder” and choose it again, or use Upload CSV.');
+      }
+      say(r.files
+        ? `Read ${r.files} new statement${r.files === 1 ? '' : 's'}: ${r.added} new transaction${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} already read)` : ''}${r.bad.length ? `. Couldn’t read: ${r.bad.join('; ')}` : ''}`
+        : r.bad.length ? `Couldn’t read: ${r.bad.join('; ')}` : `No new statements: all ${r.skipped} have been read already. Use “Re-read all” to read them again.`);
+      again();
+    } catch (e) { say(`Couldn’t read the statements: ${e.message}`); }
+  };
+  $('pmBankUp')?.addEventListener('click', () => $('pmBankFile').click());
+  $('pmBankFile')?.addEventListener('change', async (ev) => {
+    const files = [...ev.target.files]; ev.target.value = '';
+    if (!files.length) return;
+    say('Reading…');
+    const lists = [], bad = [];
+    for (const f of files) { try { lists.push(parseHsbcCsv(await f.text(), f.name)); } catch (e) { bad.push(e.message); } }
+    try {
+      const added = await saveBank(lists);
+      say(`Read ${lists.length} file${lists.length === 1 ? '' : 's'}: ${added} new transaction${added === 1 ? '' : 's'} ✓${bad.length ? `. Couldn’t read: ${bad.join('; ')}` : ''}`);
+      again();
+    } catch (e) { say(`Couldn’t save: ${e.message}`); }
+  });
+  $('pmBank')?.addEventListener('click', () => bankGo(false));
+  $('pmBankAll')?.addEventListener('click', () => bankGo(false, true));
+  $('pmBankPick')?.addEventListener('click', () => bankGo(true));
+}
+
 // ── Page ──────────────────────────────────────────────────────
 
 export async function tabPayments(ctx) {
@@ -444,27 +537,7 @@ function render(view, settings, data, res) {
         <div class="table-wrap"><table>${res.otherCredits.map(cr => `<tr><td class="small">${fmtD(cr.date)}</td><td class="small">${esc(cr.description)}</td><td>${gbp(cr.amount)}</td></tr>`).join('')}</table></div></details>` : ''}
     </div>` : ''}
 
-    <div class="card">
-      <h2>Data sources</h2>
-      <div class="table-wrap"><table>
-        <tr><th>Source</th><th>Last updated</th><th></th></tr>
-        <tr><td><b>Booking orders</b> (WooCommerce, both sites)<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically every morning.</div>
-            ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
-            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Admin › Settings:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
-          <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
-          <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
-            ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
-        <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
-            To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
-            Add it once by dragging this to your bookmarks bar: <a class="btn small" id="pmBm" href="#">⭐ Fun Fest sync</a></div></td>
-          <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
-          <td><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></td></tr>
-        <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
-            ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
-          <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
-          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose HSBC CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
-      </table></div>
-    </div>`;
+    <p class="small muted">Orders, PonchoPay and bank statements are updated on <b>Admin › Settings › Data sources</b> (and <b>Status</b> shows if any need attention).</p>`;
 
   const again = () => tabPayments(ctxRef);
   const $ = id => document.getElementById(id);
@@ -496,8 +569,6 @@ function render(view, settings, data, res) {
     const { error } = await sb.from('recon_settings').update({ start_date: $('pmFrom').value || '2026-01-01' }).eq('id', 1);
     if (error) toast(error.message); else again();
   };
-  $('pmBm').href = bookmarklet();
-  $('pmBm').onclick = (e) => { e.preventDefault(); toast('Drag this button onto your bookmarks bar, then click it while PonchoPay is open.', 6000); };
   $('pmExp').onclick = () => $('pmExpFile').click();
   $('pmExpFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -533,47 +604,6 @@ function render(view, settings, data, res) {
       [...r.subs.map(s => `${SCHEME[s.scheme] || s.scheme} ${s.net} ${s.state}${s.payout ? ' ' + s.payout.reference : ''}${s.credits?.[0] ? ' bank ' + s.credits[0].credit.date : ''}`), ...r.direct.map(u => `bank transfer ${u.amount} ${u.credit.date}`)].join('; '),
       (r.link ? r.link.text : r.override?.note) || '', noteOf(r)]),
   ]));
-  $('pmWp')?.addEventListener('click', async () => {
-    const { error } = await sb.rpc('recon_set_wp_login', { p_user: c.user, p_pass: c.pass });
-    if (error) toast(error.message); else { toast('Saved: orders will be fetched every morning ✓'); again(); }
-  });
-  $('pmOrders')?.addEventListener('click', async (ev) => {
-    ev.currentTarget.disabled = true;
-    try { const n = await refreshOrders(settings, m => { $('pmOrdersMsg').textContent = m; }); toast(`${n} orders updated ✓`); again(); }
-    catch (e) { $('pmOrdersMsg').textContent = ''; toast(e.message, 8000); ev.currentTarget.disabled = false; }
-  });
-  const say = m => { bankMsg = m; $('pmBankMsg').textContent = m; };
-  const bankGo = async (pick, all = false) => {
-    if (pick && !(await pickBankRoot())) return say(bankMsg || 'No folder chosen.');
-    say('Reading…');
-    try {
-      const r = await readBank(true, all);
-      if (!r) {
-        if (!pick) return bankGo(true, all);   // no folder yet, or Chrome forgot the permission: choose it
-        return say('Chrome didn’t allow reading that folder. Click “Change folder” and choose it again, or use Upload CSV.');
-      }
-      say(r.files
-        ? `Read ${r.files} new statement${r.files === 1 ? '' : 's'}: ${r.added} new transaction${r.added === 1 ? '' : 's'} ✓${r.skipped ? ` (${r.skipped} already read)` : ''}${r.bad.length ? `. Couldn’t read: ${r.bad.join('; ')}` : ''}`
-        : r.bad.length ? `Couldn’t read: ${r.bad.join('; ')}` : `No new statements: all ${r.skipped} have been read already. Use “Re-read all” to read them again.`);
-      again();
-    } catch (e) { say(`Couldn’t read the statements: ${e.message}`); }
-  };
-  $('pmBankUp')?.addEventListener('click', () => $('pmBankFile').click());
-  $('pmBankFile')?.addEventListener('change', async (ev) => {
-    const files = [...ev.target.files]; ev.target.value = '';
-    if (!files.length) return;
-    say('Reading…');
-    const lists = [], bad = [];
-    for (const f of files) { try { lists.push(parseHsbcCsv(await f.text(), f.name)); } catch (e) { bad.push(e.message); } }
-    try {
-      const added = await saveBank(lists);
-      say(`Read ${lists.length} file${lists.length === 1 ? '' : 's'}: ${added} new transaction${added === 1 ? '' : 's'} ✓${bad.length ? `. Couldn’t read: ${bad.join('; ')}` : ''}`);
-      again();
-    } catch (e) { say(`Couldn’t save: ${e.message}`); }
-  });
-  $('pmBank')?.addEventListener('click', () => bankGo(false));
-  $('pmBankAll')?.addEventListener('click', () => bankGo(false, true));
-  $('pmBankPick')?.addEventListener('click', () => bankGo(true));
   const mark = async (key, undo) => {
     const [site, id] = key.split('|');
     if (undo) { await sb.from('recon_overrides').delete().eq('site', site).eq('order_id', +id); return again(); }
