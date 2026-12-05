@@ -3,7 +3,7 @@ nav button { border: 0; background: transparent; white-space: nowrap; font-famil
 nav button.active { background: var(--purple); color: #fff; }
 .navmenu { position: relative; }
 .navmenu .submenu { display: none; position: absolute; top: 100%; left: 0; min-width: 11rem; background: #fff; border: 1px solid var(--line); border-radius: var(--radius, 8px); box-shadow: 0 6px 18px rgba(0,0,0,.12); padding: .3rem; z-index: 20; flex-direction: column; gap: .15rem; }
-.navmenu .submenu button { display: block; width: 100%; text-align: left; }
+.navmenu .submenu button, .navmenu .submenu a.btn { display: block; width: 100%; text-align: left; white-space: nowrap; }
 .navmenu:hover .submenu, .navmenu.open .submenu, .navmenu:focus-within .submenu { display: flex; }
 .navmenu .navtop.active { background: var(--purple); color: #fff; }
 .rota td { padding: .25rem; min-width: 118px; }
@@ -44,3 +44,4 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .status-row .dot { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; margin-top: .2rem; }
 .status-row.ok .dot { background: #16a34a; box-shadow: 0 0 0 4px #dcfce7; }
 .status-row.bad .dot { background: #dc2626; box-shadow: 0 0 0 4px #fee2e2; }
+#navInfo .submenu { left: auto; right: 0; }
