@@ -7,7 +7,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
-import { SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
+import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
 
@@ -252,6 +252,9 @@ export async function tabPayments(ctx) {
       selectAll('recon_overrides', '*', q => q.order('site').order('order_id')),
       sb.rpc('recon_wp_login_saved').then(r => r.data),
     ]);
+    // payments PonchoPay has told us about by webhook since the last bookmark sync
+    const { data: events } = await sb.from('pp_events').select('payload,received_at').gte('received_at', addDays(from, -60)).order('received_at');
+    payments.push(...paymentsFromEvents(events || [], payments));
     // older orders an admin flagged 'unpaid' (before the start date) stay on the list
     const flagged = overrides.filter(isFlagged);
     for (const site of new Set(flagged.map(o => o.site))) {
@@ -447,7 +450,7 @@ function render(view, settings, data, res) {
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
         <tr><td><b>Booking orders</b> (WooCommerce, both sites)<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically every morning.</div>
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
-            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on the Invoices tab:' : 'Add it on the Invoices tab (Website connection) first, then come back here.'}</div>`}</td>
+            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Admin › Settings:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>

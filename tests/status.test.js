@@ -22,3 +22,10 @@ test('status: no clubs, never synced, no bank', () => {
   const s = judge({ now });
   assert.deepEqual([s.wp.ok, s.pp.ok, s.bank.ok], [false, false, false]);
 });
+
+test('status: PonchoPay stays green on webhook messages for a week after a sync', () => {
+  const base = { clubs, tests: { a: { ok: true, message: 'ok' }, b: { ok: true, message: 'ok' } }, lastBankDate: '2026-12-04', now };
+  assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-12-01T09:00:00Z' }, lastEventAt: '2026-12-05T08:00:00Z' }).pp.ok, true);
+  assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-11-20T09:00:00Z' }, lastEventAt: '2026-12-05T08:00:00Z' }).pp.ok, false);
+  assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-12-01T09:00:00Z' } }).pp.ok, false);
+});

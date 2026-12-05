@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHsbcCsv, mergeBank, bankKind, hsbcDate, compactPonchoPayment, compactPonchoPayout, compactOrder, reconcile, refStems } from '../shared/recon.js';
+import { parseHsbcCsv, mergeBank, bankKind, hsbcDate, compactPonchoPayment, compactPonchoPayout, compactOrder, reconcile, refStems, paymentsFromEvents } from '../shared/recon.js';
 
 // Made-up data in the two HSBC layouts
 const STATEMENT = `Date,Type,Description,Paid Out,Paid In,Balance
@@ -440,4 +440,18 @@ test('reconcile: money after the totals reset goes to orders still owed, not to 
   assert.equal(by('100').received, 0);
   assert.equal(by('50').status, 'paid');       // parent's transfer: name cut short by the bank, months after the booking
   assert.equal(by('50').received, 228);
+});
+
+test('paymentsFromEvents: webhook payments the sync has not brought in yet', () => {
+  const pay = (uuid, ref, order) => ({ uuid, reference: ref, amount: 8000, createdDate: '2026-12-01T10:00:00Z',
+    integration: { metadata: String(order), location: 'https://fun-fest.co.uk/northrichmond' },
+    subsidies: [{ scheme: 'card', amount: 8000, refunds: [], payments: [{ id: 'p-' + uuid, amount: { value: 8000 } }] }] });
+  const events = [
+    { received_at: '2026-12-01T10:01:00Z', payload: pay('u1', 'PP-1', 3001) },
+    { received_at: '2026-12-01T10:02:00Z', payload: { payment: pay('u2', 'PP-2', 3002) } },
+    { received_at: '2026-12-01T10:03:00Z', payload: pay('u3', 'PP-3', 3003) },     // already synced
+    { received_at: '2026-12-01T10:04:00Z', payload: { something: 'else' } },        // not a payment
+  ];
+  const got = paymentsFromEvents(events, [{ uuid: 'u3' }]);
+  assert.deepEqual(got.map(p => [p.uuid, p.site, p.order_id]), [['u1', 'northrichmond', 3001], ['u2', 'northrichmond', 3002]]);
 });

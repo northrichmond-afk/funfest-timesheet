@@ -7,6 +7,7 @@ import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabStatus } from './status.js';
+import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
@@ -1065,8 +1066,12 @@ function editSite(s, after = tabSites) {
 
 async function tabSettings() {
   const s = state.settings;
-  const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
+  const [{ data: locks }, conns] = await Promise.all([
+    sb.from('locked_periods').select('*').order('period_start', { ascending: false }),
+    connectionsHtml().catch(e => `<div class="card msg warn">Connections: ${esc(e.message)}</div>`),
+  ]);
   view.innerHTML = `
+    ${conns}
     <div class="card">
       <h2>Hours rules</h2>
       <form id="f" class="stack" style="max-width:480px">
@@ -1091,6 +1096,7 @@ async function tabSettings() {
     <div class="card small muted">
       Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a> <span class="muted">(goes to ${APP_URL})</span>
     </div>`;
+  try { bindConnections(view, tabSettings); } catch { /* connections not loaded */ }
   document.getElementById('f').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));

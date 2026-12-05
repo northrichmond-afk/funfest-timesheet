@@ -1,0 +1,69 @@
+// Admin › Settings › Connections: the WordPress login (moved from Invoices) and the PonchoPay integration key,
+// with the addresses to paste into PonchoPay › Settings › API integration.
+import { sb } from '../shared/supabase.js';
+import { SUPABASE_URL } from '../shared/config.js';
+import { esc, toast } from '../shared/ui.js';
+import { org } from '../shared/org.js';
+import { connectionCard, bindConnectionCard } from './invoice.js';
+
+// PonchoPay's callback boxes, in the order they appear on its API integration page → our event name
+export const PP_EVENTS = [
+  ['Payment captured', 'captured'], ['Payment updated', 'updated'], ['Payment completed', 'completed'],
+  ['Payment in bank', 'in_bank'], ['Payment refunded', 'refunded'], ['Payment cancelled', 'cancelled'],
+];
+export const webhookUrl = (orgId, event) => `${SUPABASE_URL}/functions/v1/ponchopay-webhook?org=${encodeURIComponent(orgId)}&event=${event}`;
+const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export async function connectionsHtml() {
+  const [{ data: saved }, { data: events }] = await Promise.all([
+    sb.rpc('recon_pp_key_saved'),
+    sb.from('pp_events').select('event,reference,received_at').order('received_at', { ascending: false }).limit(5),
+  ]);
+  return `
+    <h2 style="margin:.2rem 0 .6rem">Connections</h2>
+    ${connectionCard()}
+    <details class="card" open>
+      <summary><b>PonchoPay</b> <span class="small muted">${saved ? 'integration key saved' : 'not set up'}</span></summary>
+      <div class="stack" style="max-width:720px;margin-top:.8rem">
+        <p class="small muted">PonchoPay tells the app straight away when a payment is completed, found in the bank, refunded, cancelled or changed.
+          The integration key lets the app check each message really came from PonchoPay. It's kept in the database and can't be read back.</p>
+        <form id="ppKey" class="toolbar">
+          <label style="flex:1">Integration key<input name="key" type="password" autocomplete="new-password" placeholder="${saved ? '•••••••• saved (paste a new one to replace it)' : 'Paste it from PonchoPay › Settings › API integration'}" style="min-width:320px"></label>
+          <button class="primary">Save key</button>
+          ${saved ? '<button type="button" id="ppKeyForget">Remove</button>' : ''}
+        </form>
+        <p class="small">Then, in PonchoPay › <a href="https://pay.ponchopay.com/provider/admin/settings/api-integration" target="_blank" rel="noopener">Settings › API integration</a>,
+          paste each address below into the box with the same name and click Save there:</p>
+        <div class="table-wrap"><table class="small">
+          ${PP_EVENTS.map(([label, ev]) => `<tr><th style="white-space:nowrap">${esc(label)}</th>
+            <td><code style="word-break:break-all">${esc(webhookUrl(org.id, ev))}</code></td>
+            <td><button type="button" class="small" data-copy="${esc(webhookUrl(org.id, ev))}">Copy</button></td></tr>`).join('')}
+        </table></div>
+        <p class="small muted">Card payouts (PO-… references) still come from the Fun Fest sync bookmark: PonchoPay doesn't send those.</p>
+        <div><b class="small">Latest messages from PonchoPay</b>
+          ${events?.length ? `<ul class="small">${events.map(e => `<li>${esc(when(e.received_at))}: ${esc(e.event || 'event')}${e.reference ? ` · ${esc(e.reference)}` : ''}</li>`).join('')}</ul>`
+            : '<p class="small muted">None yet.</p>'}</div>
+      </div>
+    </details>`;
+}
+
+export function bindConnections(root, redraw) {
+  bindConnectionCard(root, redraw);
+  root.querySelector('#ppKey').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const key = ev.target.key.value.trim();
+    if (key.length < 20) return toast('Paste the whole integration key from PonchoPay (it is 64 characters).');
+    const { error } = await sb.rpc('recon_set_pp_key', { p_key: key });
+    ev.target.key.value = '';
+    if (error) return toast(error.message, 8000);
+    toast('PonchoPay key saved ✓'); redraw();
+  };
+  root.querySelector('#ppKeyForget')?.addEventListener('click', async () => {
+    if (!window.confirm('Remove the PonchoPay key? Messages from PonchoPay will be refused until it is saved again.')) return; // eslint-disable-line no-alert
+    const { error } = await sb.rpc('recon_set_pp_key', { p_key: '' });
+    toast(error ? error.message : 'PonchoPay key removed'); redraw();
+  });
+  root.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied'); } catch { toast('Select the address and copy it'); }
+  });
+}

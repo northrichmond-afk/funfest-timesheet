@@ -179,6 +179,25 @@ export function compactPonchoPayment(x) {
     subsidies: subs,
   };
 }
+/**
+ * Payments PonchoPay sent by webhook (pp_events rows), compacted like the sync's, for payments the sync
+ * hasn't brought in yet. Only events whose payment carries what matching needs (order and payment lines) count;
+ * the latest event for a payment wins.
+ */
+export function paymentsFromEvents(events = [], known = []) {
+  const have = new Set(known.map(p => p.uuid));
+  const out = new Map();
+  for (const e of [...events].sort((a, b) => String(a.received_at).localeCompare(String(b.received_at)))) {
+    const raw = e.payload?.payment ?? e.payload?.data ?? e.payload;
+    if (!raw || typeof raw !== 'object') continue;
+    let p;
+    try { p = compactPonchoPayment(raw); } catch { continue; }
+    if (!p.uuid || !p.site || !p.order_id || !p.subsidies.length || have.has(p.uuid)) continue;
+    out.set(p.uuid, p);
+  }
+  return [...out.values()];
+}
+
 /** Compact a PonchoPay /api/payout/search result. */
 export function compactPonchoPayout(p) {
   return {

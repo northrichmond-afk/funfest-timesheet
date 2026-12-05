@@ -4,7 +4,7 @@ export const when = ts => (ts ? new Date(ts).toLocaleString('en-GB', { weekday: 
 const day = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '—');
 
 /** Green / red for each source. Pure, so it can be tested. */
-export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = null, now = Date.now() }) {
+export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = null, lastEventAt = null, now = Date.now() }) {
   const age = ts => (ts ? (now - new Date(ts)) / DAY : Infinity);
   const failed = clubs.filter(c => !tests[c.slug]?.ok);
   const wp = {
@@ -15,9 +15,16 @@ export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = nu
           : clubs.map(c => `${c.label || c.name}: ${tests[c.slug].message}`).join(' · '),
     last: settings.woo_synced_at,
   };
+  // Webhook messages keep payments up to date between bookmark syncs; payouts still need a sync now and then
+  const synced = age(settings.pp_synced_at), heard = age(lastEventAt);
   const pp = {
-    ok: age(settings.pp_synced_at) <= 2,
-    detail: settings.pp_synced_at ? (age(settings.pp_synced_at) <= 2 ? 'Synced in the last 2 days.' : 'Not synced for over 2 days: run the Fun Fest sync bookmark on PonchoPay.') : 'Never synced.',
+    ok: synced <= 2 || (heard <= 2 && synced <= 7),
+    detail: [
+      !settings.pp_synced_at ? 'Never synced.' : synced <= 2 ? 'Synced in the last 2 days.'
+        : synced <= 7 && heard <= 2 ? 'Payments arriving from PonchoPay; run the sync bookmark this week for payouts.'
+          : 'Not synced for over 2 days: run the Fun Fest sync bookmark on PonchoPay.',
+      lastEventAt ? `Last message from PonchoPay: ${when(lastEventAt)}.` : '',
+    ].filter(Boolean).join(' '),
     last: settings.pp_synced_at,
   };
   const bankAge = lastBankDate ? (now - new Date(lastBankDate + 'T23:59:59Z')) / DAY : Infinity;

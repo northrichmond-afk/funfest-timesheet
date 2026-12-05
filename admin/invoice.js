@@ -90,6 +90,37 @@ const made = [];              // invoices created this session
 
 // ── Tab ───────────────────────────────────────────────────────
 
+/** Admin › Settings: the WordPress login used by invoices, Attending children and the daily order fetch. */
+export function connectionCard() {
+  const c = conn();
+  return `
+    <details class="card" open>
+      <summary><b>Website connection</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
+      <form id="invConn" class="stack" style="max-width:520px;margin-top:.8rem">
+        <p class="small muted">One login is used for all the club sites (${Object.values(CLUBS).map(k => esc(k.label)).join(', ')}).</p>
+        <label>WordPress username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
+        <label>Application password (or consumer secret <code>cs_…</code>)<input name="pass" type="password" value="${esc(c.pass)}" autocomplete="new-password" required></label>
+        <p class="small muted">To get an application password: WordPress admin › <b>Users › Profile</b> › <b>Application Passwords</b>,
+          name it “Fun Fest Timesheet”, click <i>Add</i> and paste the code here. It's saved only in this browser on this computer.
+          Alternatively WooCommerce › Settings › Advanced › REST API › Add key with <b>Read</b> permission.</p>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save &amp; test</button><button type="button" id="connForget">Forget</button></div>
+      </form>
+    </details>`;
+}
+export function bindConnectionCard(root, redraw) {
+  root.querySelector('#invConn').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    setJSON(LS_CONN, { user: f.user.trim(), pass: f.pass.trim() });
+    try { await wc('/wp-json/wc/v3/orders?per_page=1'); await saveConnToDb(f.user.trim(), f.pass.trim()); toast('Connected to WordPress ✓ (also saved for the daily order fetch)'); redraw(); }
+    catch (e) { toast(e.message, 8000); }
+  };
+  root.querySelector('#connForget').onclick = async () => {
+    if (!window.confirm('Forget the WordPress login on this browser and in the database? Invoices, Attending children and the daily order fetch will stop until it is entered again.')) return; // eslint-disable-line no-alert
+    localStorage.removeItem(LS_CONN); await saveConnToDb('', ''); toast('Connection removed'); redraw();
+  };
+}
+
 export function tabAdmin(view, dlg) {
   dialog = dlg;
   const c = conn();
@@ -100,7 +131,7 @@ export function tabAdmin(view, dlg) {
       <p class="small muted">Choose the club and enter the booking (order) number, or paste the order's link from WordPress.
         The details are fetched from <a href="${esc(cl.base)}/wp-admin/admin.php?page=wc-orders" target="_blank" rel="noopener">the ${esc(cl.label)} WordPress admin</a>,
         you check them, and the PDF is saved to <b>${FOLDER_HINT}</b>.</p>
-      ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: see <b>Website connection</b> below.</div>`}
+      ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: <b>Admin › Settings › Website connection</b>.</div>`}
       <form id="invFind" class="toolbar">
         <label>Club<select name="club">${Object.entries(CLUBS).map(([id, k]) => `<option value="${id}" ${id === clubId ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></label>
         <label>Invoice / order number(s)<input name="num" required placeholder="e.g. 2930 or 2930, 2926" autocomplete="off" style="width:260px"></label>
@@ -122,19 +153,6 @@ export function tabAdmin(view, dlg) {
         Works in Chrome or Edge on the Mac. In Safari or on a phone the PDF downloads instead, and you can move it to that folder.</p>
       <div id="madeList"></div>
     </div>
-
-    <details class="card">
-      <summary><b>Website connection</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
-      <form id="invConn" class="stack" style="max-width:520px;margin-top:.8rem">
-        <p class="small muted">One login is used for all the club sites (${Object.values(CLUBS).map(k => esc(k.label)).join(', ')}).</p>
-        <label>WordPress username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
-        <label>Application password (or consumer secret <code>cs_…</code>)<input name="pass" type="password" value="${esc(c.pass)}" autocomplete="new-password" required></label>
-        <p class="small muted">To get an application password: WordPress admin › <b>Users › Profile</b> › <b>Application Passwords</b>,
-          name it “Fun Fest Timesheet”, click <i>Add</i> and paste the code here. It's saved only in this browser on this computer.
-          Alternatively WooCommerce › Settings › Advanced › REST API › Add key with <b>Read</b> permission.</p>
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save &amp; test</button><button type="button" id="connForget">Forget</button></div>
-      </form>
-    </details>
 
     <details class="card">
       <summary><b>Invoice letterhead details: ${esc(cl.label)}</b> <span class="small muted">(switch club above to edit the other)</span></summary>
@@ -160,17 +178,6 @@ export function tabAdmin(view, dlg) {
       view.querySelector('#invFind [name=num]').value = raw; view.querySelector('#invFind [name=mode]').value = mode;
     }
     fetchOrders(view, p.nums, mode);
-  };
-  view.querySelector('#invConn').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target));
-    setJSON(LS_CONN, { user: f.user.trim(), pass: f.pass.trim() });
-    try { await wc('/wp-json/wc/v3/orders?per_page=1'); await saveConnToDb(f.user.trim(), f.pass.trim()); toast('Connected to WordPress ✓ (also saved for the daily order fetch)'); tabAdmin(view, dlg); }
-    catch (e) { toast(e.message, 8000); }
-  };
-  view.querySelector('#connForget').onclick = async () => {
-    if (!window.confirm('Forget the WordPress login on this browser and in the database? Invoices, Attending children and the daily order fetch will stop until it is entered again.')) return; // eslint-disable-line no-alert
-    localStorage.removeItem(LS_CONN); await saveConnToDb('', ''); toast('Connection removed'); tabAdmin(view, dlg);
   };
   view.querySelector('#invClub').onsubmit = (ev) => {
     ev.preventDefault(); setJSON(LS_CLUB + clubId, Object.fromEntries(new FormData(ev.target))); toast('Saved');
