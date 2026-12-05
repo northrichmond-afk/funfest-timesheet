@@ -134,7 +134,7 @@ async function readFilesSeen() {
 }
 
 // Read only the statements not read before (new files, or files changed since); all = read every file again
-async function readBank(ask, all = false) {
+export async function readBank(ask, all = false) {
   const root = canPick() ? await getBankRoot() : null;
   if (!root || !(await canRead(root, ask))) return null;
   const seen = all ? {} : await readFilesSeen();
@@ -169,7 +169,7 @@ async function saveBank(lists) {
 }
 let bankMsg = '';   // the last bank read result, kept on screen after the page redraws
 
-async function refreshOrders(settings, onProgress) {
+export async function refreshOrders(settings, onProgress) {
   const since = settings.woo_synced_at ? new Date(new Date(settings.woo_synced_at) - 3 * 86400000).toISOString() : null;
   const started = new Date().toISOString();
   let total = 0;
