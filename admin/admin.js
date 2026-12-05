@@ -28,6 +28,8 @@ const isCurrent = s => s.status === 'active' || s.status === 'invited';
 const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pending: ['info', 'Pending'], left: ['bad', 'Left'], archived: ['bad', 'Archived'] };
 const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
 
+// Pages that can be reopened from the address (#staff, #payments, …)
+const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status', 'info'];
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -109,7 +111,9 @@ async function boot() {
     listenForPonchoPay(() => go('payments'));
     return go('payments');
   }
-  go('today');   // always start on Today › Attending children
+  // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Today › Attending children
+  const page = decodeURIComponent(location.hash.slice(1));
+  go(PAGES.includes(page) ? page : 'today');
 }
 
 async function loadRef() {
