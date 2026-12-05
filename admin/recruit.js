@@ -13,13 +13,31 @@ const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric
 export async function loadRecruitment() {
   const [{ data: apps }, { data: refs }] = await Promise.all([
     sb.from('job_applications').select('staff_id,submitted_at,updated_at'),
-    sb.from('reference_requests').select('id,staff_id,sent_at,submitted_at'),
+    sb.from('reference_requests').select('id,staff_id,sent_at,opened_at,submitted_at'),
   ]);
   const by = new Map();
   const get = id => { if (!by.has(id)) by.set(id, { refs: [] }); return by.get(id); };
   for (const a of apps || []) get(a.staff_id).app = a;
   for (const r of refs || []) get(r.staff_id).refs.push(r);
   return by;
+}
+
+/** Step-by-step status for a Pending person: application form sent / started / received, references sent / opened / received. */
+export function pendingStatus(s, rec) {
+  const d = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const app = rec?.app;
+  const step = (ok, text, cls = ok ? 'ok' : '') => `<div class="small"><span class="pill ${cls}">${ok ? '✓' : '○'}</span> ${text}</div>`;
+  const lines = [
+    step(!!s.application_sent_at, s.application_sent_at ? `Application form sent ${d(s.application_sent_at)}${s.application_sent_via && s.application_sent_via !== 'email' ? ` (${esc(s.application_sent_via)})` : ''}` : 'Application form not sent'),
+    app?.submitted_at ? step(true, `Application received ${d(app.submitted_at)}`)
+      : app ? step(false, `Application started, last saved ${d(app.updated_at)}`, 'warn') : step(false, 'Application not received yet'),
+  ];
+  const refs = rec?.refs || [];
+  const t = refTicks(refs);
+  const sent = refs.filter(r => r.sent_at && !r.submitted_at), opened = sent.filter(r => r.opened_at), waiting = refs.filter(r => !r.sent_at && !r.submitted_at);
+  const parts = [t.done && `${t.done} received`, sent.length && `${sent.length} sent${opened.length ? ` (${opened.length} opened)` : ''}`, waiting.length && `${waiting.length} not sent yet`].filter(Boolean);
+  lines.push(step(t.complete, `References ${t.label}${parts.length ? ': ' + parts.join(', ') : refs.length ? '' : ': no referees yet'}`, t.complete ? 'ok' : t.done || sent.length ? 'warn' : ''));
+  return lines.join('');
 }
 
 /** Ticks for one person: "Application ✓  References ✓✓○ 2/3". */
