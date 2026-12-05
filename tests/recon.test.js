@@ -415,3 +415,29 @@ test('totals: the missing count includes part paid orders, like the missing amou
   assert.equal(r.totals.missing, 2);
   assert.equal(r.totals.missingAmount, 80);
 });
+
+test('reconcile: money after the totals reset goes to orders still owed, not to closed ones', () => {
+  const bank = parseHsbcCsv(`Date,Type,Description,Paid Out,Paid In,Balance
+01 Dec 2026,CR,"MRYJ LTD T/A Fun FTAX FREE CV",,120.00,
+01 Dec 2026,CR,"Alexandra Example-Lsophie",,228.00,`, 's');
+  const pay = (id, scheme, created) => compactPonchoPayment({ uuid: 'r' + id, reference: 'PP-r' + id, amount: 12000, createdDate: created, completedDate: created,
+    integration: { metadata: String(id), location: 'https://fun-fest.co.uk/hounslow' },
+    subsidies: [{ scheme, amount: 12000, refunds: [], payments: [], provider: 'Edenred', childReferenceCode: scheme === 'tax-free-childcare' ? 'QQQQ22222TFC' : '' }] });
+  const orders = [
+    { site: 'hounslow', order_id: 100, number: '100', status: 'completed', created_at: '2026-06-24T09:00:00Z', total: 120, refunded: 0 },        // closed by the reset
+    { site: 'hounslow', order_id: 300, number: '300', status: 'completed', created_at: '2026-10-23T09:00:00Z', total: 120, refunded: 0 },        // closed but flagged unpaid
+    { site: 'northrichmond', order_id: 50, number: '50', status: 'completed', created_at: '2026-07-13T09:00:00Z', total: 228, refunded: 0, parent: 'Alexandra Example-Long' },
+  ];
+  const overrides = [
+    { site: '_closed', order_id: 0, status: 'closed', note: JSON.stringify({ hounslow: 400, northrichmond: 60 }), set_at: '2026-11-29T10:00:00Z' },
+    { site: 'hounslow', order_id: 300, status: 'unpaid' },
+    { site: 'northrichmond', order_id: 50, status: 'unpaid' },
+  ];
+  const r = reconcile({ orders, payments: [pay(100, 'tax-free-childcare', '2026-06-24T10:00:00Z'), pay(300, 'childcare-voucher', '2026-10-23T10:00:00Z')], bank, overrides }, { from: '2026-06-01', today: '2026-12-05' });
+  const by = n => r.rows.find(x => x.order.number === n);
+  assert.equal(by('300').status, 'paid');      // the MRYJ £120 after the reset
+  assert.equal(by('100').status, 'closed');
+  assert.equal(by('100').received, 0);
+  assert.equal(by('50').status, 'paid');       // parent's transfer: name cut short by the bank, months after the booking
+  assert.equal(by('50').received, 228);
+});

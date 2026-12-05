@@ -382,6 +382,13 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     const c = stemPool(stems).find(x => x.left > 0.004 && same(x.left, due) && x.date >= lo && x.date <= hi);
     if (c) { c.left = 0; directTfc.set(k, c); }
   }
+  // Orders closed by the totals reset (and not flagged unpaid) don't take money that arrived after the reset:
+  // that money is for bookings still owed
+  const closedNow = closedUpTo(overrides);
+  const resetAt = toDay(overrides.find(x => x.site === CLOSED_KEY.site && +x.order_id === CLOSED_KEY.order_id)?.set_at || '9999');
+  const flaggedKeys = new Set(overrides.filter(isFlagged).map(o => `${o.site}|${o.order_id}`));
+  const settled = p => +p.order_id && +p.order_id <= +(closedNow[p.site] || 0) && !flaggedKeys.has(`${p.site}|${p.order_id}`);
+  const beforeReset = (p, list) => settled(p) ? list.filter(c => c.date < resetAt) : list;
   const late = [];
   for (const { p, s } of allSubs) {
     const net = pounds(s.amount - (s.refunded || 0));
@@ -402,7 +409,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
         : take(w.pool, net, w.after, w.before, w.exactFrom);
       // Hounslow Tax-Free Childcare / vouchers that went to the previous owner arrive in bulk from MRYJ Ltd
       if (t.covered < net - 0.01 && p.site === 'hounslow') {
-        const f = take(credits.filter(c => c.kind === 'forwarded'), pounds(net - t.covered), addDays(p.created_at, -7));
+        const f = take(beforeReset(p, credits.filter(c => c.kind === 'forwarded')), pounds(net - t.covered), addDays(p.created_at, -7));
         t.covered = pounds(t.covered + f.covered); t.used.push(...f.used);
       }
       r.covered = t.covered; r.credits = t.used;
@@ -418,7 +425,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   }
   // Second pass: money that arrived late (after the usual window) and that no other booking claimed
   for (const { p, s, r, w } of late) {
-    const t = take(w.pool, pounds(r.net - r.covered), w.after, '9999', w.exactFrom);
+    const t = take(beforeReset(p, w.pool), pounds(r.net - r.covered), w.after, '9999', beforeReset(p, w.exactFrom));
     if (!t.covered) continue;
     for (const u of t.used) u.credit.used = u.credit.used || { type: s.scheme, ref: p.reference };
     r.covered = pounds(r.covered + t.covered); r.credits.push(...t.used);
@@ -481,11 +488,14 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     // the parent's own bank transfer: the order number in the reference, or the surname and the exact amount
     if (due > 0 && received < due - 0.01 && !NOT_DUE.has(o.status) && !pinned.has(k)) {
       const numRe = new RegExp(`(^|\\D)${String(o.number).replace(/\D/g, '')}(\\D|$)`);
-      const surname = String(o.parent || '').trim().split(/\s+/).at(-1)?.toUpperCase() || '';
-      const lo = addDays(o.created_at, -7), hi = addDays(o.created_at, 60);
+      // the bank cuts the payer's name to 18 characters ("Sophie Amato-Perto…"), so compare the surname's first 8 letters
+      const letters = x => String(x || '').toUpperCase().replace(/[^A-Z]/g, '');
+      const surname = letters(String(o.parent || '').trim().split(/\s+/).at(-1)).slice(0, 8);
+      // an order flagged unpaid is still waiting for its money, however late it comes
+      const lo = addDays(o.created_at, -7), hi = isFlagged(ov.get(k)) ? '9999' : addDays(o.created_at, 60);
       const window = c => c.date >= lo && c.date <= hi && c.left > 0.004;
       let pool = others.filter(c => window(c) && numRe.test(c.description));
-      if (!pool.length && surname.length > 2) pool = others.filter(c => window(c) && same(c.left, due - received) && c.description.toUpperCase().includes(surname));
+      if (!pool.length && surname.length > 2) pool = others.filter(c => window(c) && same(c.left, due - received) && letters(c.description).includes(surname));
       const t = take(pool, pounds(due - received), '0000');
       for (const u of t.used) { u.credit.used = { type: 'order', ref: `${SITES[o.site] || o.site} #${o.number}` }; direct.push(u); }
       received = pounds(received + t.covered);
