@@ -30,7 +30,7 @@ export async function tabClubs(ctx) {
   const steps = [
     ['Business details', !!org?.details?.companyNo || !!org?.details?.phone, 'Fill in your company number and phone below.'],
     ['Add your club(s)', clubs.length > 0, 'Click “+ Add club” and paste the club’s booking website.'],
-    ['Connect the booking website', !!wpSaved, 'Payments › Data sources: save the WordPress login, then “Test connection” on each club.'],
+    ['Connect the booking website', !!wpSaved, 'Admin › Settings › Website connection: save the WordPress login, then “Test connection” on each club.'],
     ['Add a clock-in venue', sites.some(s => s.club_slug), 'Under each club: “+ Add venue”, at the school or hall.'],
     ['Invite your staff', staff.length > 1, 'Staff tab › “+ Add staff” (they get an invite email).'],
   ];

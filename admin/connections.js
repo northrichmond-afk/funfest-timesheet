@@ -5,6 +5,7 @@ import { SUPABASE_URL } from '../shared/config.js';
 import { esc, toast } from '../shared/ui.js';
 import { org } from '../shared/org.js';
 import { connectionCard, bindConnectionCard } from './invoice.js';
+import { dataSourcesHtml, bindDataSources } from './payments.js';
 
 // PonchoPay's callback boxes, in the order they appear on its API integration page → our event name
 export const PP_EVENTS = [
@@ -15,11 +16,13 @@ export const webhookUrl = (orgId, event) => `${SUPABASE_URL}/functions/v1/poncho
 const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export async function connectionsHtml() {
-  const [{ data: saved }, { data: events }] = await Promise.all([
+  const [{ data: saved }, { data: events }, sources] = await Promise.all([
     sb.rpc('recon_pp_key_saved'),
     sb.from('pp_events').select('event,reference,received_at').order('received_at', { ascending: false }).limit(5),
+    dataSourcesHtml().catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`),
   ]);
   return `
+    ${sources}
     <h2 style="margin:.2rem 0 .6rem">Connections</h2>
     ${connectionCard()}
     <details class="card" open>
@@ -32,6 +35,7 @@ export async function connectionsHtml() {
           <button class="primary">Save key</button>
           ${saved ? '<button type="button" id="ppKeyForget">Remove</button>' : ''}
         </form>
+        ${saved ? '<div class="toolbar"><button type="button" id="ppTest">🧪 Send test message</button><span id="ppTestMsg" class="small"></span></div><p class="small muted">Signs a test message with the saved key, as PonchoPay does, and sends it to the receiver: checks the app side only.</p>' : ''}
         <p class="small">Then, in PonchoPay › <a href="https://pay.ponchopay.com/provider/admin/settings/api-integration" target="_blank" rel="noopener">Settings › API integration</a>,
           paste each address below into the box with the same name and click Save there:</p>
         <div class="table-wrap"><table class="small">
@@ -41,14 +45,22 @@ export async function connectionsHtml() {
         </table></div>
         <p class="small muted">Card payouts (PO-… references) still come from the Fun Fest sync bookmark: PonchoPay doesn't send those.</p>
         <div><b class="small">Latest messages from PonchoPay</b>
-          ${events?.length ? `<ul class="small">${events.map(e => `<li>${esc(when(e.received_at))}: ${esc(e.event || 'event')}${e.reference ? ` · ${esc(e.reference)}` : ''}</li>`).join('')}</ul>`
+          ${events?.length ? `<ul class="small">${events.map(e => `<li>${esc(when(e.received_at))}: ${esc(e.event === 'selftest' ? 'test message' : e.event || 'event')}${e.reference ? ` · ${esc(e.reference)}` : ''}</li>`).join('')}</ul>`
             : '<p class="small muted">None yet.</p>'}</div>
       </div>
     </details>`;
 }
 
 export function bindConnections(root, redraw) {
+  if (root.querySelector('#dataSources')) bindDataSources(redraw);
   bindConnectionCard(root, redraw);
+  root.querySelector('#ppTest')?.addEventListener('click', async (ev) => {
+    const b = ev.currentTarget, out = root.querySelector('#ppTestMsg');
+    b.disabled = true; out.textContent = 'Sending…';
+    const { data, error } = await sb.rpc('pp_webhook_selftest');
+    b.disabled = false;
+    out.innerHTML = error ? `<span class="pill bad">✗</span> ${esc(error.message)}` : `<span class="pill ${data.ok ? 'ok' : 'bad'}">${data.ok ? '✓' : '✗'}</span> ${esc(data.message)}`;
+  });
   root.querySelector('#ppKey').onsubmit = async (ev) => {
     ev.preventDefault();
     const key = ev.target.key.value.trim();
