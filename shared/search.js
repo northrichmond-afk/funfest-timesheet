@@ -1,8 +1,8 @@
 // Staff search used by the admin Staff page (unit-tested in tests/search.test.js)
 export function staffMatches(s, q, status, venueName = '') {
-  if (status === 'current' && s.status === 'left') return false;
+  if (status === 'current' && !['active', 'invited'].includes(s.status)) return false;
   if (status === 'admin' && s.role !== 'admin') return false;
-  if (['active', 'invited', 'left'].includes(status) && s.status !== status) return false;
+  if (['pending', 'active', 'invited', 'left', 'archived'].includes(status) && s.status !== status) return false;
   const query = q.toLowerCase().trim();
   // A number-only search ("+44 7700 900") is one phone number, not separate words
   const terms = /^[\d\s+()-]+$/.test(query) ? [query] : query.split(/\s+/).filter(Boolean);
