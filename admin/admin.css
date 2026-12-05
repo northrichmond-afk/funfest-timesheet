@@ -39,3 +39,8 @@ ol.setup li.ok { color: #64748b; }
 
 fieldset.venues { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 10px; }
 fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: center; margin-right: 12px; }
+
+.status-row { display: flex; gap: .8rem; align-items: flex-start; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius, 8px); background: #fff; }
+.status-row .dot { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; margin-top: .2rem; }
+.status-row.ok .dot { background: #16a34a; box-shadow: 0 0 0 4px #dcfce7; }
+.status-row.bad .dot { background: #dc2626; box-shadow: 0 0 0 4px #fee2e2; }
