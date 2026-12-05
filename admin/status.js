@@ -9,16 +9,17 @@ const PP_URL = 'https://pay.ponchopay.com/';
 export async function tabStatus({ view }) {
   view.innerHTML = '<div class="card"><p class="muted">Checking connections…</p></div>';
   const render = async (note = '') => {
-    const [{ data: clubs }, { data: set }, { data: last }] = await Promise.all([
+    const [{ data: clubs }, { data: set }, { data: last }, { data: ev }] = await Promise.all([
       sb.from('clubs').select('slug,name,label,active').eq('active', true).order('sort'),
       sb.from('recon_settings').select('woo_synced_at,woo_last_error,pp_synced_at,bank_synced_at').maybeSingle(),
       sb.from('bank_tx').select('date').order('date', { ascending: false }).limit(1),
+      sb.from('pp_events').select('received_at').order('received_at', { ascending: false }).limit(1),
     ]);
     const tests = Object.fromEntries(await Promise.all((clubs || []).map(async c => {
       const { data, error } = await sb.rpc('club_test_connection', { p_slug: c.slug });
       return [c.slug, error ? { ok: false, message: error.message } : data];
     })));
-    const s = judge({ clubs: clubs || [], tests, settings: set || {}, lastBankDate: last?.[0]?.date });
+    const s = judge({ clubs: clubs || [], tests, settings: set || {}, lastBankDate: last?.[0]?.date, lastEventAt: ev?.[0]?.received_at });
     const card = (title, x, lastLabel) => `
       <div class="status-row ${x.ok ? 'ok' : 'bad'}">
         <span class="dot" aria-hidden="true"></span>

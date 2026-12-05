@@ -23,7 +23,8 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 - `app/`: staff PWA (clock in/out with geofence). `ios/` + `capacitor.config.json`: native iPhone wrapper.
 - `admin/`: admin pages. `admin.js` (shell, tabs, rota, timesheets), `today.js` (Today, Attending children, accidents), `payments.js` (Missing payments / reconciliation), `clubs.js` (Clubs and Franchisees tabs), `invoice.js`.
 - `shared/`: shared modules. `recon.js` (matches WooCommerce orders with PonchoPay and HSBC CSV credits), `bookings.js`, `clubs.js` (loads clubs into the shared lists), `org.js` (franchisee brand and email sender), `ppsync.js` (PonchoPay bookmark).
-- `supabase/`: numbered SQL migrations (`schema.sql`, then `002_…` to `020_…`). New changes go in the next number.
+- `supabase/`: numbered SQL migrations (`schema.sql`, then `002_…` onwards). New changes go in the next number.
+- `supabase/functions/ponchopay-webhook/`: Edge Function that receives PonchoPay's payment messages (deployed in the Supabase dashboard › Edge Functions, **Verify JWT off**). It checks each message's HMAC signature with the franchisee's integration key (`recon_secrets.pp_key`, saved on Admin › Settings) and stores it in `pp_events`.
 - `tests/`: `node --test` with jsdom. Run `npm test`.
 
 ## Key points
@@ -31,6 +32,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 - **Staff details, two kinds:** the Staff list's **Admin** button holds admin-only fields (name, login email, role, status, rate, venues). Everything else about a person (personal details, DBS, certificates) is entered by the staff member through their own login in the staff app (My details); admins see it (and can correct it) under Details & files.
 - **Clubs:** the `clubs` table holds each club's booking website (`https://fun-fest.co.uk/<slug>`). Venues (`sites`) link to clubs by `club_slug`.
 - **Bookings:** cron job `ff-woo-orders-daily` at 05:00 UTC copies WooCommerce orders into `recon_orders` and `booking_lines` (`recon_sync_woo_all`). Attending children and the rota's opening days read from those tables.
+- **Connections:** Admin › Settings holds the WordPress login (used by invoices, Attending children and the 5am fetch) and the PonchoPay integration key, with the webhook addresses to paste into PonchoPay. Neither secret can be read back through the API. Card payouts still need the PonchoPay sync bookmark.
 - **Reconciliation overrides:** in `recon_overrides`. Special rows: site `_bank` (removed credits), `_closed` (totals reset up to an order number), `_files` (bank files already read), `note:<club>` (notes).
 - **Testing SQL locally:** a scratch Postgres 16 with stubbed `auth.uid()`, `auth.jwt()` and the `http` extension works for checking migrations before running them live.
 
