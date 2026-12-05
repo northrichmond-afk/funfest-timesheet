@@ -1,0 +1,143 @@
+// Admin: a person's application form and reference requests (Staff list › 📋, and Details & files).
+import { sb } from '../shared/supabase.js';
+import { esc, toast } from '../shared/ui.js';
+import { brand, defaultSender } from '../shared/org.js';
+import { gmailToken, sendGmail, isEmail } from './gmail.js';
+import { CLUBS } from './invoice.js';
+import { appViewHTML, refViewHTML, refTicks, refConcerns, FORM_PRINT_CSS, REFERENCES_NEEDED } from '../shared/recruitment.js';
+
+export const refereeLink = token => new URL(`../referee/?t=${encodeURIComponent(token)}`, location.href).href;
+const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+/** Per person: { app: {submitted_at, updated_at} | undefined, refs: [...] } for the Staff list ticks. */
+export async function loadRecruitment() {
+  const [{ data: apps }, { data: refs }] = await Promise.all([
+    sb.from('job_applications').select('staff_id,submitted_at,updated_at'),
+    sb.from('reference_requests').select('id,staff_id,sent_at,submitted_at'),
+  ]);
+  const by = new Map();
+  const get = id => { if (!by.has(id)) by.set(id, { refs: [] }); return by.get(id); };
+  for (const a of apps || []) get(a.staff_id).app = a;
+  for (const r of refs || []) get(r.staff_id).refs.push(r);
+  return by;
+}
+
+/** Ticks for one person: "Application ✓  References ✓✓○ 2/3". */
+export function recruitTicks(rec) {
+  if (!rec) return '<span class="muted small">—</span>';
+  const app = rec.app?.submitted_at ? '<span class="pill ok" title="Application form received">Application ✓</span>'
+    : rec.app ? '<span class="pill warn" title="Started, not sent yet">Application …</span>' : '<span class="pill" title="No application form yet">Application ○</span>';
+  const t = refTicks(rec.refs);
+  return `${app} <span class="pill ${t.complete ? 'ok' : t.done ? 'warn' : ''}" title="References received / needed${t.sent ? `, ${t.sent} waiting` : ''}">Refs ${t.label}</span>`;
+}
+
+export function printForm(title, html) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Allow pop-ups for this site to print or save as PDF.');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${FORM_PRINT_CSS}</style></head><body>${html}</body></html>`);
+  w.document.close();
+  w.focus();
+  setTimeout(() => w.print(), 300);
+}
+
+function requestText(s, r, post) {
+  return `Dear ${r.referee?.name || 'Sir or Madam'},
+
+${s.name} has applied to work with ${brand()}${post ? ` as ${post}` : ''} and has given your name as a referee.
+
+As the role involves working with children, we'd be very grateful if you could complete a short reference using this secure link (about 10 minutes):
+${refereeLink(r.token)}
+
+Your reference is confidential and only seen by the club's managers.
+
+Thank you for your help.
+
+${brand()}`;
+}
+
+/** The panel. back() returns to wherever it was opened from. */
+export async function recruitDialog(dlg, s, { back, onChange } = {}) {
+  const [{ data: app }, { data: refs, error }] = await Promise.all([
+    sb.from('job_applications').select('*').eq('staff_id', s.id).maybeSingle(),
+    sb.from('reference_requests').select('*').eq('staff_id', s.id).order('created_at'),
+  ]);
+  if (error) { toast(/reference_requests|schema cache/i.test(error.message) ? 'Run supabase/026_recruitment.sql in Supabase first.' : error.message); return; }
+  const t = refTicks(refs || []);
+  const post = app?.data?.job_title || '';
+  const status = r => r.submitted_at ? `<span class="pill ok">Received ${day(r.submitted_at)}</span>${refConcerns(r.answers).length ? ` <span class="pill bad" title="YES to a safeguarding question, or NO to re-employ">Check Q${refConcerns(r.answers).join(', Q')}</span>` : ''}`
+    : r.opened_at ? `<span class="pill warn">Opened ${day(r.opened_at)}</span>` : r.sent_at ? `<span class="pill warn">Sent ${day(r.sent_at)}</span>` : '<span class="pill">Not sent</span>';
+  dlg.innerHTML = `
+    <form method="dialog" class="stack" style="min-width:min(760px,92vw)">
+      <h2>${esc(s.name)}: application and references</h2>
+      <div class="card stack"><h3 style="margin:0">Application form</h3>
+        ${app?.submitted_at ? `<p><span class="pill ok">Received ${day(app.submitted_at)}</span>${post ? ` for <b>${esc(post)}</b>` : ''}${app.data?.convictions === 'Yes' ? ' <span class="pill bad">Declared a caution/conviction</span>' : ''}</p>`
+          : app ? `<p><span class="pill warn">Started, not sent</span> <span class="small muted">last saved ${day(app.updated_at)}</span></p>`
+            : `<p class="muted">Not started. ${s.status === 'pending' ? 'They fill it in by signing in to the staff app with ' + esc(s.email) + ' (use 📄 Send application form on the Staff list).' : ''}</p>`}
+        ${app ? '<div class="row"><button type="button" id="rcApp">👁 View</button><button type="button" id="rcAppPrint">🖨 Print / save as PDF</button></div>' : ''}
+      </div>
+      <div class="card stack"><h3 style="margin:0">References <span class="pill ${t.complete ? 'ok' : 'warn'}">${t.label}</span></h3>
+        <p class="small muted">${REFERENCES_NEEDED} references are needed. Each referee gets their own private link and can send their reference once.</p>
+        ${refs?.length ? `<div class="table-wrap"><table>
+          <tr><th>Referee</th><th>Status</th><th></th></tr>
+          ${refs.map(r => `<tr><td><b>${esc(r.referee?.name || '')}</b><div class="small">${esc([r.referee?.job, r.referee?.organisation].filter(Boolean).join(', '))}</div>
+              <div class="small muted">${esc(r.referee?.email || 'no email')}${r.referee?.phone ? ' · ' + esc(r.referee.phone) : ''}${r.referee?.relationship ? ' · ' + esc(r.referee.relationship) : ''}</div></td>
+            <td>${status(r)}</td>
+            <td><div class="actions">${r.submitted_at ? `<button type="button" data-rview="${r.id}">👁 View</button><button type="button" data-rprint="${r.id}">🖨 PDF</button>`
+              : `<button type="button" class="primary" data-rsend="${r.id}">📧 ${r.sent_at ? 'Send again' : 'Send request'}</button><button type="button" data-rcopy="${r.id}">Copy link</button><button type="button" data-rdel="${r.id}">Remove</button>`}</div></td></tr>`).join('')}
+        </table></div>` : '<p class="muted small">No referees yet: they come from the application form when it is sent, or add one below.</p>'}
+        <details><summary>+ Add a referee</summary>
+          <div class="grid2" id="rcNew" style="margin-top:.5rem">
+            <label>Name<input name="name"></label><label>Email<input name="email" type="email"></label>
+            <label>Job title<input name="job"></label><label>Organisation<input name="organisation"></label>
+            <label>Telephone<input name="phone"></label><label>Relationship to applicant<input name="relationship"></label>
+          </div><button type="button" id="rcAdd" style="margin-top:.5rem">Add referee</button>
+        </details>
+      </div>
+      <div id="rcView"></div>
+      <div class="row">${back ? '<button type="button" id="rcBack">‹ Back</button>' : ''}<button value="close">Close</button></div>
+    </form>`;
+  if (!dlg.open) dlg.showModal();
+  const again = () => { onChange?.(); return recruitDialog(dlg, s, { back, onChange }); };
+  const one = id => refs.find(r => r.id === id);
+  const appHTML = () => appViewHTML(app.data, { brand: brand(), signature: app.signature, submittedAt: app.submitted_at });
+  const refHTML = r => refViewHTML(r.answers, { brand: brand(), referee: r.referee, signature: r.signature, submittedAt: r.submitted_at });
+  const box = dlg.querySelector('#rcView');
+  dlg.querySelector('#rcBack')?.addEventListener('click', back);
+  dlg.querySelector('#rcApp')?.addEventListener('click', () => { box.innerHTML = `<div class="card">${appHTML()}</div>`; box.scrollIntoView({ behavior: 'smooth' }); });
+  dlg.querySelector('#rcAppPrint')?.addEventListener('click', () => printForm(`Application – ${s.name}`, appHTML()));
+  dlg.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { box.innerHTML = `<div class="card">${refHTML(one(b.dataset.rview))}</div>`; box.scrollIntoView({ behavior: 'smooth' }); });
+  dlg.querySelectorAll('[data-rprint]').forEach(b => b.onclick = () => { const r = one(b.dataset.rprint); printForm(`Reference – ${s.name} – ${r.referee?.name || ''}`, refHTML(r)); });
+  dlg.querySelectorAll('[data-rcopy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(refereeLink(one(b.dataset.rcopy).token)).then(() => toast('Link copied: send it to the referee')));
+  dlg.querySelectorAll('[data-rdel]').forEach(b => b.onclick = async () => {
+    if (!window.confirm('Remove this referee? Their link stops working.')) return; // eslint-disable-line no-alert
+    const { error: e } = await sb.from('reference_requests').delete().eq('id', b.dataset.rdel);
+    if (e) toast(e.message); else again();
+  });
+  dlg.querySelectorAll('[data-rsend]').forEach(b => b.onclick = async () => {
+    const r = one(b.dataset.rsend), to = r.referee?.email || '';
+    const subject = `Reference request: ${s.name}`, text = requestText(s, r, post);
+    if (!isEmail(to)) { window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`); toast('No email for this referee: the message opened in your email app.'); return; }
+    b.disabled = true;
+    const from = defaultSender(CLUBS);
+    try {
+      const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
+      const link = refereeLink(r.token);
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(text).split(esc(link)).join(`<a href="${esc(link)}">Complete the reference</a>`)}</div>`;
+      await sendGmail({ token, from: from || email, fromName: brand(), to, subject, text, html });
+    } catch (e) {
+      b.disabled = false;
+      if (!window.confirm(`Couldn't send from Gmail (${e.message}). Open it in your email app instead?`)) return; // eslint-disable-line no-alert
+      window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`);
+    }
+    await sb.from('reference_requests').update({ sent_at: new Date().toISOString() }).eq('id', r.id);
+    toast(`Reference request sent to ${to} ✓`);
+    again();
+  });
+  dlg.querySelector('#rcAdd').onclick = async () => {
+    const f = Object.fromEntries([...dlg.querySelectorAll('#rcNew input')].map(i => [i.name, i.value.trim()]));
+    if (!f.name) return toast('Add the referee’s name.');
+    if (f.email && !isEmail(f.email)) return toast('Check the email address.');
+    const { error: e } = await sb.from('reference_requests').insert({ staff_id: s.id, referee: f });
+    if (e) toast(e.message); else again();
+  };
+}
