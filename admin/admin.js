@@ -79,7 +79,12 @@ async function boot() {
   }
   document.getElementById('who').textContent = state.me.email;
   document.getElementById('nav').classList.remove('hidden');
-  document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
+  document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => { closeAdminMenu(); b.blur(); go(b.dataset.tab); });
+  // Admin menu: opens on hover (mouse) or tap (touch)
+  const menu = document.getElementById('navAdmin'), top = menu.querySelector('.navtop');
+  top.onclick = (e) => { e.stopPropagation(); const open = !menu.classList.contains('open'); menu.classList.toggle('open', open); top.setAttribute('aria-expanded', open); };
+  document.addEventListener('click', e => { if (!menu.contains(e.target)) closeAdminMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
   await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb), loadOrg(sb)]);
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
@@ -99,12 +104,20 @@ async function loadRef() {
   state.staff = st.data || []; state.sites = si.data || []; state.settings = se.data || {};
   const rc = document.getElementById('reqCount');
   rc.textContent = rq.count || ''; rc.classList.toggle('hidden', !rq.count);
+  const dot = document.getElementById('reqDot');   // the same count on the Admin menu, so it shows when the menu is closed
+  if (dot) { dot.textContent = rq.count || ''; dot.classList.toggle('hidden', !rq.count); }
+}
+
+function closeAdminMenu() {
+  const m = document.getElementById('navAdmin');
+  m?.classList.remove('open'); m?.querySelector('.navtop')?.setAttribute('aria-expanded', 'false');
 }
 
 function go(tab) {
   state.tab = tab;
   location.hash = tab;
-  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('#nav button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: () => tabClubs({ sb, view, dlg, state, loadRef, editSite }), franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), admin: () => go('invoices') }[tab] || tabToday)();

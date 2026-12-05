@@ -23,17 +23,22 @@
   </header>
   <nav id="nav" class="hidden">
     <button data-tab="today">Today</button>
-    <button data-tab="rota">Rota</button>
     <button data-tab="entries">Timesheets</button>
-    <button data-tab="requests">Requests <span id="reqCount" class="pill warn hidden"></span></button>
     <button data-tab="reports">Reports</button>
     <button data-tab="staff">Staff</button>
-    <button data-tab="forms">Forms</button>
-    <button data-tab="sites">Clubs</button>
-    <button data-tab="settings">Settings</button>
     <button data-tab="invoices">Invoices</button>
     <button data-tab="payments">Payments</button>
-    <button data-tab="franchisees" id="navFranchisees" class="hidden">Franchisees</button>
+    <div class="navmenu" id="navAdmin">
+      <button type="button" class="navtop" aria-haspopup="true" aria-expanded="false">Admin <span id="reqDot" class="pill warn hidden"></span> ▾</button>
+      <div class="submenu" role="menu">
+        <button data-tab="rota">Rota</button>
+        <button data-tab="requests">Requests <span id="reqCount" class="pill warn hidden"></span></button>
+        <button data-tab="forms">Forms</button>
+        <button data-tab="sites">Clubs</button>
+        <button data-tab="settings">Settings</button>
+        <button data-tab="franchisees" id="navFranchisees" class="hidden">Franchisees</button>
+      </div>
+    </div>
   </nav>
   <main id="view"><p class="center muted">Loading…</p></main>
   <dialog id="dlg"></dialog>

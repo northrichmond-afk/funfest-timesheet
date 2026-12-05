@@ -1,6 +1,11 @@
-nav { display: flex; gap: .3rem; padding: .5rem 1rem; background: #fff; border-bottom: 1px solid var(--line); overflow-x: auto; position: sticky; top: 0; z-index: 5; }
+nav { display: flex; flex-wrap: wrap; gap: .3rem; padding: .5rem 1rem; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 nav button { border: 0; background: transparent; white-space: nowrap; font-family: var(--font-nav); font-weight: 600; font-size: 1rem; }
 nav button.active { background: var(--purple); color: #fff; }
+.navmenu { position: relative; }
+.navmenu .submenu { display: none; position: absolute; top: 100%; left: 0; min-width: 11rem; background: #fff; border: 1px solid var(--line); border-radius: var(--radius, 8px); box-shadow: 0 6px 18px rgba(0,0,0,.12); padding: .3rem; z-index: 20; flex-direction: column; gap: .15rem; }
+.navmenu .submenu button { display: block; width: 100%; text-align: left; }
+.navmenu:hover .submenu, .navmenu.open .submenu, .navmenu:focus-within .submenu { display: flex; }
+.navmenu .navtop.active { background: var(--purple); color: #fff; }
 .rota td { padding: .25rem; min-width: 118px; }
 .rota td.name { min-width: 150px; font-weight: 600; }
 .rota input[type=time] { padding: .25rem; font-size: .85rem; }
