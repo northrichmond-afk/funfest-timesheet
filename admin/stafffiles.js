@@ -12,6 +12,7 @@ import { renewalRequestOpen, renewalRequestEmail, detailsViewHTML, detailsFormHT
 import { loadJsPDF, imageData } from './invoice.js';
 import { brand, defaultSender } from '../shared/org.js';
 import { CLUBS } from './invoice.js';
+import { recruitDialog } from './recruit.js';
 
 const BUCKET = 'staff-docs';
 const DB = 'ff-folders', STORE = 'handles', KEY = 'staffRoot';
@@ -317,7 +318,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
     <div class="stack">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
         <h2 style="margin:0">${esc(s.name)} ${status}</h2>
-        <form method="dialog" style="display:flex;gap:.4rem"><button type="button" id="pdf">⬇️ PDF</button><button>Close</button></form>
+        <form method="dialog" style="display:flex;gap:.4rem"><button type="button" id="recruit">📋 Application &amp; references</button><button type="button" id="pdf">⬇️ PDF</button><button>Close</button></form>
       </div>
 
       <h3>Summary</h3>
@@ -440,5 +441,6 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
     };
   };
   dlg.querySelector('#editStaff').onclick = editor('#det', SECTIONS, undefined);
+  dlg.querySelector('#recruit').onclick = () => recruitDialog(dlg, s, { back: () => openStaffDetails(dlg, s, ctx) });
   dlg.querySelector('#editOffice').onclick = editor('#off', OFFICE_SECTIONS, OFFICE_FIELDS);
 }

@@ -8,6 +8,7 @@ import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
+import { loadRecruitment, recruitTicks, recruitDialog } from './recruit.js';
 import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
@@ -20,7 +21,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { org, loadOrg, brand, fileBrand, defaultSender } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -834,8 +835,10 @@ async function reportTimesheets() {
 
 // ── Staff & onboarding ───────────────────────────────────────
 
+let recruitment = new Map();   // staff_id → application / references, for the ticks
 async function tabStaff() {
   await loadRef();
+  recruitment = await loadRecruitment().catch(() => new Map());
   view.innerHTML = `
     <div class="card" id="staffList"></div>
     <div class="card">
@@ -904,18 +907,21 @@ function renderStaffList() {
   const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup);
   const list = state.staff.filter(test);
   const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
+  const showRecruit = ['pending', 'invited', 'archived'].includes(staffGroup);
   box.innerHTML = `
     <div class="subtabs">${STAFF_GROUPS.map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}</div>
     ${list.length ? `<div class="table-wrap"><table id="staffTable">
-      <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th><th>Location consent</th><th>Last sign-in</th><th></th></tr>
+      <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
       ${list.map(s => `<tr data-id="${s.id}">
         <td>${esc(s.name)}</td><td class="small">${esc(s.email)}</td><td class="small">${esc(s.phone || '')}</td>
         <td>${s.role === 'admin' ? '<span class="pill info">Admin</span>' : 'Staff'}</td>
         <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td><td class="num">${s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : ''}</td>
-        <td>${pill(s)}</td><td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
-        <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>
+        <td>${pill(s)}</td>
+        ${showRecruit ? `<td>${recruitTicks(recruitment.get(s.id))}</td>` : `<td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
+        <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>`}
         <td><div class="actions">
           ${s.status === 'pending' ? `<button data-app="${s.id}">📄 Send application form</button> <button class="primary" data-done="${s.id}">✓ Complete</button>` : ''}
+          <button data-rec="${s.id}" title="Application form and references">📋 Application &amp; references</button>
           ${isCurrent(s) ? `<button data-inv="${s.id}">Invite</button>` : ''}
           ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
           ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button>` : ''}
@@ -932,6 +938,8 @@ function renderStaffList() {
     s.status = status; toast(msg); staffGroup = group; renderStaffList(); return true;
   };
   box.querySelectorAll('[data-app]').forEach(b => b.onclick = () => sendApplicationForm(one(b.dataset.app)));
+  box.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => recruitDialog(dlg, one(b.dataset.rec), {
+    onChange: async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); } }));
   box.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
     const s = one(b.dataset.done);
     if (!window.confirm(`${s.name}'s application is complete? They move to Invited and can sign in to the staff app.`)) return; // eslint-disable-line no-alert
@@ -1017,34 +1025,35 @@ function invite(s) {
   };
 }
 
-// Pending staff: email the application form (link saved once per franchisee in orgs.details.applicationFormUrl)
-function applicationText(s, url) {
+// Pending staff: email them how to fill in the Application for Employment online (they sign in to the staff app)
+function applicationText(s) {
   return `Hi ${s.name.split(' ')[0]},
 
 Thank you for your interest in working with ${brand()}.
 
-Please fill in our application form here:
-${url || '[application form link]'}
+Please fill in our application form online:
+1. On your phone or computer, open: ${INVITE_URL}
+2. Sign in, either:
+   • Tap "Sign in with Google" and choose ${s.email}, or
+   • No Google account? Tap "Create one" under the password box, enter ${s.email} and choose a password, then tap the link in the confirmation email we send you
+3. Fill in the Application for Employment. You can save it and come back, then sign and send it.
 
-Once we've received it, we'll be in touch about the next steps.
+We'll be in touch once we've received it.
 
 ${brand()}`;
 }
 
 function sendApplicationForm(s) {
-  const saved = org.details?.applicationFormUrl || '';
   const subject = `${brand()}: application form`;
   const placeholder = /\.invalid$/i.test(s.email);
   const from = inviteSender();
-  const linkify = (text, url) => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${url ? esc(text).split(esc(url)).join(`<a href="${esc(url)}">${esc(url)}</a>`) : esc(text)}</div>`;
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>Application form for ${esc(s.name)}</h2>
-      <label>Application form link<input name="url" type="url" value="${esc(saved)}" placeholder="https://… (Google Form, Word document link, etc.)"></label>
-      <p class="small muted">Saved for next time once you send.</p>
+      <p class="small muted">They sign in to the staff app with <b>${esc(s.email)}</b> and see only the application form until you press ✓ Complete.</p>
       <label>To<input name="to" type="email" value="${placeholder ? '' : esc(s.email)}" placeholder="their email address"></label>
       <label>Subject<input name="subject" value="${esc(subject)}"></label>
-      <label>Message<textarea name="text" rows="10">${esc(applicationText(s, saved))}</textarea></label>
+      <label>Message<textarea name="text" rows="14">${esc(applicationText(s))}</textarea></label>
       <div class="msgs"></div>
       <div class="row" style="flex-wrap:wrap">
         <button type="button" id="appSend" class="primary">📧 Send email${from ? ` from ${esc(from)}` : ''}</button>
@@ -1055,38 +1064,19 @@ function sendApplicationForm(s) {
     </form>`;
   dlg.showModal();
   const f = dlg.querySelector('form'), out = dlg.querySelector('.msgs');
-  // the link box updates the message
-  f.url.oninput = () => { const t = f.text.value; const old = saved || '[application form link]'; if (t.includes(old)) f.text.value = t.replace(old, f.url.value.trim() || '[application form link]'); };
-  const keepUrl = async () => {
-    const url = f.url.value.trim();
-    if (!url || url === org.details?.applicationFormUrl || !org.id) return;
-    const details = { ...(org.details || {}), applicationFormUrl: url };
-    const { error } = await sb.from('orgs').update({ details }).eq('id', org.id);
-    if (!error) org.details = details;
-  };
-  const ready = () => {
-    if (!f.url.value.trim()) { out.innerHTML = '<div class="msg bad">Add the application form link first.</div>'; return false; }
-    return true;
-  };
   dlg.querySelector('#appMail').onclick = (e) => {
-    if (!ready()) return e.preventDefault();
     e.currentTarget.href = `mailto:${encodeURIComponent(f.to.value.trim())}?subject=${encodeURIComponent(f.subject.value)}&body=${encodeURIComponent(f.text.value)}`;
-    keepUrl();
   };
   dlg.querySelector('#appWa')?.addEventListener('click', (e) => {
-    if (!ready()) return e.preventDefault();
     e.currentTarget.href = `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(f.text.value)}`;
-    keepUrl();
   });
   dlg.querySelector('#appSend').onclick = async (ev) => {
     const btn = ev.currentTarget, to = f.to.value.trim();
-    if (!ready()) return;
     if (!isEmail(to) || /\.invalid$/i.test(to)) { out.innerHTML = '<div class="msg bad">Enter a valid email address.</div>'; return; }
     btn.disabled = true;
     try {
       const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
-      await sendGmail({ token, from: from || email, fromName: brand(), to, subject: f.subject.value.trim() || subject, text: f.text.value, html: linkify(f.text.value, f.url.value.trim()) });
-      await keepUrl();
+      await sendGmail({ token, from: from || email, fromName: brand(), to, subject: f.subject.value.trim() || subject, text: f.text.value, html: inviteHTML(f.text.value) });
       dlg.close();
       toast(`Application form emailed to ${to} ✓`, 5000);
     } catch (e) { btn.disabled = false; out.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }

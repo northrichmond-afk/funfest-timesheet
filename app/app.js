@@ -5,6 +5,7 @@ import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } fr
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
+import { renderApplication } from './apply.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
 
 const view = document.getElementById('view');
@@ -45,7 +46,12 @@ async function boot() {
   }
   document.getElementById('signout').classList.remove('hidden');
   setRoleTitle(me);
-  if (!me) return showNotRegistered(session.user.email);
+  if (!me) {
+    // Pending staff (applicants) can only fill in their application
+    const { data: applicant } = await sb.rpc('applicant_me');
+    if (applicant) return renderApplication(view, applicant);
+    return showNotRegistered(session.user.email);
+  }
   if (!me.consent_location_at) return showConsent();
 
   const { data } = await sb.from('settings').select('*').single();

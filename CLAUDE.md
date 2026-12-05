@@ -20,7 +20,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 3. Keep the docs in `docs/` up to date when a plan changes.
 
 ## Code layout
-- `app/`: staff PWA (clock in/out with geofence). `ios/` + `capacitor.config.json`: native iPhone wrapper.
+- `app/`: staff PWA (clock in/out with geofence). `referee/`: the referee's reference form (public, token link). `ios/` + `capacitor.config.json`: native iPhone wrapper.
 - `admin/`: admin pages. `admin.js` (shell, tabs, rota, timesheets), `today.js` (Today, Attending children, accidents), `payments.js` (Missing payments / reconciliation), `clubs.js` (Clubs and Franchisees tabs), `invoice.js`.
 - `shared/`: shared modules. `recon.js` (matches WooCommerce orders with PonchoPay and HSBC CSV credits), `bookings.js`, `clubs.js` (loads clubs into the shared lists), `org.js` (franchisee brand and email sender), `ppsync.js` (PonchoPay bookmark).
 - `supabase/`: numbered SQL migrations (`schema.sql`, then `002_…` onwards). New changes go in the next number.
@@ -30,6 +30,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 ## Key points
 - **Franchisees:** every table has `org_id` with a restrictive RLS policy using `current_org_id()`. Security-definer functions must be limited to the caller's org.
 - **Staff details, two kinds:** the Staff list's **Admin** button holds admin-only fields (name, login email, role, status, rate, venues). Everything else about a person (personal details, DBS, certificates) is entered by the staff member through their own login in the staff app (My details); admins see it (and can correct it) under Details & files.
+- **Recruitment:** staff go Pending → Invited → Active (or Left / Archived); only Invited and Active can use the staff app. Pending people (applicants) can sign in but only see the Application for Employment (`app/apply.js`, `applicant_*` functions, table `job_applications`). Referees use `referee/?t=<token>` with no login (`reference_get` / `reference_submit`, table `reference_requests`). Form wording lives in `shared/recruitment.js`; 3 references are needed.
 - **Clubs:** the `clubs` table holds each club's booking website (`https://fun-fest.co.uk/<slug>`). Venues (`sites`) link to clubs by `club_slug`.
 - **Bookings:** cron job `ff-woo-orders-daily` at 05:00 UTC copies WooCommerce orders into `recon_orders` and `booking_lines` (`recon_sync_woo_all`). Attending children and the rota's opening days read from those tables.
 - **Connections:** Admin › Settings holds the data sources (order fetch, PonchoPay sync bookmark, bank statements), the WordPress login (used by invoices, Attending children and the 5am fetch) and the PonchoPay integration key, with the webhook addresses to paste into PonchoPay and a "Send test message" self-test (`pp_webhook_selftest()`). Neither secret can be read back through the API. Card payouts still need the PonchoPay sync bookmark.
