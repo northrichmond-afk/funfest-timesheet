@@ -119,18 +119,22 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     if (!isEmail(to)) { window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`); toast('No email for this referee: the message opened in your email app.'); return; }
     b.disabled = true;
     const from = defaultSender(CLUBS);
+    let sentFrom;
     try {
       const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
       const link = refereeLink(r.token);
       const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(text).split(esc(link)).join(`<a href="${esc(link)}">Complete the reference</a>`)}</div>`;
-      await sendGmail({ token, from: from || email, fromName: brand(), to, subject, text, html });
+      sentFrom = from || email;
+      await sendGmail({ token, from: sentFrom, fromName: brand(), to, subject, text, html });
     } catch (e) {
       b.disabled = false;
       if (!window.confirm(`Couldn't send from Gmail (${e.message}). Open it in your email app instead?`)) return; // eslint-disable-line no-alert
       window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`);
+      toast('Opened in your email app: press Send there. It shows as Opened here once the referee opens the link.', 8000);   // not marked sent: we can't tell if it was
+      return;
     }
     await sb.from('reference_requests').update({ sent_at: new Date().toISOString() }).eq('id', r.id);
-    toast(`Reference request sent to ${to} ✓`);
+    toast(`Reference request emailed to ${to} from ${sentFrom} ✓ (ask them to check their junk folder if it doesn't arrive)`, 8000);
     again();
   });
   dlg.querySelector('#rcAdd').onclick = async () => {
