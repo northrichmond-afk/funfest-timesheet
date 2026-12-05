@@ -7,6 +7,7 @@ import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabStatus } from './status.js';
+import { tabInfo } from './info.js';
 import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
@@ -130,7 +131,7 @@ function go(tab) {
   document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: () => tabClubs({ sb, view, dlg, state, loadRef, editSite }), franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: () => tabClubs({ sb, view, dlg, state, loadRef, editSite }), franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Today ────────────────────────────────────────────────────
