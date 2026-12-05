@@ -33,3 +33,10 @@ test('status filters', () => {
   assert.ok(!staffMatches(jane, '', 'admin'));
   assert.ok(!staffMatches(jane, '', 'invited'));
 });
+
+test('staff search: pending and archived are not current staff', () => {
+  assert.equal(staffMatches({ name: 'A', status: 'pending' }, '', 'current'), false);
+  assert.equal(staffMatches({ name: 'A', status: 'archived' }, '', 'current'), false);
+  assert.equal(staffMatches({ name: 'A', status: 'invited' }, '', 'current'), true);
+  assert.equal(staffMatches({ name: 'A', status: 'pending' }, '', 'pending'), true);
+});

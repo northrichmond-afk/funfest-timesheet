@@ -21,6 +21,11 @@ import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
 import { org, loadOrg, brand, fileBrand, defaultSender } from '../shared/org.js';
 
+// Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
+const isCurrent = s => s.status === 'active' || s.status === 'invited';
+const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pending: ['info', 'Pending'], left: ['bad', 'Left'], archived: ['bad', 'Archived'] };
+const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
+
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -44,7 +49,7 @@ const siteOptions = (sel, blank = false) =>
   state.sites.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('');
 const staffOptions = (sel, blank = false) =>
   (blank ? '<option value="">All staff</option>' : '') +
-  state.staff.filter(s => s.status !== 'left' || s.id === sel)
+  state.staff.filter(s => isCurrent(s) || s.id === sel)
     .map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
 
 function statusPill(e) {
@@ -172,7 +177,7 @@ async function todayShifts() {
         <label style="flex:1 1 260px">Search staff
           <input id="q" type="search" placeholder="Name, email, phone or venue" value="${esc(staffSearch.q)}" autocomplete="off"></label>
         <label>Status<select id="qs">
-          ${[['current', 'Current (not left)'], ['', 'All'], ['active', 'Active'], ['invited', 'Invited'], ['left', 'Left'], ['admin', 'Admins']]
+          ${[['current', 'Current (invited or active)'], ['', 'All'], ['pending', 'Pending'], ['active', 'Active'], ['invited', 'Invited'], ['left', 'Left'], ['archived', 'Archived'], ['admin', 'Admins']]
             .map(([v, l]) => `<option value="${v}" ${staffSearch.status === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select></label>
         <button class="primary">🔍 Search</button>
@@ -230,11 +235,11 @@ async function todayShifts() {
           <td class="small">${esc(s.email)}</td>
           <td class="small">${s.phone ? `<a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a>` : ''}</td>
           <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td>
-          <td>${s.status === 'active' ? '<span class="pill ok">Active</span>' : s.status === 'invited' ? '<span class="pill warn">Invited</span>' : '<span class="pill bad">Left</span>'}</td>
+          <td>${staffPill(s)}</td>
           <td>${todayStatus(s.id)}</td>
           <td><div class="actions">
             ${(open || []).some(e => e.staff_id === s.id) ? `<button data-sedit="${s.id}">End / edit shift</button>` : ''}
-            ${s.status !== 'left' ? `<button data-sinv="${s.id}">Invite</button>` : ''}
+            ${isCurrent(s) ? `<button data-sinv="${s.id}">Invite</button>` : ''}
             <button data-sed="${s.id}">Admin</button>
           </div></td></tr>`).join('')}
       </table></div>` : '<p class="muted">No staff match your search.</p>'}`;
@@ -584,7 +589,7 @@ async function reportStaffList() {
   const fmtD = d => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const f = staffListFilter;
   const rows = state.staff
-    .filter(s => f.status === 'all' || (f.status === 'current' ? s.status !== 'left' : s.status === f.status))
+    .filter(s => f.status === 'all' || (f.status === 'current' ? isCurrent(s) : s.status === f.status))
     .map(s => {
       const p = prof[s.id] || {};
       return {
@@ -602,7 +607,7 @@ async function reportStaffList() {
       <h2>Staff list</h2>
       ${error ? `<div class="msg warn small">${esc(error.message)}</div>` : ''}
       <div class="toolbar">
-        <label>Show<select id="slStatus">${[['current', 'Current (not left)'], ['all', 'Everyone'], ['active', 'Active'], ['invited', 'Invited'], ['left', 'Left']]
+        <label>Show<select id="slStatus">${[['current', 'Current (invited or active)'], ['all', 'Everyone'], ['active', 'Active'], ['invited', 'Invited'], ['left', 'Left']]
           .map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label style="flex:1 1 220px">Search<input id="slQ" type="search" value="${esc(f.q)}" placeholder="Name, email, address, DBS number"></label>
         <button id="slCsv">⬇️ CSV</button>
@@ -649,7 +654,7 @@ async function reportCritical() {
   for (const d of refDocs || []) refCount[d.staff_id] = (refCount[d.staff_id] || 0) + 1;
   const f = criticalFilter;
   const people = state.staff
-    .filter(s => f.status === 'all' || (s.role !== 'admin' && (f.status === 'current' ? s.status !== 'left' : s.status === f.status)));
+    .filter(s => f.status === 'all' || (s.role !== 'admin' && (f.status === 'current' ? isCurrent(s) : s.status === f.status)));
   const all = people.map(s => ({ s, p: prof[s.id] || {}, issues: criticalIssues(prof[s.id] || {}, refCount[s.id] || 0) }));
   const count = k => all.filter(r => r.issues.some(i => i.key === k)).length;
   const rows = all.filter(r => r.issues.length && (!f.only || r.issues.some(i => i.key === f.only)));
@@ -679,7 +684,7 @@ async function reportCritical() {
         <tr><th>Name</th><th>Status</th><th>Contact</th><th>Start date</th><th>DBS certificate</th><th>Update Service ID</th><th>Date of birth</th><th>Missing / problem</th><th></th></tr>
         ${rows.map((r, i) => `<tr>
           <td>${esc(r.s.name)}</td>
-          <td>${r.s.status === 'active' ? '<span class="pill ok">Active</span>' : r.s.status === 'invited' ? '<span class="pill warn">Invited</span>' : '<span class="pill bad">Inactive</span>'}</td>
+          <td>${staffPill(r.s)}</td>
           <td class="small">${/\.invalid$/i.test(r.s.email) ? '<span class="pill warn">No email</span>' : esc(r.s.email)}${r.p.personal_email && r.p.personal_email.toLowerCase() !== r.s.email.toLowerCase() ? `<div class="muted">${esc(r.p.personal_email)}</div>` : ''}${r.p.phone || r.s.phone ? `<div class="muted">${esc(r.p.phone || r.s.phone)}</div>` : ''}</td>
           <td class="small">${fmtD(r.p.start_date) || '<span class="muted">not recorded</span>'}</td>
           <td class="small">${esc(r.p.dbs_certificate_number || '') || miss}${r.p.dbs_expiry_date ? `<div class="muted">expiry ${fmtD(r.p.dbs_expiry_date)}</div>` : ''}${r.p.dbs_status ? `<div>${dbsStatusHTML(r.p)}</div>` : ''}</td>
@@ -859,18 +864,20 @@ async function tabStaff() {
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null;
     f.site_ids = f.default_site_id ? [f.default_site_id] : [];
-    const { data, error } = await sb.from('staff').insert(f).select().single();
+    f.status = 'pending';   // applying: send the application form, then Complete moves them to Invited
+    const { error } = await sb.from('staff').insert(f).select().single();
     if (error) return toast(error.code === '23505' ? 'That email is already on the staff list' : error.message);
-    toast(`${f.name} added`);
+    toast(`${f.name} added to Pending`);
+    staffGroup = 'pending';
     await tabStaff();
-    invite(data);
   };
   document.getElementById('bulkGo').onclick = async () => {
     const rows = document.getElementById('bulk').value.split('\n').map(l => l.split(',').map(x => x.trim())).filter(r => r[0] && r[1]);
     if (!rows.length) return;
     const { error } = await sb.from('staff').insert(rows.map(([name, email, phone, rate]) =>
-      ({ name, email: email.toLowerCase(), phone: phone || null, hourly_rate: rate ? +rate : null })));
-    toast(error ? error.message : `Imported ${rows.length} staff`);
+      ({ name, email: email.toLowerCase(), phone: phone || null, hourly_rate: rate ? +rate : null, status: 'pending' })));
+    toast(error ? error.message : `Imported ${rows.length} staff into Pending`);
+    if (!error) staffGroup = 'pending';
     tabStaff();
   };
   renderStaffList();
@@ -881,10 +888,12 @@ async function tabStaff() {
 
 // Staff list split into tabs: Admin, Active, Inactive (left), Invited
 const STAFF_GROUPS = [
-  ['admin', 'Admin', s => s.role === 'admin' && s.status !== 'left'],
-  ['active', 'Active', s => s.role !== 'admin' && s.status === 'active'],
-  ['inactive', 'Inactive', s => s.status === 'left'],
+  ['pending', 'Pending', s => s.status === 'pending'],
   ['invited', 'Invited', s => s.role !== 'admin' && s.status === 'invited'],
+  ['active', 'Active', s => s.role !== 'admin' && s.status === 'active'],
+  ['admin', 'Admin', s => s.role === 'admin' && isCurrent(s)],
+  ['inactive', 'Inactive', s => s.status === 'left'],
+  ['archived', 'Archived', s => s.status === 'archived'],
 ];
 let staffGroup = 'active';
 
@@ -893,7 +902,7 @@ function renderStaffList() {
   if (!box) return;
   const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup);
   const list = state.staff.filter(test);
-  const pill = s => s.status === 'active' ? '<span class="pill ok">Active</span>' : s.status === 'invited' ? '<span class="pill warn">Invited</span>' : '<span class="pill bad">Inactive</span>';
+  const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
   box.innerHTML = `
     <div class="subtabs">${STAFF_GROUPS.map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}</div>
     ${list.length ? `<div class="table-wrap"><table id="staffTable">
@@ -905,13 +914,34 @@ function renderStaffList() {
         <td>${pill(s)}</td><td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>
         <td><div class="actions">
-          ${s.status !== 'left' ? `<button data-inv="${s.id}">Invite</button>` : ''}
+          ${s.status === 'pending' ? `<button data-app="${s.id}">📄 Send application form</button> <button class="primary" data-done="${s.id}">✓ Complete</button>` : ''}
+          ${isCurrent(s) ? `<button data-inv="${s.id}">Invite</button>` : ''}
+          ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
+          ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button>` : ''}
           <button data-ed="${s.id}">Admin</button>
           <button data-det="${s.id}">Details &amp; files</button>
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
   box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
   box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => invite(state.staff.find(s => s.id === b.dataset.inv)));
+  const one = id => state.staff.find(s => s.id === id);
+  const setStatus = async (s, status, msg, group) => {
+    const { error } = await sb.from('staff').update({ status }).eq('id', s.id);
+    if (error) { toast(error.message); return false; }
+    s.status = status; toast(msg); staffGroup = group; renderStaffList(); return true;
+  };
+  box.querySelectorAll('[data-app]').forEach(b => b.onclick = () => sendApplicationForm(one(b.dataset.app)));
+  box.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
+    const s = one(b.dataset.done);
+    if (!window.confirm(`${s.name}'s application is complete? They move to Invited and can sign in to the staff app.`)) return; // eslint-disable-line no-alert
+    if (await setStatus(s, 'invited', `${s.name} moved to Invited`, 'invited')) invite(s);
+  });
+  box.querySelectorAll('[data-arch]').forEach(b => b.onclick = async () => {
+    const s = one(b.dataset.arch);
+    if (!window.confirm(`Archive ${s.name}? Their invite is withdrawn and they can't sign in. You can restore them from Archived.`)) return; // eslint-disable-line no-alert
+    await setStatus(s, 'archived', `${s.name} archived`, 'invited');
+  });
+  box.querySelectorAll('[data-unarch]').forEach(b => b.onclick = () => setStatus(one(b.dataset.unarch), 'invited', 'Restored to Invited', 'archived'));
   box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editStaff(state.staff.find(s => s.id === b.dataset.ed)));
   box.querySelectorAll('[data-det]').forEach(b => b.onclick = () => openStaffDetails(dlg, state.staff.find(s => s.id === b.dataset.det), { siteName, me: state.me }));
 }
@@ -986,6 +1016,82 @@ function invite(s) {
   };
 }
 
+// Pending staff: email the application form (link saved once per franchisee in orgs.details.applicationFormUrl)
+function applicationText(s, url) {
+  return `Hi ${s.name.split(' ')[0]},
+
+Thank you for your interest in working with ${brand()}.
+
+Please fill in our application form here:
+${url || '[application form link]'}
+
+Once we've received it, we'll be in touch about the next steps.
+
+${brand()}`;
+}
+
+function sendApplicationForm(s) {
+  const saved = org.details?.applicationFormUrl || '';
+  const subject = `${brand()}: application form`;
+  const placeholder = /\.invalid$/i.test(s.email);
+  const from = inviteSender();
+  const linkify = (text, url) => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${url ? esc(text).split(esc(url)).join(`<a href="${esc(url)}">${esc(url)}</a>`) : esc(text)}</div>`;
+  dlg.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>Application form for ${esc(s.name)}</h2>
+      <label>Application form link<input name="url" type="url" value="${esc(saved)}" placeholder="https://… (Google Form, Word document link, etc.)"></label>
+      <p class="small muted">Saved for next time once you send.</p>
+      <label>To<input name="to" type="email" value="${placeholder ? '' : esc(s.email)}" placeholder="their email address"></label>
+      <label>Subject<input name="subject" value="${esc(subject)}"></label>
+      <label>Message<textarea name="text" rows="10">${esc(applicationText(s, saved))}</textarea></label>
+      <div class="msgs"></div>
+      <div class="row" style="flex-wrap:wrap">
+        <button type="button" id="appSend" class="primary">📧 Send email${from ? ` from ${esc(from)}` : ''}</button>
+        <a class="btn" id="appMail" href="#">Open in my email app</a>
+        ${s.phone ? '<a class="btn" id="appWa" href="#" target="_blank" rel="noopener">Send on WhatsApp</a>' : ''}
+        <button value="close">Close</button>
+      </div>
+    </form>`;
+  dlg.showModal();
+  const f = dlg.querySelector('form'), out = dlg.querySelector('.msgs');
+  // the link box updates the message
+  f.url.oninput = () => { const t = f.text.value; const old = saved || '[application form link]'; if (t.includes(old)) f.text.value = t.replace(old, f.url.value.trim() || '[application form link]'); };
+  const keepUrl = async () => {
+    const url = f.url.value.trim();
+    if (!url || url === org.details?.applicationFormUrl || !org.id) return;
+    const details = { ...(org.details || {}), applicationFormUrl: url };
+    const { error } = await sb.from('orgs').update({ details }).eq('id', org.id);
+    if (!error) org.details = details;
+  };
+  const ready = () => {
+    if (!f.url.value.trim()) { out.innerHTML = '<div class="msg bad">Add the application form link first.</div>'; return false; }
+    return true;
+  };
+  dlg.querySelector('#appMail').onclick = (e) => {
+    if (!ready()) return e.preventDefault();
+    e.currentTarget.href = `mailto:${encodeURIComponent(f.to.value.trim())}?subject=${encodeURIComponent(f.subject.value)}&body=${encodeURIComponent(f.text.value)}`;
+    keepUrl();
+  };
+  dlg.querySelector('#appWa')?.addEventListener('click', (e) => {
+    if (!ready()) return e.preventDefault();
+    e.currentTarget.href = `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(f.text.value)}`;
+    keepUrl();
+  });
+  dlg.querySelector('#appSend').onclick = async (ev) => {
+    const btn = ev.currentTarget, to = f.to.value.trim();
+    if (!ready()) return;
+    if (!isEmail(to) || /\.invalid$/i.test(to)) { out.innerHTML = '<div class="msg bad">Enter a valid email address.</div>'; return; }
+    btn.disabled = true;
+    try {
+      const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
+      await sendGmail({ token, from: from || email, fromName: brand(), to, subject: f.subject.value.trim() || subject, text: f.text.value, html: linkify(f.text.value, f.url.value.trim()) });
+      await keepUrl();
+      dlg.close();
+      toast(`Application form emailed to ${to} ✓`, 5000);
+    } catch (e) { btn.disabled = false; out.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
+  };
+}
+
 function editStaff(s, after = tabStaff) {
   dlg.innerHTML = `
     <form method="dialog" class="stack">
@@ -1002,7 +1108,7 @@ function editStaff(s, after = tabStaff) {
         <label>Role<select name="role" ${s.id === state.me.id ? 'disabled' : ''}>
           <option value="staff" ${s.role === 'staff' ? 'selected' : ''}>Staff</option><option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Admin</option></select></label>
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
-          ${['invited', 'active', 'left'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${x === 'left' ? 'Left (block sign-in)' : x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select></label>
+          ${['pending', 'invited', 'active', 'left', 'archived'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${{ pending: 'Pending (applying, no sign-in)', invited: 'Invited', active: 'Active', left: 'Left (block sign-in)', archived: 'Archived (no sign-in)' }[x]}</option>`).join('')}</select></label>
       </div>
       <fieldset class="venues"><legend>Works at (shown on these venues' rotas)</legend>
         ${state.sites.filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
