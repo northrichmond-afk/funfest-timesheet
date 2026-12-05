@@ -8,7 +8,7 @@ import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
-import { loadRecruitment, recruitTicks, recruitDialog } from './recruit.js';
+import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
 import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
@@ -921,7 +921,7 @@ function renderStaffList() {
         <td>${s.role === 'admin' ? '<span class="pill info">Admin</span>' : 'Staff'}</td>
         <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td><td class="num">${s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : ''}</td>
         <td>${pill(s)}</td>
-        ${showRecruit ? `<td>${recruitTicks(recruitment.get(s.id))}</td>` : `<td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
+        ${showRecruit ? `<td>${s.status === 'pending' ? pendingStatus(s, recruitment.get(s.id)) : recruitTicks(recruitment.get(s.id))}</td>` : `<td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>`}
         <td><div class="actions">
           ${s.status === 'pending' ? `<button data-app="${s.id}">📄 Send application form</button> <button class="primary" data-done="${s.id}">✓ Complete</button>` : ''}
@@ -1068,11 +1068,19 @@ function sendApplicationForm(s) {
     </form>`;
   dlg.showModal();
   const f = dlg.querySelector('form'), out = dlg.querySelector('.msgs');
+  // Remember that it was sent, for the Pending list's status
+  const markSent = async via => {
+    const at = new Date().toISOString();
+    const { error } = await sb.from('staff').update({ application_sent_at: at, application_sent_via: via }).eq('id', s.id);
+    if (!error) { s.application_sent_at = at; s.application_sent_via = via; renderStaffList(); }
+  };
   dlg.querySelector('#appMail').onclick = (e) => {
     e.currentTarget.href = `mailto:${encodeURIComponent(f.to.value.trim())}?subject=${encodeURIComponent(f.subject.value)}&body=${encodeURIComponent(f.text.value)}`;
+    markSent('email app');
   };
   dlg.querySelector('#appWa')?.addEventListener('click', (e) => {
     e.currentTarget.href = `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(f.text.value)}`;
+    markSent('WhatsApp');
   });
   dlg.querySelector('#appSend').onclick = async (ev) => {
     const btn = ev.currentTarget, to = f.to.value.trim();
@@ -1081,8 +1089,9 @@ function sendApplicationForm(s) {
     try {
       const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
       await sendGmail({ token, from: from || email, fromName: brand(), to, subject: f.subject.value.trim() || subject, text: f.text.value, html: inviteHTML(f.text.value) });
+      await markSent('email');
       dlg.close();
-      toast(`Application form emailed to ${to} ✓`, 5000);
+      toast(`Application form emailed to ${to} from ${from || email} ✓`, 6000);
     } catch (e) { btn.disabled = false; out.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   };
 }
