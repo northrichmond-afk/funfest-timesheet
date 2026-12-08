@@ -43,3 +43,10 @@ test('reconcile: credit used against an order counts towards it (paid by credit,
   assert.equal(r.totals.credit, 90);
   assert.equal(r.totals.received, 0);
 });
+
+test('reconcile: an order flagged unpaid is owed even when the website shows Pending payment', () => {
+  const o = { site: 'northrichmond', order_id: 700, number: '700', status: 'pending', created_at: '2026-03-01T10:00:00Z', total: 40, refunded: 0 };
+  const run = overrides => reconcile({ orders: [o], overrides }, { from: '2026-01-01', graceDays: 14, today: '2026-03-05' }).rows[0].status;
+  assert.equal(run([]), 'notdue');
+  assert.equal(run([{ site: 'northrichmond', order_id: 700, status: 'unpaid' }]), 'pending');
+});
