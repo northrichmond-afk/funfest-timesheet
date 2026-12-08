@@ -31,7 +31,8 @@ export function tabForms(ctx) {
 
 // ═════════════════ Suitability declarations ═════════════════
 
-const current = s => s.status === 'active' || s.status === 'invited';
+// The declaration is only for Active staff (Invited staff complete it once they're made Active)
+const current = s => s.status === 'active';
 
 export async function suitabilityPane(box, ctx) {
   const { data: rows, error } = await sb.from('suitability_declarations').select(LIST_COLS).order('signed_at', { ascending: false });
@@ -70,7 +71,7 @@ export async function suitabilityPane(box, ctx) {
       ${shown.length ? `<div class="table-wrap"><table>
         <tr><th>Staff</th><th>Last signed</th><th>Status</th><th>Answers</th><th>Manager sign-off</th><th></th></tr>
         ${shown.map(({ s, d, st, yes }) => `<tr>
-          <td><strong>${esc(s.name)}</strong>${s.status === 'invited' ? ' <span class="small muted">(invited)</span>' : ''}</td>
+          <td><strong>${esc(s.name)}</strong></td>
           <td class="small">${d ? day(d.signed_at) : '—'}${st.next ? `<div class="muted">next by ${day(st.next)}</div>` : ''}</td>
           <td>${pill(st)}</td>
           <td class="small">${d ? (yes ? `<span class="pill bad">${yes} YES</span>` : 'All “No”') : ''}</td>

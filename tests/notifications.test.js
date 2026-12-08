@@ -50,3 +50,8 @@ test('a current Update Service check overrides expiry dates', async () => {
   // no match / new info doesn't override
   assert.ok(criticalIssues({ ...p, dbs_status: 'NO_MATCH' }, 0, T).some(i => i.key === 'expired'));
 });
+
+test('the suitability declaration is only asked of Active staff', () => {
+  assert.deepEqual(keys(null, { active: false }), ['details', 'dbs', 'dob']);
+  assert.ok(keys(null, { active: true }).includes('suitability'));
+});
