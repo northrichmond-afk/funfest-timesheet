@@ -20,7 +20,7 @@ const sample = {
   job_title: 'Playworker', full_name: 'Sam Example', address: '1 Test Road', mobile: '07000 000000', email: 'sam@example.com',
   email_ok: 'Yes', history: [{ employer: 'Acme Ltd', dates: '2020-2024', job: 'Assistant', reason: 'Moved' }],
   quals: [{ qualification: 'Level 3 Childcare', grade: 'Pass', date: '2019' }], training: [],
-  referees: [{ name: 'Ref One', email: 'one@example.com', organisation: 'Acme Ltd' }, { name: 'Ref Two', email: 'two@example.com' }],
+  referees: [{ name: 'Ref One', email: 'one@example.com', organisation: 'Acme Ltd' }, { name: 'Ref Two', email: 'two@example.com' }, { name: 'Ref Three', email: 'three@example.com' }],
   convictions: 'No', consent: [true, true, true], name_caps: 'SAM EXAMPLE',
 };
 
@@ -32,6 +32,7 @@ test('application form: every answer comes back the same after filling in', () =
   assert.equal(d.quals[0].qualification, 'Level 3 Childcare');
   assert.deepEqual(d.training, []);
   assert.equal(d.referees[1].email, 'two@example.com');
+  assert.equal(d.referees[2].email, 'three@example.com');
   assert.deepEqual(d.consent, [true, true, true]);
   assert.deepEqual(appMissing(d, true), []);
 });
@@ -39,7 +40,7 @@ test('application form: every answer comes back the same after filling in', () =
 test('application form: what is missing before it can be sent', () => {
   const d = readAppForm(doc(appFormHTML({ full_name: 'Sam', convictions: 'Yes' })).querySelector('#appForm'));
   const m = appMissing(d, false).join('; ');
-  for (const x of ['address', 'mobile', 'email', 'first referee', 'second referee', 'caution or conviction', 'data protection', 'capitals', 'signature']) assert.match(m, new RegExp(x));
+  for (const x of ['address', 'mobile', 'email', 'first referee', 'second referee', 'third referee', 'caution or conviction', 'data protection', 'capitals', 'signature']) assert.match(m, new RegExp(x));
 });
 
 test('application view escapes what applicants type', () => {

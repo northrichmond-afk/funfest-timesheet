@@ -73,9 +73,10 @@ export function appFormHTML(d = {}, { brand = 'Fun Fest' } = {}) {
       <p class="small muted">If you are invited to interview, you will be asked to bring your original certificates with you.</p></section>
     <section class="card"><h2>Relevant training / continuous professional development</h2>${rowsTable(d, 'training')}</section>
     <section class="card"><h2>References</h2>
-      <p class="small">Please provide details of two references, one of whom must be your current or most recent employer. Family members may not be used as referees. Any offer of appointment will be subject to references which are satisfactory to our purposes.</p>
+      <p class="small">Please provide details of three references, one of whom must be your current or most recent employer. Family members may not be used as referees. Any offer of appointment will be subject to references which are satisfactory to our purposes.</p>
       ${refereeBlock(d, 0, 'First reference (current or most recent employer) *')}
       ${refereeBlock(d, 1, 'Second reference *')}
+      ${refereeBlock(d, 2, 'Third reference *')}
       ${yesNo(d, 'refs_before_interview', 'Can references be taken up prior to interview?')}
     </section>
     <section class="card"><h2>Rehabilitation of Offenders</h2>
@@ -103,7 +104,7 @@ export function appFormHTML(d = {}, { brand = 'Fun Fest' } = {}) {
 
 /** Read the form into the saved shape. */
 export function readAppForm(form) {
-  const d = { history: [], quals: [], training: [], referees: [{}, {}], consent: CONSENTS.map(() => false) };
+  const d = { history: [], quals: [], training: [], referees: [{}, {}, {}], consent: CONSENTS.map(() => false) };
   for (const el of form.querySelectorAll('input, textarea')) {
     if (!el.name || el.type === 'file') continue;
     if (el.type === 'radio') { if (el.checked) d[el.name] = el.value; continue; }
@@ -128,7 +129,7 @@ export function appMissing(d, signed) {
   if (!d.address) m.push('your address');
   if (!d.mobile) m.push('your mobile number');
   if (!/^\S+@\S+\.\S+$/.test(d.email || '')) m.push('your email address');
-  [0, 1].forEach(i => { const r = d.referees?.[i] || {}; if (!r.name || !/^\S+@\S+\.\S+$/.test(r.email || '')) m.push(`the ${i ? 'second' : 'first'} referee’s name and email`); });
+  [0, 1, 2].forEach(i => { const r = d.referees?.[i] || {}; if (!r.name || !/^\S+@\S+\.\S+$/.test(r.email || '')) m.push(`the ${['first', 'second', 'third'][i]} referee’s name and email`); });
   if (!d.convictions) m.push('the Rehabilitation of Offenders question');
   if (d.convictions === 'Yes' && !d.conviction_details) m.push('details of the caution or conviction');
   if (!(d.consent || []).every(Boolean)) m.push('all three data protection ticks');
@@ -155,7 +156,7 @@ export function appViewHTML(d = {}, { brand = 'Fun Fest', signature = null, subm
     <h2>Employment history</h2><p class="small">Consult before previous employers are approached: ${esc(d.consult_before || '—')}</p>${viewTable(d.history, COLS.history)}
     <h2>Qualifications and education</h2>${viewTable(d.quals, COLS.quals)}
     <h2>Training / CPD</h2>${viewTable(d.training, COLS.training)}
-    <h2>References</h2>${(d.referees || []).map((r, i) => `<h3>${i ? 'Second reference' : 'First reference (current or most recent employer)'}</h3>
+    <h2>References</h2>${(d.referees || []).map((r, i) => `<h3>${['First reference (current or most recent employer)', 'Second reference', 'Third reference'][i] || `Reference ${i + 1}`}</h3>
       <table>${REFEREE_FIELDS.map(([k, l]) => viewRow(l, r?.[k])).join('')}</table>`).join('')}
       <p class="small">References may be taken up before interview: ${esc(d.refs_before_interview || '—')}</p>
     <h2>Rehabilitation of Offenders</h2><table>${viewRow('Caution, reprimand, final warning or conviction', d.convictions)}${viewRow('Details', d.conviction_details)}</table>
