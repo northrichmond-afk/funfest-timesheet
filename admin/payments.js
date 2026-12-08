@@ -10,6 +10,8 @@ import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
+import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
+import { balances, creditUses, creditText, emailKey } from '../shared/credits.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
@@ -22,7 +24,7 @@ const gbp = v => '£' + Number(v || 0).toLocaleString('en-GB', { minimumFraction
 const addDays = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const SCHEME = { card: 'Card', 'tax-free-childcare': 'Tax-Free Childcare', 'childcare-voucher': 'Voucher' };
 
-const filter = { site: '', status: 'problems', q: '', bank: '' };
+const filter = { site: '', status: 'problems', q: '', bank: '', view: 'orders' };   // view: 'orders' or 'credits'
 
 // Bank search: plain text matches anywhere ("WIG" finds "NATIONAL SAVINGS A SWIG97510");
 // * = any characters, ? = one character; a number also matches the amount
@@ -393,6 +395,10 @@ export async function tabPayments(ctx) {
     }
     data = { orders: orders.map(o => ({ ...o, total: +o.total, refunded: +o.refunded })), payments: payments.map(p => ({ ...p, amount: +p.amount })),
       payouts: payouts.map(p => ({ ...p, amount: +p.amount })), bank: bank.map(t => ({ ...t, amount: +t.amount })), overrides, wpSaved };
+    // credit given to parents (Payments › Credits); [] until migration 030 is run
+    const cr = await loadCredits();
+    data.credits = cr.entries; data.creditsError = cr.error;
+    data.creditUses = creditUses(cr.entries);
   } catch (e) { view.innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; return; }
 
   const res = reconcile(data, { from, graceDays: settings.grace_days });
@@ -411,6 +417,9 @@ function render(view, settings, data, res) {
   const c = conn();
   const counts = {}; for (const r of res.rows) counts[r.status] = (counts[r.status] || 0) + 1;
   const problems = r => ['missing', 'part'].includes(r.status);
+  const creditOf = new Map(balances(data.credits || []).map(b => [b.email, b]));
+  const hasCredit = r => { const b = creditOf.get(emailKey(r.order.email)); return b && (b.gbp > 0.004 || b.days > 0.004) ? b : null; };
+  const toCheck = (data.credits || []).filter(e => e.review).length;
   // admin notes per order: kept in recon_overrides as site 'note:<club>' (separate from the paid / linked status)
   const notes = new Map((data.overrides || []).filter(o => String(o.site).startsWith('note:')).map(o => [`${o.site.slice(5)}|${o.order_id}`, o]));
   const noteOf = r => notes.get(`${r.order.site}|${r.order.order_id}`)?.note || '';
@@ -421,7 +430,7 @@ function render(view, settings, data, res) {
   const expOutside = expCheck.filter(x => !x.found);
   const q = filter.q.trim().toLowerCase();
   const rows = res.rows.filter(r => (!filter.site || r.order.site === filter.site)
-    && (filter.status === 'all' ? true : filter.status === 'problems' ? problems(r) : filter.status === 'export' ? hl(r) : filter.status === 'paid' ? ['paid', 'staff'].includes(r.status) : r.status === filter.status)
+    && (filter.status === 'all' ? true : filter.status === 'problems' ? problems(r) : filter.status === 'export' ? hl(r) : filter.status === 'paid' ? ['paid', 'staff', 'credit'].includes(r.status) : r.status === filter.status)
     && (!q || [r.order.number, r.order.parent, r.order.email, r.order.children, noteOf(r), ...r.payments.map(p => p.reference)].join(' ').toLowerCase().includes(q)));
   if (filter.status === 'all') rows.sort((a, b) => (+b.order.number || 0) - (+a.order.number || 0) || a.order.site.localeCompare(b.order.site));   // All: newest order number first
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000;
@@ -435,7 +444,8 @@ function render(view, settings, data, res) {
     }),
     ...(r.from.length ? [`<div class="muted">Paid on the earlier booking ${r.from.map(o => '#' + esc(o.number)).join(', ')} (changed booking)</div>`] : []),
     ...r.direct.map(u => `<div><span class="pill ok">${u.linked ? 'Linked by hand' : 'Bank transfer'} ${gbp(u.amount)}</span> ${fmtD(u.credit.date)} <span class="muted">${esc(u.credit.description)}</span></div>`),
-    ...(r.payments.length || r.direct.length ? [] : [`<span class="muted">${esc(r.order.payment_title || 'No payment found')}</span>`]),
+    ...(r.credit ? [`<div><span class="pill ok">Parent's credit ${gbp(r.credit)}</span></div>`] : []),
+    ...(r.payments.length || r.direct.length || r.credit ? [] : [`<span class="muted">${esc(r.order.payment_title || 'No payment found')}</span>`]),
   ].join('');
   const statusPill = r => { const note = r.link ? r.link.text : r.override?.note; return `<span class="pill ${STATUS[r.status].cls}">${STATUS[r.status].label}</span>${r.link ? '<div class="small muted">🔗 bank linked by hand</div>' : ''}${note ? `<div class="small muted">${esc(note)}</div>` : ''}`; };
   const usedBy = new Map();   // bank credit → the bookings it paid
@@ -459,11 +469,23 @@ function render(view, settings, data, res) {
   }
   const FILTERS = [['problems', `Missing / part paid (${(counts.missing || 0) + (counts.part || 0)})`], ['pending', `Waiting (${counts.pending || 0})`], ['transit', `In transit (${counts.transit || 0})`],
     ...(exp ? [['export', `⚠️ Not in bank, from export (${res.rows.filter(hl).length})`]] : []),
-    ['paid', `Paid (${(counts.paid || 0) + (counts.staff || 0)})`], ['manual', `Marked paid (${counts.manual || 0})`], ...(counts.closed ? [['closed', `Closed (${counts.closed})`]] : []), ['all', `All (${res.rows.length})`]];
+    ['paid', `Paid (${(counts.paid || 0) + (counts.staff || 0) + (counts.credit || 0)})`], ['manual', `Marked paid (${counts.manual || 0})`], ...(counts.closed ? [['closed', `Closed (${counts.closed})`]] : []), ['all', `All (${res.rows.length})`]];
+
+  const viewTabs = `<div class="subtabs" style="margin-bottom:.6rem"><button data-pv="orders" class="${filter.view === 'orders' ? 'active' : ''}">Orders</button>
+      <button data-pv="credits" class="${filter.view === 'credits' ? 'active' : ''}">Credits${toCheck ? ` <span class="pill warn">${toCheck} to check</span>` : ''}</button></div>`;
+  if (filter.view === 'credits') {
+    view.innerHTML = `<div class="card"><h2>Payments</h2>${viewTabs}<h3 style="margin-top:0">Credit given to parents</h3>
+      ${data.creditsError ? `<div class="msg warn">${/parent_credits|schema cache/i.test(data.creditsError.message) ? 'Credits aren’t set up in the database yet: run <code>supabase/030_parent_credits.sql</code> in Supabase.' : esc(data.creditsError.message)}</div>` : '<div id="pmCredits"></div>'}</div>`;
+    view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
+    const box = view.querySelector('#pmCredits');
+    if (box) creditsCard({ box, dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, orders: data.orders, settings, sites: SITES, again: () => tabPayments(ctxRef) });
+    return;
+  }
 
   view.innerHTML = `
     <div class="card">
       <h2>Payments</h2>
+      ${viewTabs}
       <div class="stats">
         <div class="stat"><div class="v">${gbp(t.expected)}</div><div class="k">Expected (${t.orders} orders)</div></div>
         <div class="stat"><div class="v">${gbp(t.received)}</div><div class="k">Received in bank</div></div>
@@ -499,7 +521,9 @@ function render(view, settings, data, res) {
           <td>${statusPill(r)}</td>
           <td><textarea class="pmNote" rows="2" data-note="${r.order.site}|${r.order.order_id}" placeholder="Add a note…">${esc(noteOf(r))}</textarea>
             ${notes.get(`${r.order.site}|${r.order.order_id}`)?.set_at ? `<div class="small muted">${fmtD(notes.get(`${r.order.site}|${r.order.order_id}`).set_at)}</div>` : ''}</td>
-          <td><div class="actions">${r.status === 'manual' ? `<button class="small" data-undo="${r.order.site}|${r.order.order_id}">Undo</button>`
+          <td><div class="actions">${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
+            ${['missing', 'part', 'pending'].includes(r.status) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Credit available: ${esc(creditText(hasCredit(r)))}">Use credit</button>` : ''}
+            ${r.status === 'manual' ? `<button class="small" data-undo="${r.order.site}|${r.order.order_id}">Undo</button>`
             : ['missing', 'part', 'pending', 'transit'].includes(r.status) && !r.link ? `<button class="small" data-mark="${r.order.site}|${r.order.order_id}">Mark paid</button>` : ''}
             ${['staff', 'notdue'].includes(r.status) ? '' : `<button class="small" data-link="${r.order.site}|${r.order.order_id}" title="Choose the bank payments for this order">🔗 ${r.link ? 'Change link' : 'Link bank'}</button>`}</div></td>
         </tr>`).join('')}
@@ -542,6 +566,10 @@ function render(view, settings, data, res) {
   const again = () => tabPayments(ctxRef);
   const $ = id => document.getElementById(id);
   view.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { filter.status = b.dataset.pf; render(view, settings, data, res); });
+  view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
+  const rowOf = key => res.rows.find(x => `${x.order.site}|${x.order.order_id}` === key);
+  view.querySelectorAll('[data-usecredit]').forEach(b => b.onclick = () => useCreditDialog({ dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, settings, sites: SITES, again: () => tabPayments(ctxRef) }, rowOf(b.dataset.usecredit)));
+  view.querySelectorAll('[data-uncredit]').forEach(b => b.onclick = () => undoCredit(rowOf(b.dataset.uncredit), () => tabPayments(ctxRef)));
   $('pmSite').onchange = () => { filter.site = $('pmSite').value; render(view, settings, data, res); };
   $('pmOld').onclick = async () => {
     const site = $('pmOldSite').value, num = $('pmOldNo').value.trim();
@@ -598,9 +626,9 @@ function render(view, settings, data, res) {
     toast(text ? 'Note saved' : 'Note removed');
   });
   $('pmCsv').onclick = () => download(`${fileBrand()}-payments-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([
-    ['Club', 'Order', 'PonchoPay reference', 'Order date', 'WooCommerce status', 'Parent', 'Email', 'Children', 'Due', 'Received', 'In transit', 'Card fees', 'Status', 'Paid by', 'Note', 'Admin notes'],
+    ['Club', 'Order', 'PonchoPay reference', 'Order date', 'WooCommerce status', 'Parent', 'Email', 'Children', 'Due', 'Received', 'Parent credit', 'In transit', 'Card fees', 'Status', 'Paid by', 'Note', 'Admin notes'],
     ...rows.map(r => [SITES[r.order.site], r.order.number, r.payments.map(p => p.reference).join(', '), String(r.order.created_at).slice(0, 10), r.order.status, r.order.parent, r.order.email, r.order.children,
-      r.due, r.received, r.transit, r.fees, STATUS[r.status].label,
+      r.due, r.received, r.credit, r.transit, r.fees, STATUS[r.status].label,
       [...r.subs.map(s => `${SCHEME[s.scheme] || s.scheme} ${s.net} ${s.state}${s.payout ? ' ' + s.payout.reference : ''}${s.credits?.[0] ? ' bank ' + s.credits[0].credit.date : ''}`), ...r.direct.map(u => `bank transfer ${u.amount} ${u.credit.date}`)].join('; '),
       (r.link ? r.link.text : r.override?.note) || '', noteOf(r)]),
   ]));

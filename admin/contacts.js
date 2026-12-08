@@ -56,7 +56,7 @@ export async function contactsCard(box, dlg) {
 
 function editContact(dlg, r, done) {
   const f = (k, label, attrs = '') => `<label>${label}<input name="${k}" value="${esc(r?.[k] ?? '')}" ${attrs}></label>`;
-  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(30rem,90vw)">
+  dlg.innerHTML = `<form method="dialog" class="stack">
     <h3 style="margin:0">${r ? 'Edit contact' : 'Add contact'}</h3>
     ${f('name', 'Name (e.g. the school) *', 'required')}
     ${f('contact', 'Who to ask for / notes')}
@@ -67,7 +67,7 @@ function editContact(dlg, r, done) {
     <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" value="save">Save</button>
       ${r ? '<button value="delete" class="danger" formnovalidate>Delete</button>' : ''}<button value="cancel" formnovalidate>Cancel</button></div>
   </form>`;
-  dlg.showModal();
+  wide(dlg); dlg.showModal();
   const form = dlg.querySelector('form');
   form.onsubmit = async (ev) => {
     const act = ev.submitter?.value;
@@ -90,7 +90,7 @@ function editContact(dlg, r, done) {
 }
 
 function pasteContacts(dlg, existing, done) {
-  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(40rem,92vw)">
+  dlg.innerHTML = `<form method="dialog" class="stack">
     <h3 style="margin:0">Paste a list of contacts</h3>
     <p class="small muted">Copy the rows from a spreadsheet and paste them here, one contact per line. Columns: name · short note · phone · who to ask for · email. Empty columns are fine.
       Names already on the list are updated rather than added twice.</p>
@@ -98,7 +98,7 @@ function pasteContacts(dlg, existing, done) {
     <div class="msgs small"></div>
     <div style="display:flex;gap:.5rem"><button class="primary" value="save">Add to the list</button><button value="cancel" formnovalidate>Cancel</button></div>
   </form>`;
-  dlg.showModal();
+  wide(dlg); dlg.showModal();
   const form = dlg.querySelector('form');
   const out = form.querySelector('.msgs');
   form.list.oninput = () => {
@@ -126,7 +126,7 @@ function writeEmail(dlg, { to, contact }) {
   const from = defaultSender(CLUBS);
   const greet = (contact?.contact || '').split(/[\s/&,;]+/)[0];
   const hello = greet && /^[A-Z][a-z]+$/.test(greet) ? `Dear ${greet},` : 'Hello,';
-  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(34rem,92vw)">
+  dlg.innerHTML = `<form method="dialog" class="stack">
     <h3 style="margin:0">Email ${esc(contact?.name || to)}</h3>
     <label>To<input name="to" value="${esc(to)}" required></label>
     <p class="small muted" style="margin:0">From: ${from ? esc(from) : 'the Google account you choose'} (through Gmail)</p>
@@ -138,7 +138,7 @@ function writeEmail(dlg, { to, contact }) {
       <button value="draft" formnovalidate title="Opens Gmail's own window with this email filled in; Gmail keeps it as a draft until you send it">Open as draft in Gmail</button>
       <button value="cancel" formnovalidate>Cancel</button></div>
   </form>`;
-  dlg.showModal();
+  wide(dlg); dlg.showModal();
   const form = dlg.querySelector('form');
   form.onsubmit = async (ev) => {
     const act = ev.submitter?.value;
@@ -165,3 +165,6 @@ function writeEmail(dlg, { to, contact }) {
     }
   };
 }
+
+// a wider pop-up for these forms (back to normal when it closes)
+function wide(dlg) { dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true }); }
