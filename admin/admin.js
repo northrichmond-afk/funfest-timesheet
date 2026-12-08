@@ -353,8 +353,27 @@ async function tabRota() {
       unpaid_break_mins: +c.closest('tr').querySelector('.brk').value || 0 } : null;
   }).filter(Boolean);
   const openTargets = days.filter(d => !locked(d));
+  // Copy shifts straight into the saved rota for a day that isn't on screen (replaces this venue's shifts that day)
+  const copyIntoSaved = async (t, shifts) => {
+    if (locked(t)) return { error: 'that day is in a locked pay period' };
+    const { data: existing, error } = await sb.from('planned_shifts').select('id,staff_id,site_id').eq('shift_date', t);
+    if (error) return { error: error.message };
+    const here = (existing || []).filter(p => p.site_id === rotaSite);
+    const elsewhere = new Set((existing || []).filter(p => p.site_id !== rotaSite).map(p => p.staff_id));
+    const ok = new Set(state.staff.filter(s => (s.status === 'active' && s.role !== 'admin' && (s.site_ids || []).includes(rotaSite))
+      || here.some(p => p.staff_id === s.id)).map(s => s.id));
+    const rows = [], missingHere = [];
+    for (const p of shifts) {
+      if (!ok.has(p.staff_id) || elsewhere.has(p.staff_id)) { missingHere.push(p.staff_id); continue; }
+      rows.push({ staff_id: p.staff_id, site_id: rotaSite, shift_date: t, expected_start: p.expected_start, expected_end: p.expected_end, unpaid_break_mins: p.unpaid_break_mins || 0 });
+    }
+    const keep = new Set(rows.map(r => r.staff_id));
+    const del = here.filter(p => !keep.has(p.staff_id)).map(p => p.id);
+    if (rows.length) { const { error: e } = await sb.from('planned_shifts').upsert(rows, { onConflict: 'staff_id,shift_date' }); if (e) return { error: e.message }; }
+    if (del.length) { const { error: e } = await sb.from('planned_shifts').delete().in('id', del); if (e) return { error: e.message }; }
+    return { copied: rows.length, missing: missingHere.length };
+  };
   const copyDialog = async (preset) => {
-    if (!openTargets.length) return toast('Every day this week is locked.');
     const { data: saved, error } = await sb.from('planned_shifts').select('shift_date')
       .eq('site_id', rotaSite).gte('shift_date', addDays(today(), -400)).lte('shift_date', addDays(today(), 400)).limit(10000);
     if (error) return toast(error.message);
@@ -364,17 +383,25 @@ async function tabRota() {
     if (!sources.length) return toast(`No rota days at ${siteName(rotaSite)} to copy from yet.`);
     const opt = x => `${dayLabel(x.day)} ${x.day.slice(0, 4)} (${x.shifts} shift${x.shifts === 1 ? '' : 's'})`;
     const prevOf = t => copySources(dates, t).previous;
+    function targetRow(d, checked) {
+      return `<label style="display:block"><input type="checkbox" name="to" value="${d}" ${checked ? 'checked' : ''}> ${esc(dayLabel(d))}${week.includes(d) ? '' : ` ${d.slice(0, 4)} <span class="pill info">saved straight away</span>`}
+        <span class="small muted" data-prev="${d}"></span></label>`;
+    }
     dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(28rem,90vw)">
       <h3 style="margin:0">Copy rota shifts at ${esc(siteName(rotaSite))}</h3>
       <label>Copy from<select name="from">
         <option value="">Previous rota day (before each day ticked below)</option>
         <optgroup label="Rota days">${sources.map(x => `<option value="${x.day}">${esc(opt(x))}</option>`).join('')}</optgroup>
       </select></label>
-      <fieldset style="border:0;padding:0;margin:0"><legend class="small"><b>Copy to</b> (this week)</legend>
-        ${openTargets.map(d => `<label style="display:block"><input type="checkbox" name="to" value="${d}" ${d === preset ? 'checked' : ''}> ${esc(dayLabel(d))}
-          <span class="small muted" data-prev="${d}"></span></label>`).join('')}
+      <fieldset style="border:0;padding:0;margin:0"><legend class="small"><b>Copy to</b></legend>
+        <div class="targets">${openTargets.map(d => targetRow(d, d === preset)).join('')}</div>
+        <div style="display:flex;gap:.5rem;align-items:end;margin-top:.4rem">
+          <label class="small">Another date<input type="date" name="other"></label>
+          <button type="button" class="adddate">+ Add date</button>
+        </div>
       </fieldset>
-      <p class="small muted">This replaces the times on the ticked days for everyone shown at this venue. Nothing is saved until you press <b>Save rota</b>.</p>
+      <p class="small muted">Copying replaces that day's times at this venue. Days in the week on screen are filled in for you to check, and saved when you press <b>Save rota</b>.
+        Dates in other weeks are <b>saved straight away</b>. Staff who don't work at this venue, or are on another venue's rota that day, are skipped.</p>
       <div class="msgs"></div>
       <div style="display:flex;gap:.5rem"><button class="primary" value="copy">Copy</button><button value="cancel" formnovalidate>Cancel</button></div>
     </form>`;
@@ -387,6 +414,17 @@ async function tabRota() {
       });
     };
     form.from.onchange = showPrev; showPrev();
+    form.querySelector('.adddate').onclick = () => {
+      const d = form.other.value, msg = form.querySelector('.msgs');
+      msg.innerHTML = '';
+      if (!d) return;
+      if (locked(d)) { msg.innerHTML = `<div class="msg bad">${esc(dayLabel(d))} is in a locked pay period.</div>`; return; }
+      const box = form.querySelector(`[name=to][value="${d}"]`);
+      if (box) box.checked = true;
+      else form.querySelector('.targets').insertAdjacentHTML('beforeend', targetRow(d, true));
+      form.other.value = '';
+      showPrev();
+    };
     dlg.showModal();
     form.onsubmit = async (ev) => {
       if (ev.submitter?.value !== 'copy') return;
@@ -406,9 +444,15 @@ async function tabRota() {
         }
         plan.push({ t, from, shifts });
       }
-      let copied = 0, missing = 0, none = 0;
+      let copied = 0, missing = 0, none = 0, savedDays = 0;
       for (const { t, from, shifts } of plan) {
         if (!from) { none++; continue; }
+        if (!week.includes(t)) {           // another week: save straight to the rota
+          const r = await copyIntoSaved(t, shifts);
+          if (r.error) return toast(`Couldn't save ${dayLabel(t)}: ${r.error}`);
+          copied += r.copied; missing += r.missing; savedDays++;
+          continue;
+        }
         const cells = [...view.querySelectorAll(`.cell[data-day="${t}"]`)].filter(c => !c.querySelector('.s').disabled);
         cells.forEach(c => { c.querySelector('.s').value = ''; c.querySelector('.e').value = ''; });
         for (const p of shifts) {
@@ -419,10 +463,12 @@ async function tabRota() {
           copied++;
         }
       }
-      const done = plan.length - none;
+      const done = plan.length - none, onScreen = done - savedDays;
       toast(`Copied ${copied} shift${copied === 1 ? '' : 's'} into ${done} day${done === 1 ? '' : 's'}`
         + `${missing ? ` (${missing} skipped: not active here, or working elsewhere that day)` : ''}`
-        + `${none ? `; ${none} day${none === 1 ? '' : 's'} had nothing to copy from` : ''}. Review, then Save rota.`);
+        + `${none ? `; ${none} day${none === 1 ? '' : 's'} had nothing to copy from` : ''}.`
+        + `${savedDays ? ` ${savedDays} day${savedDays === 1 ? '' : 's'} in other weeks saved.` : ''}`
+        + `${onScreen ? ' Review this week, then Save rota.' : ''}`);
     };
   };
   view.querySelectorAll('.copyday').forEach(btn => btn.onclick = () => copyDialog(btn.dataset.day));
