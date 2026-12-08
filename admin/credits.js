@@ -3,7 +3,7 @@
 // Data: table parent_credits (migration 030). Parents' details stay in the database, never in the code.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { balances, suggestUse, creditText, usedValue, emailKey } from '../shared/credits.js';
+import { balances, suggestUse, creditText, usedValue, emailKey, creditForOrder } from '../shared/credits.js';
 
 const gbp = n => `£${(+n || 0).toFixed(2)}`;
 const fmtD = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -53,7 +53,7 @@ export function creditsCard(ctx) {
         <td class="small">${esc(b.entries.find(e => e.kind === 'given')?.reason || '')}</td>
         <td><div class="actions"><button class="small" data-hist="${esc(b.email)}">History</button><button class="small" data-more="${esc(b.email)}">+ Credit</button></div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">${list.length ? 'No parents match.' : 'No credit given yet. Use <b>+ Give credit</b>.'}</p>`}
-    <p class="small muted">Credit doesn't expire. To use it, find the order under <b>Orders</b> (Waiting, Missing or Part paid) and press <b>Use credit</b>: the order then counts as paid (or part paid) by credit. Mark the order on the website yourself.</p>`;
+    <p class="small muted">Credit doesn't expire. Orders still to be paid show the parent's credit next to them: press <b>Apply credit</b> there: the order then counts as paid (or part paid) by credit. Mark the order on the website yourself.</p>`;
 
   const $ = id => box.querySelector('#' + id);
   $('crQ').oninput = () => { search = $('crQ').value; const pos = $('crQ').selectionStart; creditsCard(ctx); $('crQ').focus(); $('crQ').setSelectionRange(pos, pos); };
@@ -168,14 +168,14 @@ function historyDialog(ctx, b) {
 
 /** Use a parent's credit against an order. r = a reconciliation row; owed = what is still to pay. */
 export function useCreditDialog({ dlg, me, entries, settings, sites, again }, r) {
-  const b = balances(entries).find(x => x.email === emailKey(r.order.email));
+  const b = creditForOrder(r.order, balances(entries));
   if (!b) return toast('This parent has no credit.');
   const owed = Math.max(0, r.due - r.received - r.credit);
   const s = suggestUse(b, owed, settings.credit_day_value ?? 40);
   const label = `${sites?.[r.order.site] || r.order.site} #${r.order.number}`;
   dlg.innerHTML = `<form method="dialog" class="stack">
-    <h3 style="margin:0">Use credit on ${esc(label)}</h3>
-    <p class="small">${esc(r.order.parent || '')} · ${esc(r.order.email || '')}<br>Still to pay: <b>${gbp(owed)}</b> · credit available: <b>${esc(creditText(b))}</b></p>
+    <h3 style="margin:0">Apply credit to ${esc(label)}</h3>
+    <p class="small">${esc(r.order.parent || '')} · ${esc(r.order.email || '')}${b.email !== emailKey(r.order.email) ? `<br><span class="pill warn">Credit found by name, under ${esc(b.email)}</span>` : ''}<br>Still to pay: <b>${gbp(owed)}</b> · credit available: <b>${esc(creditText(b))}</b></p>
     <div class="grid2">
       ${b.gbp > 0 ? `<label>£ credit to use<input name="gbp" type="number" min="0" max="${b.gbp}" step="0.01" value="${s.gbp}"></label>` : ''}
       ${b.days > 0 ? `<label>Days to use<input name="days" type="number" min="0" max="${b.days}" step="0.5" value="${s.days}"></label>
@@ -184,7 +184,7 @@ export function useCreditDialog({ dlg, me, entries, settings, sites, again }, r)
     <p>Credit used: <b id="ucTotal"></b></p>
     <label>Note<input name="reason" placeholder="optional"></label>
     <div class="msgs"></div>
-    <div style="display:flex;gap:.5rem"><button class="primary" value="use">Use credit</button><button value="cancel" formnovalidate>Cancel</button></div>
+    <div style="display:flex;gap:.5rem"><button class="primary" value="use">Apply credit</button><button value="cancel" formnovalidate>Cancel</button></div>
   </form>`;
   wide(dlg); dlg.showModal();
   const form = dlg.querySelector('form');

@@ -49,4 +49,19 @@ test('reconcile: an order flagged unpaid is owed even when the website shows Pen
   const run = overrides => reconcile({ orders: [o], overrides }, { from: '2026-01-01', graceDays: 14, today: '2026-03-05' }).rows[0].status;
   assert.equal(run([]), 'notdue');
   assert.equal(run([{ site: 'northrichmond', order_id: 700, status: 'unpaid' }]), 'pending');
+import { creditForOrder } from '../shared/credits.js';
+
+test('credits: found for an order by the parent\'s email, or by their name when only one parent matches', () => {
+  const list = balances([
+    { parent_email: 'sam@example.com', parent_name: 'Sam Stone', kind: 'given', gbp: 20, given_on: '2026-06-01' },
+    { parent_email: 'old@example.com', parent_name: 'Alex Lee', kind: 'given', days: 1, given_on: '2026-06-01' },
+    { parent_email: 'jo1@example.com', parent_name: 'Jo Park', kind: 'given', gbp: 5, given_on: '2026-06-01' },
+    { parent_email: 'jo2@example.com', parent_name: 'Jo Park', kind: 'given', gbp: 5, given_on: '2026-06-01' },
+    { parent_email: 'used@example.com', parent_name: 'Kim Bell', kind: 'given', gbp: 10, given_on: '2026-06-01' },
+    { parent_email: 'used@example.com', kind: 'used', gbp: 10, given_on: '2026-06-02', site: 's', order_id: 1 },
+  ]);
+  assert.equal(creditForOrder({ email: 'SAM@example.com', parent: 'Someone' }, list).email, 'sam@example.com');
+  assert.equal(creditForOrder({ email: 'new@example.com', parent: 'alex  LEE' }, list).email, 'old@example.com');
+  assert.equal(creditForOrder({ email: 'x@example.com', parent: 'Jo Park' }, list), null);   // two parents called Jo Park
+  assert.equal(creditForOrder({ email: 'used@example.com', parent: 'Kim Bell' }, list), null);   // credit all used
 });
