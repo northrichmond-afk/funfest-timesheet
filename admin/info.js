@@ -1,4 +1,5 @@
 // Info page: handy links for the admin team. The WordPress links come from each club's website (Admin › Clubs).
+// Useful emails: contacts kept in the database (table useful_contacts, migration 029), never in the code.
 import { esc } from '../shared/ui.js';
 import { clubsLoaded, ordersPage } from '../shared/clubs.js';
 
@@ -16,7 +17,7 @@ export function wordpressLinks(clubs = []) {
   });
 }
 
-export function tabInfo(view) {
+export function tabInfo(view, dlg) {
   const list = links => `<ul class="infolinks">${links.map(l =>
     `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a> <span class="muted small">↗</span></li>`).join('')}</ul>`;
   const wp = wordpressLinks(clubsLoaded);
@@ -27,5 +28,7 @@ export function tabInfo(view) {
       ${list(INFO_LINKS)}
       <h3>WordPress</h3>
       ${wp.length ? list(wp) : '<p class="muted small">No club websites yet: add them on Admin › Clubs.</p>'}
-    </div>`;
+    </div>
+    <div class="card" id="contacts"><h2>Useful emails</h2><p class="muted">Loading…</p></div>`;
+  import('./contacts.js').then(m => m.contactsCard(view.querySelector('#contacts'), dlg));   // loaded here so this file stays testable
 }
