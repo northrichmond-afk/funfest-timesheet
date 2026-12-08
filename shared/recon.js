@@ -503,6 +503,9 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     const fees = pounds(subs.reduce((a, s) => a + (s.fee || 0), 0));
     const direct = [];
     const credit = creditBy.get(k) || 0;   // covered by the parent's credit (not money in the bank)
+    // an order an admin flagged unpaid is owed even if the website shows it as Pending payment / Failed
+    const owed = isFlagged(ov.get(k));
+    const notDue = NOT_DUE.has(o.status) && !owed;
     for (const c of pinned.get(k) || []) { direct.push({ credit: c, amount: c.amount, linked: true }); received = pounds(received + c.amount); }
     if (directTfc.has(k)) {
       const c = directTfc.get(k);
@@ -510,7 +513,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
       direct.push({ credit: c, amount: due }); received = pounds(received + due);
     }
     // the parent's own bank transfer: the order number in the reference, or the surname and the exact amount
-    if (due > 0 && received + credit < due - 0.01 && !NOT_DUE.has(o.status) && !pinned.has(k)) {
+    if (due > 0 && received + credit < due - 0.01 && !notDue && !pinned.has(k)) {
       const numRe = new RegExp(`(^|\\D)${String(o.number).replace(/\D/g, '')}(\\D|$)`);
       // the bank cuts the payer's name to 18 characters ("Sophie Amato-Perto…"), so compare the surname's first 8 letters
       const letters = x => String(x || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -530,7 +533,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     if (o.status === 'staff-member') status = 'staff';            // WordPress "Staff Member": a staff booking, counts as paid
     else if (o.status === 'refunded' || (due <= 0 && o.total > 0)) status = 'refunded';
     // cancelled / failed / unpaid orders aren't owed, even when PonchoPay has a payment record for them
-    else if (NOT_DUE.has(o.status) && received < due - 0.01) status = 'notdue';
+    else if (notDue && received < due - 0.01) status = 'notdue';
     else if (received >= due - 0.01) status = 'paid';
     else if (credit > 0 && received + credit >= due - 0.01) status = 'credit';
     else if (override?.status === 'paid') status = 'manual';
