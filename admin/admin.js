@@ -91,6 +91,9 @@ async function boot() {
   }
   document.getElementById('who').textContent = state.me.email;
   document.getElementById('nav').classList.remove('hidden');
+  const statusBtn = document.getElementById('statusBtn');   // Status sits next to Sign out, not in the tabs
+  statusBtn.classList.remove('hidden');
+  statusBtn.onclick = () => { closeAdminMenu(); statusBtn.blur(); go('status'); };
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => { closeAdminMenu(); b.blur(); go(b.dataset.tab); });
   // Admin and Info menus: open on hover (mouse) or tap (touch)
   const menus = [...document.querySelectorAll('#nav .navmenu')];
@@ -139,6 +142,7 @@ function go(tab) {
   state.tab = tab;
   location.hash = tab;
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.getElementById('statusBtn')?.classList.toggle('active', tab === 'status');
   document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
