@@ -137,7 +137,8 @@ fieldset.yn, fieldset.referee { border: 1px solid var(--line, #ddd); border-radi
 fieldset.yn legend, fieldset.referee legend { font-weight: 600; padding: 0 .3rem; }
 label.inline { display: inline-flex; gap: .35rem; align-items: center; margin-right: 1rem; font-weight: normal; }
 label.consent { display: flex; align-items: flex-start; margin: .4rem 0; }
-label.consent input { margin-top: .25rem; flex: none; }
+label.consent input { margin-top: .25rem; flex: none; width: auto; min-height: 0; }
+input[type=checkbox], input[type=radio] { width: auto; }
 table.formgrid { width: 100%; border-collapse: collapse; }
 table.formgrid th { font-size: .8rem; text-align: left; }
 table.formgrid td input { width: 100%; min-width: 120px; }
