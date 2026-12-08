@@ -66,3 +66,19 @@ export function creditText({ gbp = 0, days = 0 } = {}) {
   if (Math.abs(days) >= 0.005) parts.push(`${days < 0 ? '−' : ''}${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`);
   return parts.join(' and ') || 'none';
 }
+
+const nameKey = n => String(n || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+
+/**
+ * The credit balance for an order's parent: by their booking email, or else by the parent's name
+ * (only when exactly one parent with credit has that name). Returns null if they have no credit left.
+ */
+export function creditForOrder(order, list = []) {
+  const has = b => b && (b.gbp > 0.004 || b.days > 0.004);
+  const byEmail = list.find(b => b.email === emailKey(order?.email));
+  if (has(byEmail)) return byEmail;
+  const n = nameKey(order?.parent);
+  if (!n) return null;
+  const byName = list.filter(b => has(b) && nameKey(b.name) === n);
+  return byName.length === 1 ? byName[0] : null;
+}

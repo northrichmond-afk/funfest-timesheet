@@ -11,7 +11,7 @@ import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, C
 import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
-import { balances, creditUses, creditText, emailKey } from '../shared/credits.js';
+import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
@@ -417,8 +417,9 @@ function render(view, settings, data, res) {
   const c = conn();
   const counts = {}; for (const r of res.rows) counts[r.status] = (counts[r.status] || 0) + 1;
   const problems = r => ['missing', 'part'].includes(r.status);
-  const creditOf = new Map(balances(data.credits || []).map(b => [b.email, b]));
-  const hasCredit = r => { const b = creditOf.get(emailKey(r.order.email)); return b && (b.gbp > 0.004 || b.days > 0.004) ? b : null; };
+  const creditList = balances(data.credits || []);
+  const owing = r => ['missing', 'part', 'pending'].includes(r.status);
+  const hasCredit = r => creditForOrder(r.order, creditList);   // by the parent's email, or their name
   const toCheck = (data.credits || []).filter(e => e.review).length;
   // admin notes per order: kept in recon_overrides as site 'note:<club>' (separate from the paid / linked status)
   const notes = new Map((data.overrides || []).filter(o => String(o.site).startsWith('note:')).map(o => [`${o.site.slice(5)}|${o.order_id}`, o]));
@@ -513,7 +514,8 @@ function render(view, settings, data, res) {
         ${rows.slice(0, 500).map(r => `<tr${hl(r) ? ' class="hl-export" title="In the PonchoPay export, not found in the bank"' : ''}>
           <td><a href="${esc(orderLink(r.order))}" target="_blank" rel="noopener">#${esc(r.order.number)}</a><div class="small muted">${esc(SITES[r.order.site] || r.order.site)}</div></td>
           <td class="small" style="white-space:nowrap">${fmtD(r.order.created_at)}</td>
-          <td class="small">${esc(r.order.parent || '')}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}</td>
+          <td class="small">${esc(r.order.parent || '')}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
+            ${owing(r) && hasCredit(r) ? `<div><span class="pill info" title="Credit the parent has with us (Payments › Credits)">Credit: ${esc(creditText(hasCredit(r)))}</span></div>` : ''}</td>
           <td class="small">${r.order.email ? `<a href="mailto:${esc(r.order.email)}">${esc(r.order.email)}</a>` : ''}</td>
           <td>${gbp(r.due)}${r.order.refunded ? `<div class="small muted">refunded ${gbp(r.order.refunded)}</div>` : ''}</td>
           <td>${gbp(r.received)}</td>
@@ -522,7 +524,7 @@ function render(view, settings, data, res) {
           <td><textarea class="pmNote" rows="2" data-note="${r.order.site}|${r.order.order_id}" placeholder="Add a note…">${esc(noteOf(r))}</textarea>
             ${notes.get(`${r.order.site}|${r.order.order_id}`)?.set_at ? `<div class="small muted">${fmtD(notes.get(`${r.order.site}|${r.order.order_id}`).set_at)}</div>` : ''}</td>
           <td><div class="actions">${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
-            ${['missing', 'part', 'pending'].includes(r.status) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Credit available: ${esc(creditText(hasCredit(r)))}">Use credit</button>` : ''}
+            ${owing(r) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Take the order's cost off the parent's credit (${esc(creditText(hasCredit(r)))})">Apply credit</button>` : ''}
             ${r.status === 'manual' ? `<button class="small" data-undo="${r.order.site}|${r.order.order_id}">Undo</button>`
             : ['missing', 'part', 'pending', 'transit'].includes(r.status) && !r.link ? `<button class="small" data-mark="${r.order.site}|${r.order.order_id}">Mark paid</button>` : ''}
             ${['staff', 'notdue'].includes(r.status) ? '' : `<button class="small" data-link="${r.order.site}|${r.order.order_id}" title="Choose the bank payments for this order">🔗 ${r.link ? 'Change link' : 'Link bank'}</button>`}</div></td>
