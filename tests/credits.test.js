@@ -49,6 +49,8 @@ test('reconcile: an order flagged unpaid is owed even when the website shows Pen
   const run = overrides => reconcile({ orders: [o], overrides }, { from: '2026-01-01', graceDays: 14, today: '2026-03-05' }).rows[0].status;
   assert.equal(run([]), 'notdue');
   assert.equal(run([{ site: 'northrichmond', order_id: 700, status: 'unpaid' }]), 'pending');
+});
+
 import { creditForOrder } from '../shared/credits.js';
 
 test('credits: found for an order by the parent\'s email, or by their name when only one parent matches', () => {
