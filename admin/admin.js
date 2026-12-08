@@ -266,11 +266,14 @@ async function todayShifts() {
 // ── Rota (expected shift times) ──────────────────────────────
 
 let rotaWeek = mondayOf(today());
-let rotaSite = null;
+// The venue picked on the rota is remembered in this browser, so a refresh comes back to it
+const ROTA_SITE_KEY = 'ff-rota-site';
+let rotaSite = (() => { try { return localStorage.getItem(ROTA_SITE_KEY); } catch { return null; } })();
+const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); } catch { /* storage off: just not remembered */ } };
 
 async function tabRota() {
   if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
-  rotaSite = rotaSite || state.sites.find(s => s.active)?.id || state.sites[0].id;
+  if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
   const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
   const club = state.sites.find(s => s.id === rotaSite)?.club_slug;
   const [{ data: plans }, booked] = await Promise.all([
@@ -326,7 +329,7 @@ async function tabRota() {
     </div>`;
 
   const $ = id => document.getElementById(id);
-  $('site').onchange = e => { rotaSite = e.target.value; tabRota(); };
+  $('site').onchange = e => { rotaSite = e.target.value; rememberRotaSite(rotaSite); tabRota(); };
   $('week').onchange = e => { rotaWeek = mondayOf(e.target.value); tabRota(); };
   $('prev').onclick = () => { rotaWeek = addDays(rotaWeek, -7); tabRota(); };
   $('next').onclick = () => { rotaWeek = addDays(rotaWeek, 7); tabRota(); };
