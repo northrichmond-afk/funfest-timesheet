@@ -249,6 +249,7 @@ export const STATUS = {
   pending: { label: 'Waiting (under 14 days)', cls: 'info' },
   missing: { label: 'Missing', cls: 'bad' },
   manual: { label: 'Marked paid', cls: 'ok' },
+  credit: { label: 'Paid by credit', cls: 'ok' },
   staff: { label: 'Paid (staff member)', cls: 'ok' },
   refunded: { label: 'Refunded', cls: 'muted' },
   notdue: { label: 'Not due', cls: 'muted' },
@@ -285,7 +286,7 @@ export function dismissedIds(overrides = []) {
   try { return JSON.parse(o?.note || '{}').dismissed || []; } catch { return []; }
 }
 
-export function reconcile({ orders = [], payments = [], payouts = [], bank = [], overrides = [] }, opts = {}) {
+export function reconcile({ orders = [], payments = [], payouts = [], bank = [], overrides = [], creditUses = [] }, opts = {}) {
   const from = opts.from || '2026-01-01';
   const grace = opts.graceDays ?? 14;
   const today = opts.today || new Date().toISOString().slice(0, 10);
@@ -458,6 +459,9 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   }
   const ov = new Map(overrides.map(o => [`${o.site}|${o.order_id}`, o]));
   const closed = closedUpTo(overrides);
+  // parents' credit an admin used against an order (Payments › Credits): [{ site, order_id, amount }]
+  const creditBy = new Map();
+  for (const u of creditUses) creditBy.set(`${u.site}|${u.order_id}`, pounds((creditBy.get(`${u.site}|${u.order_id}`) || 0) + (+u.amount || 0)));
 
   // A changed booking: the website cancels the old order and makes a new one with
   // previous_booking = the old order's booking_id. The payment stays on the old order, so carry
@@ -498,6 +502,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     const transit = pounds(subs.filter(s => s.state === 'paidout').reduce((a, s) => a + s.net - (s.covered || 0), 0));
     const fees = pounds(subs.reduce((a, s) => a + (s.fee || 0), 0));
     const direct = [];
+    const credit = creditBy.get(k) || 0;   // covered by the parent's credit (not money in the bank)
     for (const c of pinned.get(k) || []) { direct.push({ credit: c, amount: c.amount, linked: true }); received = pounds(received + c.amount); }
     if (directTfc.has(k)) {
       const c = directTfc.get(k);
@@ -505,7 +510,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
       direct.push({ credit: c, amount: due }); received = pounds(received + due);
     }
     // the parent's own bank transfer: the order number in the reference, or the surname and the exact amount
-    if (due > 0 && received < due - 0.01 && !NOT_DUE.has(o.status) && !pinned.has(k)) {
+    if (due > 0 && received + credit < due - 0.01 && !NOT_DUE.has(o.status) && !pinned.has(k)) {
       const numRe = new RegExp(`(^|\\D)${String(o.number).replace(/\D/g, '')}(\\D|$)`);
       // the bank cuts the payer's name to 18 characters ("Sophie Amato-Perto…"), so compare the surname's first 8 letters
       const letters = x => String(x || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -514,8 +519,8 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
       const lo = addDays(o.created_at, -7), hi = isFlagged(ov.get(k)) ? '9999' : addDays(o.created_at, 60);
       const window = c => c.date >= lo && c.date <= hi && c.left > 0.004;
       let pool = others.filter(c => window(c) && numRe.test(c.description));
-      if (!pool.length && surname.length > 2) pool = others.filter(c => window(c) && same(c.left, due - received) && letters(c.description).includes(surname));
-      const t = take(pool, pounds(due - received), '0000');
+      if (!pool.length && surname.length > 2) pool = others.filter(c => window(c) && same(c.left, due - received - credit) && letters(c.description).includes(surname));
+      const t = take(pool, pounds(due - received - credit), '0000');
       for (const u of t.used) { u.credit.used = { type: 'order', ref: `${SITES[o.site] || o.site} #${o.number}` }; direct.push(u); }
       received = pounds(received + t.covered);
     }
@@ -527,12 +532,13 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     // cancelled / failed / unpaid orders aren't owed, even when PonchoPay has a payment record for them
     else if (NOT_DUE.has(o.status) && received < due - 0.01) status = 'notdue';
     else if (received >= due - 0.01) status = 'paid';
+    else if (credit > 0 && received + credit >= due - 0.01) status = 'credit';
     else if (override?.status === 'paid') status = 'manual';
-    else if (received + transit >= due - 0.01) status = 'transit';
-    else if (received > 0) status = 'part';
+    else if (received + credit + transit >= due - 0.01) status = 'transit';
+    else if (received + credit > 0) status = 'part';
     else status = age > grace ? 'missing' : 'pending';
     if (+o.number && +o.number <= +(closed[o.site] || 0) && !isFlagged(override)) status = 'closed';   // flagged unpaid: stays on the Missing list
-    rows.push({ order: o, due, received, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
+    rows.push({ order: o, due, received, credit, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
   }
 
   // PonchoPay / Tax-Free Childcare / voucher credits not tied to an order, and other money in
@@ -551,7 +557,8 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     transit: sum(due, r => r.transit),
     fees: sum(due, r => r.fees),
     missing: due.filter(r => r.status === 'missing' || r.status === 'part').length,   // part paid orders are still owed money
-    missingAmount: sum(due.filter(r => r.status === 'missing' || r.status === 'part'), r => r.due - r.received - r.transit),
+    missingAmount: sum(due.filter(r => r.status === 'missing' || r.status === 'part'), r => r.due - r.received - r.credit - r.transit),
+    credit: sum(due, r => r.credit),
     pending: due.filter(r => r.status === 'pending').length,
   };
   return { rows, credits, payouts: po, unmatchedBank, otherCredits, dismissedCredits, unmatchedPayments, bankFrom, bankTo, totals };
