@@ -14,6 +14,7 @@ import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
 import { openDays } from '../shared/bookings.js';
+import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
 import { dbsStatusHTML, dbsCheckForm } from './dbscheck.js';
@@ -293,7 +294,6 @@ async function tabRota() {
         <label>Venue<select id="site">${siteOptions(rotaSite)}</select></label>
         <label>Week starting<input type="date" id="week" value="${rotaWeek}"></label>
         <button id="prev">← Prev</button><button id="next">Next →</button>
-        <button id="copy">Copy last week</button>
       </div>
       <div class="toolbar">
         <label>Template start<input type="time" id="tS" value="08:00"></label>
@@ -303,10 +303,10 @@ async function tabRota() {
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
       ${people.length ? '' : `<div class="msg warn">Nobody works at ${esc(siteName(rotaSite))} yet. Tick it under “Works at” when editing each person (Staff tab).</div>`}
-      <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out.</p>
+      <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy…</b> under a day to copy the shifts from the previous rota day or any other rota day.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
-        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : ''}</th>`).join('')}</tr>
+        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
           return `<tr data-staff="${p.id}"><td class="name">${esc(p.name)}</td>
@@ -344,19 +344,57 @@ async function tabRota() {
     rotaWeek = mondayOf(d); tabRota();
   };
   $('clear').onclick = () => view.querySelectorAll('.cell input:not(:disabled)').forEach(i => i.value = '');
-  $('copy').onclick = async () => {
-    const prev = days.map(d => addDays(d, -7));
-    const { data: last } = await sb.from('planned_shifts').select('*').eq('site_id', rotaSite).gte('shift_date', prev[0]).lte('shift_date', prev[6]);
-    (last || []).forEach(p => {
-      const d = addDays(p.shift_date, 7);
-      const c = view.querySelector(`tr[data-staff="${p.staff_id}"] .cell[data-day="${d}"]`);
-      if (c && !c.querySelector('.s').disabled) {
-        c.querySelector('.s').value = p.expected_start.slice(0,5); c.querySelector('.e').value = p.expected_end.slice(0,5);
-        c.closest('tr').querySelector('.brk').value = p.unpaid_break_mins;
+  // ── Copy a rota day into another day (this venue) ──
+  // Days in this week are read from the grid (so unsaved changes count); other days from the saved rota.
+  const gridShifts = d => [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {
+    const s = c.querySelector('.s').value, e = c.querySelector('.e').value;
+    return s && e ? { staff_id: c.closest('tr').dataset.staff, expected_start: s, expected_end: e,
+      unpaid_break_mins: +c.closest('tr').querySelector('.brk').value || 0 } : null;
+  }).filter(Boolean);
+  view.querySelectorAll('.copyday').forEach(btn => btn.onclick = async () => {
+    const target = btn.dataset.day;
+    const { data: saved, error } = await sb.from('planned_shifts').select('shift_date')
+      .eq('site_id', rotaSite).gte('shift_date', addDays(today(), -400)).lte('shift_date', addDays(today(), 400)).limit(10000);
+    if (error) return toast(error.message);
+    const dates = (saved || []).map(r => r.shift_date).filter(d => !week.includes(d));
+    for (const d of days) for (const _ of gridShifts(d)) dates.push(d);
+    const { previous, days: sources } = copySources(dates, target);
+    if (!sources.length) return toast(`No other rota days at ${siteName(rotaSite)} to copy from yet.`);
+    const opt = x => `${dayLabel(x.day)} ${x.day.slice(0, 4)} (${x.shifts} shift${x.shifts === 1 ? '' : 's'})`;
+    dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(26rem,90vw)">
+      <h3 style="margin:0">Copy shifts into ${esc(dayLabel(target))}</h3>
+      <label>Copy from<select name="from">
+        ${previous ? `<option value="${previous.day}">Previous rota day: ${esc(opt(previous))}</option>` : ''}
+        <optgroup label="Other rota days at ${esc(siteName(rotaSite))}">
+          ${sources.filter(x => x.day !== previous?.day).map(x => `<option value="${x.day}">${esc(opt(x))}</option>`).join('')}
+        </optgroup></select></label>
+      <p class="small muted">This replaces the times in ${esc(dayLabel(target))} for everyone shown at this venue. Nothing is saved until you press <b>Save rota</b>.</p>
+      <div style="display:flex;gap:.5rem"><button class="primary" value="copy">Copy</button><button value="cancel" formnovalidate>Cancel</button></div>
+    </form>`;
+    dlg.showModal();
+    dlg.querySelector('form').onsubmit = async (ev) => {
+      if (ev.submitter?.value !== 'copy') return;
+      const from = dlg.querySelector('[name=from]').value;
+      let shifts;
+      if (week.includes(from)) shifts = gridShifts(from);
+      else {
+        const { data, error: e2 } = await sb.from('planned_shifts').select('staff_id,expected_start,expected_end,unpaid_break_mins').eq('site_id', rotaSite).eq('shift_date', from);
+        if (e2) return toast(e2.message);
+        shifts = data || [];
       }
-    });
-    toast(`Copied ${last?.length || 0} shifts from last week. Review, then Save.`);
-  };
+      const cells = [...view.querySelectorAll(`.cell[data-day="${target}"]`)].filter(c => !c.querySelector('.s').disabled);
+      cells.forEach(c => { c.querySelector('.s').value = ''; c.querySelector('.e').value = ''; });
+      let copied = 0, missing = 0;
+      for (const p of shifts) {
+        const c = cells.find(x => x.closest('tr').dataset.staff === p.staff_id);
+        if (!c) { missing++; continue; }
+        c.querySelector('.s').value = p.expected_start.slice(0, 5); c.querySelector('.e').value = p.expected_end.slice(0, 5);
+        c.closest('tr').querySelector('.brk').value = p.unpaid_break_mins;
+        copied++;
+      }
+      toast(`Copied ${copied} shift${copied === 1 ? '' : 's'} from ${dayLabel(from)} into ${dayLabel(target)}${missing ? ` (${missing} skipped: not active here, or working elsewhere that day)` : ''}. Review, then Save rota.`);
+    };
+  });
   $('save').onclick = async (ev) => {
     ev.target.disabled = true;
     const upserts = [], deletes = [];

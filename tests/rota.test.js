@@ -24,3 +24,15 @@ test('openDays keeps only days with live bookings', async () => {
     [{ order_id: 1, status: 'completed' }, { order_id: 2, status: 'cancelled' }]);
   assert.deepEqual(await openDays(db, 'nr', week), ['2026-12-21']);
 });
+
+import { copySources } from '../shared/rota.js';
+
+test('copySources: previous rota day skips closed days; list is newest first without the target', () => {
+  const dates = ['2026-12-01', '2026-12-01', '2026-12-04', '2026-12-08', '2026-12-09', '2026-12-09', '2026-12-15'];
+  const { previous, days } = copySources(dates, '2026-12-08');
+  assert.deepEqual(previous, { day: '2026-12-04', shifts: 1 });
+  assert.deepEqual(days.map(d => d.day), ['2026-12-15', '2026-12-09', '2026-12-04', '2026-12-01']);
+  assert.equal(days.find(d => d.day === '2026-12-01').shifts, 2);
+  assert.equal(copySources(['2026-12-09'], '2026-12-08').previous, null);
+  assert.deepEqual(copySources([], '2026-12-08'), { previous: null, days: [] });
+});
