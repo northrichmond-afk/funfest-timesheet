@@ -115,16 +115,19 @@ function showConsent() {
 // ── Main screen ─────────────────────────────────────────────
 
 let tab = 'today';
+// Forms (the suitability declaration) are only for Active staff, not Invited
+const isActive = () => me?.status === 'active';
 
 async function render() {
   clearInterval(timer);
+  if (tab === 'forms' && !isActive()) tab = 'today';
   view.innerHTML = `
     ${me?.role === 'admin' ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
     <div class="tabs">
       <button data-t="today" class="${tab === 'today' ? 'active' : ''}">Today</button>
       <button data-t="hours" class="${tab === 'hours' ? 'active' : ''}">My hours</button>
       <button data-t="details" class="${tab === 'details' ? 'active' : ''}">My details</button>
-      <button data-t="forms" class="${tab === 'forms' ? 'active' : ''}">Forms</button>
+      ${isActive() ? `<button data-t="forms" class="${tab === 'forms' ? 'active' : ''}">Forms</button>` : ''}
     </div>
     <div id="notice"></div>
     <div id="pane"><p class="center muted">Loading…</p></div>
@@ -434,5 +437,5 @@ export async function loadNotifications(me) {
     sb.from('staff_profiles').select('*').eq('staff_id', me.id).maybeSingle(),
     sb.from('suitability_declarations').select('signed_at').eq('staff_id', me.id).order('signed_at', { ascending: false }).limit(1),
   ]);
-  return staffNotifications(p, { lastDeclarationAt: decl?.[0]?.signed_at || null });
+  return staffNotifications(p, { lastDeclarationAt: decl?.[0]?.signed_at || null, active: me?.status === 'active' });
 }

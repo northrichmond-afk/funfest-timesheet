@@ -13,7 +13,8 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDa
 const addYears = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + n); return d.toISOString().slice(0, 10); };
 const nice = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-export function staffNotifications(p, { lastDeclarationAt = null, today = new Date().toISOString().slice(0, 10) } = {}) {
+// active: the suitability declaration is only for Active staff (not Invited or applicants)
+export function staffNotifications(p, { lastDeclarationAt = null, today = new Date().toISOString().slice(0, 10), active = true } = {}) {
   const out = [];
   p = p || {};
   const add = (key, level, text, go = 'details') => out.push({ key, level, text, go });
@@ -59,8 +60,8 @@ export function staffNotifications(p, { lastDeclarationAt = null, today = new Da
   if (p.dbs_status === 'NEW_INFO' || p.dbs_status === 'NO_MATCH') {
     add('dbs_status', 'bad', 'Please contact the office about your DBS: the latest Update Service check needs following up.', null);
   }
-  // Annual safeguarding (suitability) declaration
-  const st = suitabilityStatus(lastDeclarationAt, today);
+  // Annual safeguarding (suitability) declaration: Active staff only
+  const st = active ? suitabilityStatus(lastDeclarationAt, today) : { key: 'not_active' };
   if (st.key === 'never') add('suitability', 'bad', 'Please complete your Safeguarding (suitability) declaration under Forms.', 'forms');
   else if (st.key === 'overdue') add('suitability', 'bad', 'Your annual Safeguarding (suitability) declaration is due: please complete it under Forms.', 'forms');
   else if (st.key === 'soon') add('suitability', 'info', `Your annual Safeguarding declaration is due by ${nice(st.next)}.`, 'forms');

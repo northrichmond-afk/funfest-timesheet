@@ -23,7 +23,7 @@ export async function notificationsFor(staff) {
   return staff.map(s => {
     const p = prof[s.id] || null;
     const email = [s.email, p?.personal_email].find(e => isEmail(e) && !/\.invalid$/i.test(e)) || '';
-    return { s, p, email, items: staffNotifications(p, { lastDeclarationAt: last[s.id] || null }) };
+    return { s, p, email, items: staffNotifications(p, { lastDeclarationAt: last[s.id] || null, active: s.status === 'active' }) };
   }).filter(x => x.items.length);
 }
 
