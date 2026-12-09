@@ -302,11 +302,13 @@ async function tabRota() {
   const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-7': state.settings.ratio_5_7 || 12, '8-12': state.settings.ratio_8_12 || 12 };
   // A grid under the day headings: children in each session per age group, staff needed, and staff on the rota
   const need = (d, sess) => { const k = kids[d]; return k ? AGE_GROUPS.reduce((n, g) => n + staffNeeded(k[g][sess], RATIO[g]), 0) : 0; };
-  const kidRow = (g, sess) => `<tr class="rota-kids"><td colspan="2">Kids ${g} · ${sess.toUpperCase()}</td>${days.map(d => `<td>${kids[d]?.[g][sess] ?? 0}</td>`).join('')}</tr>`;
+  // one row per age group, each day showing "AM / PM"
+  const ampm = (am, pm) => `<span class="am">${am}</span><span class="sep">/</span><span class="pm">${pm}</span>`;
+  const kidRow = g => `<tr class="rota-kids"><td colspan="2">Kids ${g} <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(kids[d]?.[g].am ?? 0, kids[d]?.[g].pm ?? 0)}</td>`).join('')}</tr>`;
   const kidsGrid = club && Object.keys(kids).length ? `
-        ${AGE_GROUPS.map(g => kidRow(g, 'am') + kidRow(g, 'pm')).join('')}
-        ${['am', 'pm'].map(sess => `<tr class="rota-kids need"><td colspan="2" title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed · ${sess.toUpperCase()}</td>${days.map(d => `<td>${need(d, sess)}</td>`).join('')}</tr>`).join('')}
-        ${['am', 'pm'].map(sess => `<tr class="rota-kids have"><td colspan="2" title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota · ${sess.toUpperCase()}</td>${days.map(d => `<td data-cover="${d}|${sess}" data-need="${need(d, sess)}"></td>`).join('')}</tr>`).join('')}` : '';
+        ${AGE_GROUPS.map(kidRow).join('')}
+        <tr class="rota-kids need"><td colspan="2" title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
+        <tr class="rota-kids have"><td colspan="2" title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
 
   view.innerHTML = `
     <div class="card">
