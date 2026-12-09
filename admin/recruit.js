@@ -58,10 +58,13 @@ export function printForm(title, html) {
   setTimeout(() => w.print(), 300);
 }
 
-function requestText(s, r, post) {
+// "Fun Fest" → "Fun Fest Holiday Club" in the reference request (left alone if the name already says it)
+const clubName = () => (/holiday club/i.test(brand()) ? brand() : `${brand()} Holiday Club`);
+
+export function requestText(s, r, post) {
   return `Dear ${r.referee?.name || 'Sir or Madam'},
 
-${s.name} has applied to work with ${brand()}${post ? ` as ${post}` : ''} and has given your name as a referee.
+${s.name} has applied to work with ${clubName()}${post ? ` as ${post}` : ''} and has given your name as a referee.
 
 As the role involves working with children, we'd be very grateful if you could complete a short reference using this secure link (about 10 minutes):
 ${refereeLink(r.token)}
@@ -133,29 +136,44 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     const { error: e } = await sb.from('reference_requests').delete().eq('id', b.dataset.rdel);
     if (e) toast(e.message); else again();
   });
-  dlg.querySelectorAll('[data-rsend]').forEach(b => b.onclick = async () => {
+  // 📧 Send request: show the email first (it can be edited), then send it from Gmail
+  dlg.querySelectorAll('[data-rsend]').forEach(b => b.onclick = () => {
     const r = one(b.dataset.rsend), to = r.referee?.email || '';
-    const subject = `Reference request: ${s.name}`, text = requestText(s, r, post);
-    if (!isEmail(to)) { window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`); toast('No email for this referee: the message opened in your email app.'); return; }
-    b.disabled = true;
     const from = defaultSender(CLUBS);
-    let sentFrom;
-    try {
-      const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
-      const link = refereeLink(r.token);
-      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(text).split(esc(link)).join(`<a href="${esc(link)}">Complete the reference</a>`)}</div>`;
-      sentFrom = from || email;
-      await sendGmail({ token, from: sentFrom, fromName: brand(), to, subject, text, html });
-    } catch (e) {
-      b.disabled = false;
-      if (!window.confirm(`Couldn't send from Gmail (${e.message}). Open it in your email app instead?`)) return; // eslint-disable-line no-alert
-      window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`);
-      toast('Opened in your email app: press Send there. It shows as Opened here once the referee opens the link.', 8000);   // not marked sent: we can't tell if it was
-      return;
-    }
-    await sb.from('reference_requests').update({ sent_at: new Date().toISOString() }).eq('id', r.id);
-    toast(`Reference request emailed to ${to} from ${sentFrom} ✓ (ask them to check their junk folder if it doesn't arrive)`, 8000);
-    again();
+    box.innerHTML = `<div class="card stack" id="rcPreview">
+      <h3 style="margin:0">Preview: reference request to ${esc(r.referee?.name || 'the referee')}</h3>
+      <p class="small" style="margin:0">To: <b>${esc(to || 'no email address')}</b> · From: ${esc(from || 'the Google account you choose')}</p>
+      <label>Subject<input name="rcSubject" value="${esc(`Reference request: ${s.name}`)}"></label>
+      <label>Message<textarea name="rcText" rows="16">${esc(requestText(s, r, post))}</textarea></label>
+      <p class="small muted" style="margin:0">The link in the message is the referee's private form; in the email it shows as “Complete the reference”. You can change the wording before sending.</p>
+      <div class="row"><button type="button" class="primary" id="rcSendNow">📧 Send</button><button type="button" id="rcSendCancel">Cancel</button></div>
+    </div>`;
+    box.scrollIntoView({ behavior: 'smooth' });
+    box.querySelector('#rcSendCancel').onclick = () => { box.innerHTML = ''; };
+    box.querySelector('#rcSendNow').onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      const subject = box.querySelector('[name=rcSubject]').value.trim() || `Reference request: ${s.name}`;
+      const text = box.querySelector('[name=rcText]').value;
+      if (!isEmail(to)) { window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`); toast('No email for this referee: the message opened in your email app.'); return; }
+      btn.disabled = true;
+      let sentFrom;
+      try {
+        const { token, email } = await gmailToken(from || undefined);   // first, while the click still counts (Google pop-up)
+        const link = refereeLink(r.token);
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${esc(text).split(esc(link)).join(`<a href="${esc(link)}">Complete the reference</a>`)}</div>`;
+        sentFrom = from || email;
+        await sendGmail({ token, from: sentFrom, fromName: brand(), to, subject, text, html });
+      } catch (e) {
+        btn.disabled = false;
+        if (!window.confirm(`Couldn't send from Gmail (${e.message}). Open it in your email app instead?`)) return; // eslint-disable-line no-alert
+        window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`);
+        toast('Opened in your email app: press Send there. It shows as Opened here once the referee opens the link.', 8000);   // not marked sent: we can't tell if it was
+        return;
+      }
+      await sb.from('reference_requests').update({ sent_at: new Date().toISOString() }).eq('id', r.id);
+      toast(`Reference request emailed to ${to} from ${sentFrom} ✓ (ask them to check their junk folder if it doesn't arrive)`, 8000);
+      again();
+    };
   });
   dlg.querySelector('#rcAdd').onclick = async () => {
     const f = Object.fromEntries([...dlg.querySelectorAll('#rcNew input')].map(i => [i.name, i.value.trim()]));
