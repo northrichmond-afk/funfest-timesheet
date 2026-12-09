@@ -300,16 +300,13 @@ async function tabRota() {
   // children booked per day in the two age groups, and the staff they need at the ratios in Settings
   const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
   const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-12': state.settings.ratio_5_12 || 12 };
-  const onRota = d => (plans || []).filter(p => p.site_id === rotaSite && p.shift_date === d).length;
-  const dayNeeds = d => {
-    const k = kids[d];
-    if (!k) return '';
-    const need = g => staffNeeded(k[g].peak, RATIO[g]);
-    const total = need('3-4') + need('5-12'), have = onRota(d);
-    const line = g => `<div title="${k[g].children} child${k[g].children === 1 ? '' : 'ren'} booked; most at one time (AM or PM): ${k[g].peak}. 1 staff per ${RATIO[g]}.">${g}: <b>${k[g].children}</b> · ${need(g)} staff</div>`;
-    return `<div class="small rota-need" style="font-weight:normal;text-transform:none;letter-spacing:0;margin:.25rem 0">${line('3-4')}${line('5-12')}
-      <div class="${have < total ? 'bad' : 'ok'}" title="Staff needed for both groups, and how many are on the saved rota at this venue">Need ${total} · rota ${have}</div></div>`;
-  };
+  // A grid under the day headings: children in each session per age group, staff needed, and staff on the rota
+  const need = (d, sess) => { const k = kids[d]; return k ? staffNeeded(k['3-4'][sess], RATIO['3-4']) + staffNeeded(k['5-12'][sess], RATIO['5-12']) : 0; };
+  const kidRow = (g, sess) => `<tr class="rota-kids"><td colspan="2">Kids ${g} · ${sess.toUpperCase()}</td>${days.map(d => `<td>${kids[d]?.[g][sess] ?? 0}</td>`).join('')}</tr>`;
+  const kidsGrid = club && Object.keys(kids).length ? `
+        ${kidRow('3-4', 'am')}${kidRow('3-4', 'pm')}${kidRow('5-12', 'am')}${kidRow('5-12', 'pm')}
+        ${['am', 'pm'].map(sess => `<tr class="rota-kids need"><td colspan="2" title="1 staff per ${RATIO['3-4']} children aged 3-4, and 1 per ${RATIO['5-12']} aged 5-12 (Settings)">Staff needed · ${sess.toUpperCase()}</td>${days.map(d => `<td>${need(d, sess)}</td>`).join('')}</tr>`).join('')}
+        ${['am', 'pm'].map(sess => `<tr class="rota-kids have"><td colspan="2" title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota · ${sess.toUpperCase()}</td>${days.map(d => `<td data-cover="${d}|${sess}" data-need="${need(d, sess)}"></td>`).join('')}</tr>`).join('')}` : '';
 
   view.innerHTML = `
     <div class="card">
@@ -330,7 +327,8 @@ async function tabRota() {
       <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
-        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${dayNeeds(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
+        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
+        ${kidsGrid}
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
           return `<tr data-staff="${p.id}" ${plannedHere(p) ? '' : 'hidden'}><td class="name">${esc(p.name)}
@@ -363,7 +361,20 @@ async function tabRota() {
   // ── On the rota (rows shown) / not yet (listed in Active staff at the bottom) ──
   const byId = new Map(people.map(p => [p.id, p]));
   const rowHasTimes = tr => [...tr.querySelectorAll('.cell input')].some(i => i.value);
+  // staff on the rota for each session, from the times in the grid (updates as they're typed)
+  const updateCover = () => view.querySelectorAll('[data-cover]').forEach(td => {
+    const [d, sess] = td.dataset.cover.split('|');
+    const n = [...view.querySelectorAll(`tr[data-staff]:not([hidden]) .cell[data-day="${d}"]`)].filter(c => {
+      const st = c.querySelector('.s').value, en = c.querySelector('.e').value;
+      return st && en && (sess === 'am' ? st < '12:00' : en > '13:30');
+    }).length;
+    td.textContent = n;
+    td.classList.toggle('bad', n < +td.dataset.need);
+    td.classList.toggle('ok', n >= +td.dataset.need && +td.dataset.need > 0);
+  });
+  view.querySelector('table.rota')?.addEventListener('input', updateCover);
   const drawPool = () => {
+    updateCover();
     for (const where of ['here', 'other']) {
       const box = view.querySelector(`[data-pool="${where}"]`);
       const off = [...view.querySelectorAll('tr[data-staff][hidden]')].map(tr => byId.get(tr.dataset.staff)).filter(p => p && (worksHere(p) === (where === 'here')));
@@ -393,6 +404,7 @@ async function tabRota() {
         if (!c.querySelector('.s').disabled) { c.querySelector('.s').value = $('tS').value; c.querySelector('.e').value = $('tE').value; }
       });
     });
+    updateCover();
     toast('Filled. Clear any days people aren\'t working, then Save.');
   };
   if ($('nextOpen')) $('nextOpen').onclick = async () => {
@@ -400,7 +412,7 @@ async function tabRota() {
     if (!d) return toast('No later bookings found.');
     rotaWeek = mondayOf(d); tabRota();
   };
-  $('clear').onclick = () => view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = '');
+  $('clear').onclick = () => { view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = ''); updateCover(); };
   // ── Copy a rota day into one or more days of this week (this venue) ──
   // Days in this week are read from the grid (so unsaved changes count); other days from the saved rota.
   const gridShifts = d => [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {

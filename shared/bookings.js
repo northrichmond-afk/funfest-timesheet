@@ -66,8 +66,8 @@ export const ageGroup = timetable => (/^\s*3\s*[-–]\s*4\b/.test(String(timetab
 
 /**
  * Children booked per day and age group, from booking lines [{ day, child, child_id, slot, timetable, order_id }]
- * of live orders. Each child counts once a day; `peak` is the most there at one time (AM or PM; a booking
- * without a slot counts in both). Returns { [day]: { '3-4': { children, peak }, '5-12': { … } } }.
+ * of live orders. Each child counts once a day; `am` / `pm` are the children there in each session (a booking
+ * without a slot counts in both) and `peak` the larger. Returns { [day]: { '3-4': { children, am, pm, peak }, '5-12': { … } } }.
  */
 export function childrenByGroup(lines = []) {
   const out = {};
@@ -82,7 +82,7 @@ export function childrenByGroup(lines = []) {
   }
   for (const day of Object.keys(out)) for (const g of ['3-4', '5-12']) {
     const d = out[day][g];
-    out[day][g] = { children: d.all.size, peak: Math.max(d.am.size, d.pm.size) };
+    out[day][g] = { children: d.all.size, am: d.am.size, pm: d.pm.size, peak: Math.max(d.am.size, d.pm.size) };
   }
   return out;
 }
