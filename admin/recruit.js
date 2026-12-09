@@ -85,7 +85,8 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
   if (error) { toast(/reference_requests|schema cache/i.test(error.message) ? 'Run supabase/026_recruitment.sql in Supabase first.' : error.message); return; }
   const t = refTicks(refs || []);
   const post = app?.data?.job_title || '';
-  const status = r => r.submitted_at ? `<span class="pill ok">Received ${day(r.submitted_at)}</span>${refConcerns(r.answers).length ? ` <span class="pill bad" title="YES to a safeguarding question, or NO to re-employ">Check Q${refConcerns(r.answers).join(', Q')}</span>` : ''}`
+  const emailed = r => !!r.answers?.by_email;   // a reference the referee sent by email (a file), not through the form
+  const status = r => r.submitted_at ? `<span class="pill ok">Received${emailed(r) ? ' by email' : ''} ${day(r.submitted_at)}</span>${refConcerns(r.answers).length ? ` <span class="pill bad" title="YES to a safeguarding question, or NO to re-employ">Check Q${refConcerns(r.answers).join(', Q')}</span>` : ''}`
     : r.opened_at ? `<span class="pill warn">Opened ${day(r.opened_at)}</span>` : r.sent_at ? `<span class="pill warn">Sent ${day(r.sent_at)}</span>` : '<span class="pill">Not sent</span>';
   dlg.innerHTML = `
     <form method="dialog" class="stack">
@@ -103,8 +104,9 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
           ${refs.map(r => `<tr><td><b>${esc(r.referee?.name || '')}</b><div class="small">${esc([r.referee?.job, r.referee?.organisation].filter(Boolean).join(', '))}</div>
               <div class="small muted">${esc(r.referee?.email || 'no email')}${r.referee?.phone ? ' · ' + esc(r.referee.phone) : ''}${r.referee?.relationship ? ' · ' + esc(r.referee.relationship) : ''}</div></td>
             <td>${status(r)}</td>
-            <td><div class="actions">${r.submitted_at ? `<button type="button" data-rview="${r.id}">👁 View</button><button type="button" data-rprint="${r.id}">🖨 PDF</button>`
-              : `<button type="button" class="primary" data-rsend="${r.id}">📧 ${r.sent_at ? 'Send again' : 'Send request'}</button><button type="button" data-rcopy="${r.id}">Copy link</button><button type="button" data-rdel="${r.id}">Remove</button>`}</div></td></tr>`).join('')}
+            <td><div class="actions">${r.submitted_at ? (emailed(r) ? `<button type="button" data-rfile="${r.id}" title="${esc(r.answers.file_name || '')}">📄 Open file</button>`
+                : `<button type="button" data-rview="${r.id}">👁 View</button><button type="button" data-rprint="${r.id}">🖨 PDF</button>`)
+              : `<button type="button" class="primary" data-rsend="${r.id}">📧 ${r.sent_at ? 'Send again' : 'Send request'}</button><button type="button" data-rcopy="${r.id}">Copy link</button><button type="button" data-remail="${r.id}" title="The referee sent their reference by email: attach the file here">📎 Add emailed reference</button><button type="button" data-rdel="${r.id}">Remove</button>`}</div></td></tr>`).join('')}
         </table></div>` : '<p class="muted small">No referees yet: they come from the application form when it is sent, or add one below.</p>'}
         <details><summary>+ Add a referee</summary>
           <div class="grid2" id="rcNew" style="margin-top:.5rem">
@@ -175,6 +177,33 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
       again();
     };
   });
+  // a reference that came back by email (e.g. the referee's own form): open the saved file
+  dlg.querySelectorAll('[data-rfile]').forEach(b => b.onclick = async () => {
+    const r = one(b.dataset.rfile);
+    const { data, error: e } = await sb.storage.from('staff-docs').createSignedUrl(r.answers.storage_path, 300);
+    if (e) return toast(e.message);
+    window.open(data.signedUrl, '_blank', 'noopener');
+  });
+  // 📎 attach a reference the referee emailed: saved in the person's files and counted as received
+  dlg.querySelectorAll('[data-remail]').forEach(b => b.onclick = () => {
+    const r = one(b.dataset.remail);
+    box.innerHTML = `<form class="card stack" id="rcEmailed">
+      <h3 style="margin:0">Reference from ${esc(r.referee?.name || 'the referee')}, received by email</h3>
+      <label>The reference (PDF, Word or a photo)<input type="file" name="file" required accept=".pdf,.doc,.docx,image/*"></label>
+      <label>Date received<input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+      <label>Note<input name="note" placeholder="e.g. the employer's standard reference"></label>
+      <div class="row"><button class="primary">📎 Save reference</button><button type="button" id="rcEmailedCancel">Cancel</button></div>
+    </form>`;
+    box.scrollIntoView({ behavior: 'smooth' });
+    box.querySelector('#rcEmailedCancel').onclick = () => { box.innerHTML = ''; };
+    box.querySelector('#rcEmailed').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = ev.target.file.files[0]; if (!f) return;
+      const res = await saveEmailedReference(s, r, f, { date: ev.target.date.value, note: ev.target.note.value.trim() });
+      if (res.error) return toast(res.error);
+      toast('Reference saved ✓ (also under Details & files)'); again();
+    };
+  });
   dlg.querySelector('#rcAdd').onclick = async () => {
     const f = Object.fromEntries([...dlg.querySelectorAll('#rcNew input')].map(i => [i.name, i.value.trim()]));
     if (!f.name) return toast('Add the referee’s name.');
@@ -182,4 +211,19 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     const { error: e } = await sb.from('reference_requests').insert({ staff_id: s.id, referee: f });
     if (e) toast(e.message); else again();
   };
+}
+
+/** Save a reference the referee emailed (a file) for request r of staff member s: kept in their files
+ *  (kind "Reference") and the request marked received. Returns { error } or {}. */
+export async function saveEmailedReference(s, r, file, { date, note } = {}) {
+  const name = file.name || 'reference.pdf';
+  const path = `${s.id}/${Date.now()}-${name.replace(/[^\w.-]+/g, '_').slice(-80)}`;
+  const { error } = await sb.storage.from('staff-docs').upload(path, file, { contentType: file.type || undefined });
+  if (error) return { error: error.message };
+  const { error: e2 } = await sb.from('staff_documents').insert({ staff_id: s.id, kind: 'Reference', file_name: name, storage_path: path, size_bytes: file.size, mime_type: file.type || null });
+  if (e2) { await sb.storage.from('staff-docs').remove([path]); return { error: e2.message }; }
+  const when = date ? new Date(`${date}T12:00:00`).toISOString() : new Date().toISOString();
+  const { error: e3 } = await sb.from('reference_requests').update({ submitted_at: when,
+    answers: { by_email: true, storage_path: path, file_name: name, note: note || null } }).eq('id', r.id);
+  return e3 ? { error: e3.message } : {};
 }
