@@ -13,7 +13,7 @@ import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
-import { openDays, liveLines, childrenByGroup, staffNeeded } from '../shared/bookings.js';
+import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
@@ -299,13 +299,13 @@ async function tabRota() {
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
   // children booked per day in the two age groups, and the staff they need at the ratios in Settings
   const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
-  const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-12': state.settings.ratio_5_12 || 12 };
+  const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-7': state.settings.ratio_5_7 || 12, '8-12': state.settings.ratio_8_12 || 12 };
   // A grid under the day headings: children in each session per age group, staff needed, and staff on the rota
-  const need = (d, sess) => { const k = kids[d]; return k ? staffNeeded(k['3-4'][sess], RATIO['3-4']) + staffNeeded(k['5-12'][sess], RATIO['5-12']) : 0; };
+  const need = (d, sess) => { const k = kids[d]; return k ? AGE_GROUPS.reduce((n, g) => n + staffNeeded(k[g][sess], RATIO[g]), 0) : 0; };
   const kidRow = (g, sess) => `<tr class="rota-kids"><td colspan="2">Kids ${g} · ${sess.toUpperCase()}</td>${days.map(d => `<td>${kids[d]?.[g][sess] ?? 0}</td>`).join('')}</tr>`;
   const kidsGrid = club && Object.keys(kids).length ? `
-        ${kidRow('3-4', 'am')}${kidRow('3-4', 'pm')}${kidRow('5-12', 'am')}${kidRow('5-12', 'pm')}
-        ${['am', 'pm'].map(sess => `<tr class="rota-kids need"><td colspan="2" title="1 staff per ${RATIO['3-4']} children aged 3-4, and 1 per ${RATIO['5-12']} aged 5-12 (Settings)">Staff needed · ${sess.toUpperCase()}</td>${days.map(d => `<td>${need(d, sess)}</td>`).join('')}</tr>`).join('')}
+        ${AGE_GROUPS.map(g => kidRow(g, 'am') + kidRow(g, 'pm')).join('')}
+        ${['am', 'pm'].map(sess => `<tr class="rota-kids need"><td colspan="2" title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed · ${sess.toUpperCase()}</td>${days.map(d => `<td>${need(d, sess)}</td>`).join('')}</tr>`).join('')}
         ${['am', 'pm'].map(sess => `<tr class="rota-kids have"><td colspan="2" title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota · ${sess.toUpperCase()}</td>${days.map(d => `<td data-cover="${d}|${sess}" data-need="${need(d, sess)}"></td>`).join('')}</tr>`).join('')}` : '';
 
   view.innerHTML = `
@@ -1389,7 +1389,8 @@ async function tabSettings() {
         <h3 style="margin:.6rem 0 0">Staff ratios</h3>
         <p class="small muted" style="margin:0">Used on the rota to show the staff needed each day for the children booked.</p>
         <label>Kids 3-4: one staff member per<input name="ratio_3_4" type="number" min="1" value="${s.ratio_3_4 ?? 8}"> children</label>
-        <label>Kids 5-12: one staff member per<input name="ratio_5_12" type="number" min="1" value="${s.ratio_5_12 ?? 12}"> children</label>
+        <label>Kids 5-7: one staff member per<input name="ratio_5_7" type="number" min="1" value="${s.ratio_5_7 ?? 12}"> children</label>
+        <label>Kids 8-12: one staff member per<input name="ratio_8_12" type="number" min="1" value="${s.ratio_8_12 ?? 12}"> children</label>
         <p class="small muted">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
         <div><button class="primary">Save</button></div>
       </form>
@@ -1409,7 +1410,8 @@ async function tabSettings() {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins,
-      ...(s.ratio_3_4 !== undefined ? { ratio_3_4: Math.max(1, +f.ratio_3_4 || 8), ratio_5_12: Math.max(1, +f.ratio_5_12 || 12) } : {}) };
+      ...(s.ratio_3_4 !== undefined ? { ratio_3_4: Math.max(1, +f.ratio_3_4 || 8) } : {}),
+      ...(s.ratio_5_7 !== undefined ? { ratio_5_7: Math.max(1, +f.ratio_5_7 || 12), ratio_8_12: Math.max(1, +f.ratio_8_12 || 12) } : {}) };
     const { error } = await sb.from('settings').update(row).eq('id', 1);
     if (error) return toast(error.message);
     Object.assign(state.settings, row); toast('Saved');

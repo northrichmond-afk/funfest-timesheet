@@ -61,26 +61,33 @@ export async function openDays(db, club, days) {
 
 // ── Children per age group and the staff they need (the rota's day headings) ──
 
-/** The rota's two age groups: "3-4 Years" → '3-4'; every older timetable (5-7, 7-12, 8-12 …) → '5-12'. */
-export const ageGroup = timetable => (/^\s*3\s*[-–]\s*4\b/.test(String(timetable || '')) ? '3-4' : '5-12');
+/** The rota's age groups, youngest first. */
+export const AGE_GROUPS = ['3-4', '5-7', '8-12'];
+/** "3-4 Years" → '3-4'; "5-7 Years" → '5-7'; every older timetable (7-12, 8-12 …), or none → '8-12'. */
+export const ageGroup = timetable => {
+  const t = String(timetable || '');
+  if (/^\s*3\s*[-–]\s*4\b/.test(t)) return '3-4';
+  if (/^\s*5\s*[-–]\s*7\b/.test(t)) return '5-7';
+  return '8-12';
+};
 
 /**
  * Children booked per day and age group, from booking lines [{ day, child, child_id, slot, timetable, order_id }]
  * of live orders. Each child counts once a day; `am` / `pm` are the children there in each session (a booking
- * without a slot counts in both) and `peak` the larger. Returns { [day]: { '3-4': { children, am, pm, peak }, '5-12': { … } } }.
+ * without a slot counts in both) and `peak` the larger. Returns { [day]: { '3-4': { children, am, pm, peak }, '5-7': { … }, '8-12': { … } } }.
  */
 export function childrenByGroup(lines = []) {
   const out = {};
   for (const l of lines) {
     const g = ageGroup(l.timetable);
-    const d = (out[l.day] ||= { '3-4': { all: new Set(), am: new Set(), pm: new Set() }, '5-12': { all: new Set(), am: new Set(), pm: new Set() } })[g];
+    const d = (out[l.day] ||= Object.fromEntries(AGE_GROUPS.map(x => [x, { all: new Set(), am: new Set(), pm: new Set() }])))[g];
     const kid = l.child_id || String(l.child || '').toLowerCase().replace(/\s+/g, ' ') || `line ${l.line_id}`;
     d.all.add(kid);
     const slot = String(l.slot || '');
     if (!/^pm|afternoon/i.test(slot)) d.am.add(kid);
     if (!/^am|morning/i.test(slot)) d.pm.add(kid);
   }
-  for (const day of Object.keys(out)) for (const g of ['3-4', '5-12']) {
+  for (const day of Object.keys(out)) for (const g of AGE_GROUPS) {
     const d = out[day][g];
     out[day][g] = { children: d.all.size, am: d.am.size, pm: d.pm.size, peak: Math.max(d.am.size, d.pm.size) };
   }
