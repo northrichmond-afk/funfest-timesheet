@@ -85,7 +85,7 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
   const status = r => r.submitted_at ? `<span class="pill ok">Received ${day(r.submitted_at)}</span>${refConcerns(r.answers).length ? ` <span class="pill bad" title="YES to a safeguarding question, or NO to re-employ">Check Q${refConcerns(r.answers).join(', Q')}</span>` : ''}`
     : r.opened_at ? `<span class="pill warn">Opened ${day(r.opened_at)}</span>` : r.sent_at ? `<span class="pill warn">Sent ${day(r.sent_at)}</span>` : '<span class="pill">Not sent</span>';
   dlg.innerHTML = `
-    <form method="dialog" class="stack" style="min-width:min(760px,92vw)">
+    <form method="dialog" class="stack">
       <h2>${esc(s.name)}: application and references</h2>
       <div class="card stack"><h3 style="margin:0">Application form</h3>
         ${app?.submitted_at ? `<p><span class="pill ok">Received ${day(app.submitted_at)}</span>${post ? ` for <b>${esc(post)}</b>` : ''}${app.data?.convictions === 'Yes' ? ' <span class="pill bad">Declared a caution/conviction</span>' : ''}</p>`
@@ -114,13 +114,15 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
       <div id="rcView"></div>
       <div class="row">${back ? '<button type="button" id="rcBack">‹ Back</button>' : ''}<button value="close">Close</button></div>
     </form>`;
+  // a wide pop-up for the application and references (back to normal width when it closes or goes back)
+  if (!dlg.classList.contains('xwide')) { dlg.classList.add('xwide'); dlg.addEventListener('close', () => dlg.classList.remove('xwide'), { once: true }); }
   if (!dlg.open) dlg.showModal();
   const again = () => { onChange?.(); return recruitDialog(dlg, s, { back, onChange }); };
   const one = id => refs.find(r => r.id === id);
   const appHTML = () => appViewHTML(app.data, { brand: brand(), signature: app.signature, submittedAt: app.submitted_at });
   const refHTML = r => refViewHTML(r.answers, { brand: brand(), referee: r.referee, signature: r.signature, submittedAt: r.submitted_at });
   const box = dlg.querySelector('#rcView');
-  dlg.querySelector('#rcBack')?.addEventListener('click', back);
+  dlg.querySelector('#rcBack')?.addEventListener('click', () => { dlg.classList.remove('xwide'); back(); });
   dlg.querySelector('#rcApp')?.addEventListener('click', () => { box.innerHTML = `<div class="card">${appHTML()}</div>`; box.scrollIntoView({ behavior: 'smooth' }); });
   dlg.querySelector('#rcAppPrint')?.addEventListener('click', () => printForm(`Application – ${s.name}`, appHTML()));
   dlg.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { box.innerHTML = `<div class="card">${refHTML(one(b.dataset.rview))}</div>`; box.scrollIntoView({ behavior: 'smooth' }); });
