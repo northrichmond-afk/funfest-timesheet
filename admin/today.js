@@ -241,7 +241,7 @@ async function fileSigned(ctx, ask) {
 
 // ═════════════════ Attending children ═════════════════
 
-const reg = { club: 'northrichmond', day: isoDay(), autoNext: true, skipped: null };   // autoNext: on opening, jump to the next day with bookings
+const reg = { club: 'northrichmond', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
 const cache = {};   // `${club}|${day}` → { at, kids }
 
 // Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
@@ -334,8 +334,15 @@ export async function attendancePane(box, ctx, force = false) {
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
   const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
-  const groups = ['All day', 'AM', 'PM', 'Day'].map(s => [s, kids.filter(k => k.session === s)]).filter(([, l]) => l.length);
-  const label = { 'All day': 'All day (AM + PM)', AM: 'Morning only (AM)', PM: 'Afternoon only (PM)', Day: 'Booked' };
+  // Still to come: all-day children first, afternoon-only last. Children marked arrived or absent move to a
+  // section at the bottom. Each list is sorted by surname.
+  const surname = n => { const w = String(n || '').trim().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`.toLowerCase(); };
+  const bySurname = (a, b) => surname(a.name).localeCompare(surname(b.name));
+  const done = k => !!(A[k.key]?.arrived_at || A[k.key]?.absent_at);
+  const groups = [...['All day', 'AM', 'Day', 'PM'].map(s => [s, kids.filter(k => k.session === s && !done(k)).sort(bySurname)]),
+    ['Done', kids.filter(done).sort(bySurname)]].filter(([, l]) => l.length);
+  const label = { 'All day': 'All day (AM + PM)', AM: 'Morning only (AM)', PM: 'Afternoon only (PM)', Day: 'Booked', Done: 'Arrived or absent' };
+  const sessionOf = { 'All day': 'AM + PM', AM: 'AM', PM: 'PM', Day: '' };
   // children in each session: all-day children count in both (a booking with no slot too)
   const inAM = kids.filter(k => k.session !== 'PM').length, inPM = kids.filter(k => k.session !== 'AM').length;
   const sessions = `<span class="small" style="font-weight:normal"> · Morning (AM): <b>${inAM}</b> · Afternoon (PM): <b>${inPM}</b></span>`;
@@ -348,12 +355,13 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
     </div>
-    ${groups.map(([g, list], i) => `
+    <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label></div>
+    ${groups.map(([g, list], i) => `<section data-group="${g}">
       <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Departed</th><th></th></tr>
-        ${list.map(k => { const r = A[k.key] || {}; return `<tr>
-          <td><strong>${esc(k.name)}</strong>${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}</td>
+        ${list.map(k => { const r = A[k.key] || {}; return `<tr data-name="${esc(k.name.toLowerCase())}">
+          <td><strong>${esc(k.name)}</strong>${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g === 'Done' && sessionOf[k.session] ? ` <span class="pill">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
           <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>`
@@ -362,9 +370,23 @@ export async function attendancePane(box, ctx, force = false) {
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
           <td><button class="small" data-par="${esc(k.key)}">👪 Parent</button></td></tr>`; }).join('')}
-      </table></div>`).join('')}` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
+      </table></div></section>`).join('')}
+    <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
   const kid = key => kids.find(k => k.key === key);
+  // search by first name or surname: hides the other children (and groups left empty)
+  const search = () => {
+    const q = reg.q.trim().toLowerCase();
+    let any = false;
+    body.querySelectorAll('section[data-group]').forEach(sec => {
+      let n = 0;
+      sec.querySelectorAll('tr[data-name]').forEach(tr => { const hit = !q || tr.dataset.name.split(/\s+/).some(w => w.startsWith(q)) || tr.dataset.name.includes(q); tr.hidden = !hit; if (hit) n++; });
+      sec.hidden = !n; if (n) any = true;
+    });
+    const none = body.querySelector('#attNone'); if (none) none.hidden = any || !q;
+  };
+  const qBox = body.querySelector('#attQ');
+  if (qBox) { qBox.oninput = () => { reg.q = qBox.value; search(); }; search(); }
   const save = async (k, patch) => {
     const { error } = await sb.from('attendance').upsert({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '), ...patch }, { onConflict: 'club,day,child_key' });
     if (error) toast(error.message, 6000);
