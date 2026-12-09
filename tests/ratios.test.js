@@ -11,7 +11,7 @@ test('ratios: age groups, children per day, and staff needed', () => {
     L('d', 'AM', '5-7 Years'), L('e', 'AM', '8-12 Years'), L('f', '', '8-12 Years'),
     L('g', 'AM', '5-7 Years', '2026-12-22'),
   ]);
-  assert.deepEqual(c['2026-12-21'], { '3-4': { children: 3, peak: 2 }, '5-12': { children: 3, peak: 3 } });
-  assert.deepEqual(c['2026-12-22']['3-4'], { children: 0, peak: 0 });
+  assert.deepEqual(c['2026-12-21'], { '3-4': { children: 3, am: 2, pm: 2, peak: 2 }, '5-12': { children: 3, am: 3, pm: 1, peak: 3 } });
+  assert.deepEqual(c['2026-12-22']['3-4'], { children: 0, am: 0, pm: 0, peak: 0 });
   assert.deepEqual([staffNeeded(0, 8), staffNeeded(1, 8), staffNeeded(8, 8), staffNeeded(9, 8), staffNeeded(25, 12)], [0, 1, 1, 2, 3]);
 });
