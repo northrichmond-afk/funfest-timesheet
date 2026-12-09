@@ -50,7 +50,9 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .rota tr.rota-kids td:first-child { text-align: left; color: #475569; white-space: nowrap; }
 .rota tr.rota-kids.need td { background: #eef2ff; font-weight: 600; }
 .rota tr.rota-kids.have td { background: #fff; font-weight: 600; }
-.rota tr.rota-kids.have td.bad { color: var(--bad); background: var(--bad-bg); }
-.rota tr.rota-kids.have td.ok { color: var(--ok); background: var(--ok-bg); }
-.rota tr.rota-kids.have + tr td { border-top: 2px solid #cbd5e1; }
+.rota tr.rota-kids td .sep { color: #94a3b8; margin: 0 .35rem; }
+.rota tr.rota-kids td .am, .rota tr.rota-kids td .pm { display: inline-block; min-width: 1.6em; padding: .05rem .3rem; border-radius: 6px; }
+.rota tr.rota-kids.have td .bad { color: var(--bad); background: var(--bad-bg); }
+.rota tr.rota-kids.have td .ok { color: var(--ok); background: var(--ok-bg); }
+.rota tr.rota-kids.have td { border-bottom: 2px solid #cbd5e1; }
 #rotaPool .pool { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0; } .rota td.name .rotaOff { margin-left: .3rem; padding: 0 .4rem; }
