@@ -369,7 +369,7 @@ export async function attendancePane(box, ctx, force = false) {
             : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
-          <td><button class="small" data-par="${esc(k.key)}">👪 Parent</button></td></tr>`; }).join('')}
+          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button></div></td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
@@ -403,6 +403,12 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+  // ↩ Undo: marked arrived or absent by mistake → back to the list still to come
+  body.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
+    const k = kid(b.dataset.undo), r = A[b.dataset.undo] || {};
+    if (!window.confirm(`Undo ${r.arrived_at ? `“arrived”${r.departed_at ? ' and “departed”' : ''}` : '“absent”'} for ${k.name}? Any signature taken is removed.`)) return; // eslint-disable-line no-alert
+    save(k, { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, absent_at: null, absent_note: null });
+  });
 }
 
 // Mark a booked child absent (or change the note, or undo). done(note) — note null means "not absent"
