@@ -336,6 +336,9 @@ export async function attendancePane(box, ctx, force = false) {
   const left = kids.filter(k => A[k.key]?.departed_at).length;
   const groups = ['All day', 'AM', 'PM', 'Day'].map(s => [s, kids.filter(k => k.session === s)]).filter(([, l]) => l.length);
   const label = { 'All day': 'All day (AM + PM)', AM: 'Morning only (AM)', PM: 'Afternoon only (PM)', Day: 'Booked' };
+  // children in each session: all-day children count in both (a booking with no slot too)
+  const inAM = kids.filter(k => k.session !== 'PM').length, inPM = kids.filter(k => k.session !== 'AM').length;
+  const sessions = `<span class="small" style="font-weight:normal"> · Morning (AM): <b>${inAM}</b> · Afternoon (PM): <b>${inPM}</b></span>`;
   const skippedNote = reg.skipped ? `<p class="msg info small">No bookings on ${esc(new Date(reg.skipped + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}, so showing the next booked day: <b>${esc(new Date(reg.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b>.</p>` : '';
   body.innerHTML = skippedNote + (kids.length ? `
     <div class="stats">
@@ -345,8 +348,8 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
     </div>
-    ${groups.map(([g, list]) => `
-      <h3>${label[g]} <span class="small muted">(${list.length})</span></h3>
+    ${groups.map(([g, list], i) => `
+      <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Departed</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}; return `<tr>
