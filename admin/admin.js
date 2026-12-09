@@ -1408,6 +1408,9 @@ async function tabSettings() {
       Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a> <span class="muted">(goes to ${APP_URL})</span>
     </div>`;
   try { bindConnections(view, tabSettings); } catch { /* connections not loaded */ }
+  // SEND bookings: emailing parents of children who may need extra support (admin/send.js)
+  view.insertAdjacentHTML('beforeend', '<div class="card" id="sendCard"><h2>SEND bookings</h2><p class="muted">Loading…</p></div>');
+  import('./send.js').then(m => m.sendCard(view.querySelector('#sendCard'), dlg)).catch(e => { view.querySelector('#sendCard').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
   document.getElementById('f').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
