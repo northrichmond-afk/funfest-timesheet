@@ -58,3 +58,46 @@ export async function openDays(db, club, days) {
   return days.filter(d => open.has(d));
 }
 
+
+// ── Children per age group and the staff they need (the rota's day headings) ──
+
+/** The rota's two age groups: "3-4 Years" → '3-4'; every older timetable (5-7, 7-12, 8-12 …) → '5-12'. */
+export const ageGroup = timetable => (/^\s*3\s*[-–]\s*4\b/.test(String(timetable || '')) ? '3-4' : '5-12');
+
+/**
+ * Children booked per day and age group, from booking lines [{ day, child, child_id, slot, timetable, order_id }]
+ * of live orders. Each child counts once a day; `peak` is the most there at one time (AM or PM; a booking
+ * without a slot counts in both). Returns { [day]: { '3-4': { children, peak }, '5-12': { … } } }.
+ */
+export function childrenByGroup(lines = []) {
+  const out = {};
+  for (const l of lines) {
+    const g = ageGroup(l.timetable);
+    const d = (out[l.day] ||= { '3-4': { all: new Set(), am: new Set(), pm: new Set() }, '5-12': { all: new Set(), am: new Set(), pm: new Set() } })[g];
+    const kid = l.child_id || String(l.child || '').toLowerCase().replace(/\s+/g, ' ') || `line ${l.line_id}`;
+    d.all.add(kid);
+    const slot = String(l.slot || '');
+    if (!/^pm|afternoon/i.test(slot)) d.am.add(kid);
+    if (!/^am|morning/i.test(slot)) d.pm.add(kid);
+  }
+  for (const day of Object.keys(out)) for (const g of ['3-4', '5-12']) {
+    const d = out[day][g];
+    out[day][g] = { children: d.all.size, peak: Math.max(d.am.size, d.pm.size) };
+  }
+  return out;
+}
+
+/** Staff needed for `children` at one staff member per `ratio` children (0 children → 0 staff). */
+export const staffNeeded = (children, ratio) => (children > 0 ? Math.ceil(children / Math.max(1, ratio || 1)) : 0);
+
+/** Booking lines of live orders for a club on these days (for childrenByGroup). */
+export async function liveLines(db, club, days) {
+  if (!days.length) return [];
+  const { data: lines, error } = await db.from('booking_lines').select('day,line_id,order_id,child,child_id,slot,timetable')
+    .eq('site', club).in('day', days).eq('refunded', false).limit(5000);
+  if (error) throw new Error(error.message);
+  if (!lines?.length) return [];
+  const { data: ords } = await db.from('recon_orders').select('order_id,status').eq('site', club).in('order_id', [...new Set(lines.map(l => l.order_id))]);
+  const live = new Set((ords || []).filter(o => !DEAD.includes(o.status)).map(o => o.order_id));
+  return lines.filter(l => live.has(l.order_id));
+}

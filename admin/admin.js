@@ -13,7 +13,7 @@ import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
-import { openDays } from '../shared/bookings.js';
+import { openDays, liveLines, childrenByGroup, staffNeeded } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
@@ -294,6 +294,19 @@ async function tabRota() {
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
+  // children booked per day in the two age groups, and the staff they need at the ratios in Settings
+  const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
+  const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-12': state.settings.ratio_5_12 || 12 };
+  const onRota = d => (plans || []).filter(p => p.site_id === rotaSite && p.shift_date === d).length;
+  const dayNeeds = d => {
+    const k = kids[d];
+    if (!k) return '';
+    const need = g => staffNeeded(k[g].peak, RATIO[g]);
+    const total = need('3-4') + need('5-12'), have = onRota(d);
+    const line = g => `<div title="${k[g].children} child${k[g].children === 1 ? '' : 'ren'} booked; most at one time (AM or PM): ${k[g].peak}. 1 staff per ${RATIO[g]}.">${g}: <b>${k[g].children}</b> · ${need(g)} staff</div>`;
+    return `<div class="small rota-need" style="font-weight:normal;text-transform:none;letter-spacing:0;margin:.25rem 0">${line('3-4')}${line('5-12')}
+      <div class="${have < total ? 'bad' : 'ok'}" title="Staff needed for both groups, and how many are on the saved rota at this venue">Need ${total} · rota ${have}</div></div>`;
+  };
 
   view.innerHTML = `
     <div class="card">
@@ -314,7 +327,7 @@ async function tabRota() {
       <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
-        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
+        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${dayNeeds(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
           return `<tr data-staff="${p.id}"><td class="name">${esc(p.name)}</td>
@@ -1324,8 +1337,12 @@ async function tabSettings() {
             <option value="false" ${!s.count_early_arrival ? 'selected' : ''}>Pay from planned start time</option>
             <option value="true" ${s.count_early_arrival ? 'selected' : ''}>Pay from actual arrival time</option></select></label>
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
+        <h3 style="margin:.6rem 0 0">Staff ratios</h3>
+        <p class="small muted" style="margin:0">Used on the rota to show the staff needed each day for the children booked.</p>
+        <label>Kids 3-4: one staff member per<input name="ratio_3_4" type="number" min="1" value="${s.ratio_3_4 ?? 8}"> children</label>
+        <label>Kids 5-12: one staff member per<input name="ratio_5_12" type="number" min="1" value="${s.ratio_5_12 ?? 12}"> children</label>
         <p class="small muted">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
-        <div><button class="primary">Save rules</button></div>
+        <div><button class="primary">Save</button></div>
       </form>
     </div>
     <div class="card">
@@ -1342,7 +1359,8 @@ async function tabSettings() {
   document.getElementById('f').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
-    const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins };
+    const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins,
+      ...(s.ratio_3_4 !== undefined ? { ratio_3_4: Math.max(1, +f.ratio_3_4 || 8), ratio_5_12: Math.max(1, +f.ratio_5_12 || 12) } : {}) };
     const { error } = await sb.from('settings').update(row).eq('id', 1);
     if (error) return toast(error.message);
     Object.assign(state.settings, row); toast('Saved');
