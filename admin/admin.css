@@ -47,3 +47,4 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .infolinks { line-height: 2; padding-left: 1.2rem; }
 .topbar button.active { background: rgba(255,255,255,.4); }
 .rota-need .bad { color: var(--bad); font-weight: 600; } .rota-need .ok { color: var(--ok); }
+#rotaPool .pool { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0; } .rota td.name .rotaOff { margin-left: .3rem; padding: 0 .4rem; }

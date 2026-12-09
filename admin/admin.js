@@ -290,7 +290,10 @@ async function tabRota() {
   const plannedHere = s => (plans || []).some(p => p.staff_id === s.id && p.site_id === rotaSite);
   const worksHere = s => (s.site_ids || []).includes(rotaSite);
   const team = state.staff.filter(s => s.status === 'active' && s.role !== 'admin');
-  const people = state.staff.filter(s => plannedHere(s) || (team.includes(s) && worksHere(s)));
+  // Grid rows: everyone who could work here. Those with no shift here this week start off the rota and are
+  // listed at the bottom (venue's staff first, then other active staff); picking one brings their row up.
+  const people = state.staff.filter(s => plannedHere(s) || team.includes(s))
+    .sort((a, b) => (plannedHere(b) - plannedHere(a)) || (worksHere(b) - worksHere(a)) || a.name.localeCompare(b.name));
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
@@ -320,17 +323,18 @@ async function tabRota() {
         <label>Template start<input type="time" id="tS" value="08:00"></label>
         <label>Template end<input type="time" id="tE" value="18:00"></label>
         <label>Break (mins)<input type="number" id="tB" value="30" min="0" style="width:90px"></label>
-        <button id="fill">Fill open days for everyone</button>
+        <button id="fill" title="Fills every open day for the staff on the rota">Fill open days for everyone on the rota</button>
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
-      ${people.length ? '' : `<div class="msg warn">Nobody works at ${esc(siteName(rotaSite))} yet. Tick it under “Works at” when editing each person (Staff tab).</div>`}
+      <div class="msg small" id="rotaEmpty" ${people.some(plannedHere) ? 'hidden' : ''}>Nobody is on the rota at ${esc(siteName(rotaSite))} this week yet: pick staff from <b>Active staff</b> below.</div>
       <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
         <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${dayNeeds(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
-          return `<tr data-staff="${p.id}"><td class="name">${esc(p.name)}</td>
+          return `<tr data-staff="${p.id}" ${plannedHere(p) ? '' : 'hidden'}><td class="name">${esc(p.name)}
+              <button type="button" class="small rotaOff" title="Take ${esc(p.name)} off this week's rota at this venue (clears their times here; saved when you press Save rota)">✕</button></td>
             <td><input type="number" class="brk" min="0" value="${anyBreak ?? state.settings.default_break ?? 30}" style="width:64px"></td>
             ${days.map(d => {
               const pl = planOf(p.id, d);
@@ -343,6 +347,12 @@ async function tabRota() {
         }).join('')}
       </table></div>
       <p><button class="primary" id="save">Save rota</button></p>
+    </div>
+    <div class="card" id="rotaPool">
+      <h3 style="margin-top:0">Active staff</h3>
+      <p class="small muted" style="margin-top:0">Pick someone to put them on this week's rota at ${esc(siteName(rotaSite))}, then give them their shifts above.</p>
+      <div class="pool" data-pool="here"></div>
+      <details class="pool-other"><summary class="small">Other active staff (not ticked to work at ${esc(siteName(rotaSite))})</summary><div class="pool" data-pool="other"></div></details>
     </div>`;
 
   const $ = id => document.getElementById(id);
@@ -350,8 +360,34 @@ async function tabRota() {
   $('week').onchange = e => { rotaWeek = mondayOf(e.target.value); tabRota(); };
   $('prev').onclick = () => { rotaWeek = addDays(rotaWeek, -7); tabRota(); };
   $('next').onclick = () => { rotaWeek = addDays(rotaWeek, 7); tabRota(); };
+  // ── On the rota (rows shown) / not yet (listed in Active staff at the bottom) ──
+  const byId = new Map(people.map(p => [p.id, p]));
+  const rowHasTimes = tr => [...tr.querySelectorAll('.cell input')].some(i => i.value);
+  const drawPool = () => {
+    for (const where of ['here', 'other']) {
+      const box = view.querySelector(`[data-pool="${where}"]`);
+      const off = [...view.querySelectorAll('tr[data-staff][hidden]')].map(tr => byId.get(tr.dataset.staff)).filter(p => p && (worksHere(p) === (where === 'here')));
+      box.innerHTML = off.length ? off.map(p => `<button type="button" class="small" data-pick="${p.id}" title="Put ${esc(p.name)} on this week's rota">+ ${esc(p.name)}</button>`).join(' ')
+        : `<span class="small muted">${where === 'here' ? 'Everyone who works here is on the rota.' : 'None.'}</span>`;
+    }
+    view.querySelector('.pool-other').hidden = !people.some(p => !worksHere(p));
+    $('rotaEmpty').hidden = !!view.querySelector('tr[data-staff]:not([hidden])');
+    view.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+      const tr = view.querySelector(`tr[data-staff="${b.dataset.pick}"]`);
+      tr.hidden = false; drawPool();
+      tr.querySelector('.cell input:not(:disabled)')?.focus();
+    });
+  };
+  // rows that got times (copy, fill) come onto the rota
+  const syncRows = () => { view.querySelectorAll('tr[data-staff][hidden]').forEach(tr => { if (rowHasTimes(tr)) tr.hidden = false; }); drawPool(); };
+  view.querySelectorAll('.rotaOff').forEach(b => b.onclick = () => {
+    const tr = b.closest('tr');
+    tr.querySelectorAll('.cell input:not(:disabled)').forEach(i => { i.value = ''; });
+    tr.hidden = true; drawPool();
+  });
+  drawPool();
   $('fill').onclick = () => {
-    view.querySelectorAll('tr[data-staff]').forEach(tr => {
+    view.querySelectorAll('tr[data-staff]:not([hidden])').forEach(tr => {
       tr.querySelector('.brk').value = $('tB').value;
       tr.querySelectorAll('.cell').forEach((c, i) => {
         if (!c.querySelector('.s').disabled) { c.querySelector('.s').value = $('tS').value; c.querySelector('.e').value = $('tE').value; }
@@ -364,7 +400,7 @@ async function tabRota() {
     if (!d) return toast('No later bookings found.');
     rotaWeek = mondayOf(d); tabRota();
   };
-  $('clear').onclick = () => view.querySelectorAll('.cell input:not(:disabled)').forEach(i => i.value = '');
+  $('clear').onclick = () => view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = '');
   // ── Copy a rota day into one or more days of this week (this venue) ──
   // Days in this week are read from the grid (so unsaved changes count); other days from the saved rota.
   const gridShifts = d => [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {
@@ -489,6 +525,7 @@ async function tabRota() {
         + `${none ? `; ${none} day${none === 1 ? '' : 's'} had nothing to copy from` : ''}.`
         + `${savedDays ? ` ${savedDays} day${savedDays === 1 ? '' : 's'} in other weeks saved.` : ''}`
         + `${onScreen ? ' Review this week, then Save rota.' : ''}`);
+      syncRows();
     };
   };
   view.querySelectorAll('.copyday').forEach(btn => btn.onclick = () => copyDialog(btn.dataset.day));
