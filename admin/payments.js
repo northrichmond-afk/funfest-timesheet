@@ -12,6 +12,7 @@ import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
+import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
@@ -399,6 +400,7 @@ export async function tabPayments(ctx) {
     const cr = await loadCredits();
     data.credits = cr.entries; data.creditsError = cr.error;
     data.creditUses = creditUses(cr.entries);
+    data.send = await loadSendRequests().catch(() => new Map());   // SEND bookings (children who may need extra support)
   } catch (e) { view.innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; return; }
 
   const res = reconcile(data, { from, graceDays: settings.grace_days });
@@ -514,7 +516,7 @@ function render(view, settings, data, res) {
         ${rows.slice(0, 500).map(r => `<tr${hl(r) ? ' class="hl-export" title="In the PonchoPay export, not found in the bank"' : ''}>
           <td><a href="${esc(orderLink(r.order))}" target="_blank" rel="noopener">#${esc(r.order.number)}</a><div class="small muted">${esc(SITES[r.order.site] || r.order.site)}</div></td>
           <td class="small" style="white-space:nowrap">${fmtD(r.order.created_at)}</td>
-          <td class="small">${esc(r.order.parent || '')}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
+          <td class="small">${esc(r.order.parent || '')} ${sendButton(data.send?.get(`${r.order.site}|${r.order.number}`))}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
             ${owing(r) && hasCredit(r) ? `<div><span class="pill info" title="Credit the parent has with us (Payments › Credits)">Credit: ${esc(creditText(hasCredit(r)))}</span></div>` : ''}</td>
           <td class="small">${r.order.email ? `<a href="mailto:${esc(r.order.email)}">${esc(r.order.email)}</a>` : ''}</td>
           <td>${gbp(r.due)}${r.order.refunded ? `<div class="small muted">refunded ${gbp(r.order.refunded)}</div>` : ''}</td>
@@ -572,6 +574,7 @@ function render(view, settings, data, res) {
   const rowOf = key => res.rows.find(x => `${x.order.site}|${x.order.order_id}` === key);
   view.querySelectorAll('[data-usecredit]').forEach(b => b.onclick = () => useCreditDialog({ dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, settings, sites: SITES, again: () => tabPayments(ctxRef) }, rowOf(b.dataset.usecredit)));
   view.querySelectorAll('[data-uncredit]').forEach(b => b.onclick = () => undoCredit(rowOf(b.dataset.uncredit), () => tabPayments(ctxRef)));
+  if (data.send?.size) bindSendButtons(view, ctxRef.dlg, data.send, () => tabPayments(ctxRef));
   $('pmSite').onchange = () => { filter.site = $('pmSite').value; render(view, settings, data, res); };
   $('pmOld').onclick = async () => {
     const site = $('pmOldSite').value, num = $('pmOldNo').value.trim();

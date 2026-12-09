@@ -8,6 +8,7 @@ import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmt
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
+import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -331,6 +332,9 @@ export async function attendancePane(box, ctx, force = false) {
     if (next) { reg.skipped = reg.day; reg.day = next; return attendancePane(box, ctx); }
   }
   const A = Object.fromEntries((att || []).map(r => [r.child_key, r]));
+  // SEND bookings: a SEND button for children on an order flagged by the website (admin/send.js)
+  const send = await loadSendRequests(reg.club).catch(() => new Map());
+  const sendFor = k => (k.orders || []).map(n => send.get(`${reg.club}|${String(n).replace(/^#/, '')}`)).find(Boolean);
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
   const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
@@ -361,7 +365,7 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Departed</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}; return `<tr data-name="${esc(k.name.toLowerCase())}">
-          <td><strong>${esc(k.name)}</strong>${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g === 'Done' && sessionOf[k.session] ? ` <span class="pill">${sessionOf[k.session]}</span>` : ''}</td>
+          <td><strong>${esc(k.name)}</strong> ${sendButton(sendFor(k))}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g === 'Done' && sessionOf[k.session] ? ` <span class="pill">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
           <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>`
@@ -403,6 +407,7 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+  if (send.size) bindSendButtons(body, ctx.dlg, send, () => attendancePane(box, ctx));
   // ↩ Undo: marked arrived or absent by mistake → back to the list still to come
   body.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
     const k = kid(b.dataset.undo), r = A[b.dataset.undo] || {};

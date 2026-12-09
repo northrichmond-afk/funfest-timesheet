@@ -37,6 +37,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 - **Connections:** Admin › Settings holds the data sources (order fetch, PonchoPay sync bookmark, bank statements), the WordPress login (used by invoices, Attending children and the 5am fetch) and the PonchoPay integration key, with the webhook addresses to paste into PonchoPay and a "Send test message" self-test (`pp_webhook_selftest()`). Neither secret can be read back through the API. Card payouts still need the PonchoPay sync bookmark.
 - **Useful emails:** Admin › Info lists contacts (schools etc.) from table `useful_contacts` (migration 029, admins only, per franchisee). They are data, so they never go in the code. ✉ Write email sends through Gmail or opens a Gmail draft.
 - **Parent credits:** Payments › Credits (table `parent_credits`, migration 030): history of credit given / used / cancelled per parent email, in £ and/or days (days valued at `recon_settings.credit_day_value`, changeable per use). `review = true` rows came from scanning the club's Sent folder and don't count until an admin accepts them. **Use credit** on a Waiting / Missing / Part-paid order adds a 'used' row; `reconcile()` takes `creditUses` and shows the order as *Paid by credit* (or part paid). The website order is updated by hand.
+- **SEND bookings:** a Google Apps Script in the club's Google account (made on Admin › Settings, `shared/sendscript.js`) runs daily at `settings.send_scan_time`, finds "SEND Booking" emails, emails the parent the Settings template and records it in `send_requests` (migration 034, key-checked functions `send_script_config` / `send_orders` / `send_log`). The **SEND** button (`admin/send.js`) next to orders and children shows it and holds the details typed in from the reply. See `docs/send-bookings.md`.
 - **Reconciliation overrides:** in `recon_overrides`. Special rows: site `_bank` (removed credits), `_closed` (totals reset up to an order number), `_files` (bank files already read), `note:<club>` (notes).
 - **Testing SQL locally:** a scratch Postgres 16 with stubbed `auth.uid()`, `auth.jwt()` and the `http` extension works for checking migrations before running them live.
 
@@ -44,5 +45,6 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 - `docs/project-plan.md`: original plan (architecture, login, data model, GDPR).
 - `docs/franchise-platform-plan.md`: franchise platform plan and progress (phases 1–4 live, phase 5 pilot next).
 - `docs/admin-invoices.md`: invoices from website orders.
+- `docs/send-bookings.md`: emailing parents of SEND bookings for details.
 - `docs/phone-usage-log-plan.md`: plan for logging phone use during shifts (not built).
 - The Edenred voucher payments list contains parents' names, so it stays in the claude.ai Project, not here.
