@@ -286,7 +286,7 @@ export function dismissedIds(overrides = []) {
   try { return JSON.parse(o?.note || '{}').dismissed || []; } catch { return []; }
 }
 
-export function reconcile({ orders = [], payments = [], payouts = [], bank = [], overrides = [], creditUses = [] }, opts = {}) {
+export function reconcile({ orders = [], payments = [], payouts = [], bank = [], overrides = [], creditUses = [], autopay = [] }, opts = {}) {
   const from = opts.from || '2026-01-01';
   const grace = opts.graceDays ?? 14;
   const today = opts.today || new Date().toISOString().slice(0, 10);
@@ -460,6 +460,19 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   const ov = new Map(overrides.map(o => [`${o.site}|${o.order_id}`, o]));
   const closed = closedUpTo(overrides);
   // parents' credit an admin used against an order (Payments › Credits): [{ site, order_id, amount }]
+  // AutoPay reports (e.g. Bright Horizons): each line pays an order; the provider's bulk bank payments
+  // are used up by the reports' totals (oldest first), so they aren't left as unexplained money.
+  const apBy = new Map();
+  for (const u of autopay) apBy.set(`${u.site}|${u.order_id}`, pounds((apBy.get(`${u.site}|${u.order_id}`) || 0) + (+u.amount || 0)));
+  {
+    let left = pounds(autopay.reduce((a, u) => a + (+u.amount || 0), 0)) + pounds(opts.autopayUnlinked || 0);
+    for (const c of credits.filter(x => x.kind === 'voucher' && bankVoucherKey(x.description) === 'brighthorizons' && x.left > 0.004).sort((a, b) => a.date.localeCompare(b.date))) {
+      if (left <= 0.004) break;
+      const t = Math.min(c.left, left);
+      c.left = pounds(c.left - t); left = pounds(left - t);
+      c.used = c.used || { type: 'autopay', ref: 'Bright Horizons AutoPay reports' };
+    }
+  }
   const creditBy = new Map();
   for (const u of creditUses) creditBy.set(`${u.site}|${u.order_id}`, pounds((creditBy.get(`${u.site}|${u.order_id}`) || 0) + (+u.amount || 0)));
 
@@ -507,6 +520,9 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     const owed = isFlagged(ov.get(k));
     const notDue = NOT_DUE.has(o.status) && !owed;
     for (const c of pinned.get(k) || []) { direct.push({ credit: c, amount: c.amount, linked: true }); received = pounds(received + c.amount); }
+    // paid by a provider's AutoPay report (Bright Horizons); not counted twice when PonchoPay already matched it
+    const autopay = pounds(Math.min(apBy.get(k) || 0, Math.max(0, due - received)));
+    received = pounds(received + autopay);
     if (directTfc.has(k)) {
       const c = directTfc.get(k);
       c.used = { type: 'tax-free-childcare', ref: `${SITES[o.site] || o.site} #${o.number}` };
@@ -541,7 +557,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
     else if (received + credit > 0) status = 'part';
     else status = age > grace ? 'missing' : 'pending';
     if (+o.number && +o.number <= +(closed[o.site] || 0) && !isFlagged(override)) status = 'closed';   // flagged unpaid: stays on the Missing list
-    rows.push({ order: o, due, received, credit, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
+    rows.push({ order: o, due, received, credit, autopay, transit, fees, payments: linked, subs, direct, status, override, link: linkInfo(override), age, from: carried.get(k) || [] });
   }
 
   // PonchoPay / Tax-Free Childcare / voucher credits not tied to an order, and other money in
