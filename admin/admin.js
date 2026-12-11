@@ -265,7 +265,7 @@ async function todayShifts() {
         ${isToday || past ? `<div class="stat"><div class="v">${notIn.filter(p => past || p.expected_start.slice(0,5) < nowLocal).length}</div><div class="k">${past ? 'Didn’t clock in' : 'Late / not in yet'}</div></div>` : ''}
       </div>
       <h2>On the rota · ${isToday ? 'today, ' : ''}${dayLabel(d)}</h2>
-      ${plans.length ? `<div class="table-wrap"><table><tr><th>Staff</th><th>Venue</th><th>Expected</th><th>${past ? 'Worked' : isToday ? 'Now' : ''}</th></tr>
+      ${plans.length ? `<div class="table-wrap"><table><tr><th>Staff</th><th>Venue</th><th>Expected</th><th>${past ? 'Worked' : isToday ? 'Now' : ''}</th>${isToday ? '<th></th>' : ''}</tr>
         ${plans.map(p => {
           const on = open.find(e => e.staff_id === p.staff_id && localDate(e.actual_start) === d);
           const worked = done.filter(e => e.staff_id === p.staff_id && e.actual_end);
@@ -273,8 +273,13 @@ async function todayShifts() {
             : worked.length ? `<span class="pill ok">Worked</span> <span class="small">${worked.map(e => `${localTime(e.actual_start)}–${localTime(e.actual_end)}`).join(', ')}</span>`
             : past ? '<span class="pill bad">Didn’t clock in</span>'
             : isToday && p.expected_start.slice(0,5) < nowLocal ? '<span class="pill bad">Late</span>' : '';
+          // today: start or stop their shift from here (e.g. when their phone won't clock in)
+          const live = open.find(e => e.staff_id === p.staff_id);
+          const btn = !isToday ? '' : `<td><div class="actions">${live
+            ? `<button class="danger" data-stop="${live.id}">■ Stop shift</button>`
+            : `<button class="primary" data-start="${p.staff_id}" data-site="${p.site_id || ''}">▶ Start shift</button>`}</div></td>`;
           return `<tr><td>${esc(staffName(p.staff_id))}</td><td>${esc(siteName(p.site_id))}</td>
-            <td>${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}</td><td>${status}</td></tr>`;
+            <td>${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}</td><td>${status}</td>${btn}</tr>`;
         }).join('')}</table></div>`
         : `<p class="muted">Nobody is on the rota at ${esc(clubLabel(curClub()))} on ${dayLabel(d)}. Add shifts on <b>Admin › Rota</b>.</p>`}
     </div>
@@ -283,11 +288,33 @@ async function todayShifts() {
         ${open.map(e => `<tr><td>${esc(staffName(e.staff_id))}</td><td>${esc(siteName(e.site_id))}</td>
           <td>${localDate(e.actual_start) === today() ? '' : dayLabel(localDate(e.actual_start)) + ' '}${localTime(e.actual_start)}</td>
           <td class="num">${fmtHours(Math.round((Date.now() - new Date(e.actual_start)) / 60000))}</td>
-          <td><div class="actions"><button data-edit="${e.id}">End / edit</button></div></td></tr>`).join('')}</table>`
+          <td><div class="actions"><button class="danger" data-stop="${e.id}">■ Stop shift</button><button data-edit="${e.id}">Edit</button></div></td></tr>`).join('')}</table>`
         : '<p class="muted">Nobody is on shift.</p>'}
     </div>`;
   wireTodayTabs();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(open.find(e => e.id === b.dataset.edit), tabToday));
+  // ▶ Start shift / ■ Stop shift: now, recorded as done by this admin (in the change history)
+  view.querySelectorAll('[data-start]').forEach(b => b.onclick = async () => {
+    const who = staffName(b.dataset.start), at = siteName(b.dataset.site);
+    if (!confirmBox(`Start ${who}'s shift${b.dataset.site ? ` at ${at}` : ''} now (${localTime(new Date())})?`)) return;
+    b.disabled = true;
+    try {
+      await rpc('admin_start_shift', { p_staff: b.dataset.start, p_site: b.dataset.site || null, p_reason: `Started on Staff shifts by ${state.me.name || state.me.email}` });
+      toast(`${who}'s shift started`); todayShifts();
+    } catch (x) {
+      b.disabled = false;
+      toast(/admin_start_shift|schema cache/i.test(x.message) ? 'Run supabase/040_admin_start_shift.sql in Supabase first.' : x.message, 6000);
+    }
+  });
+  view.querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => {
+    const e = open.find(x => x.id === b.dataset.stop);
+    if (!e || !confirmBox(`Stop ${staffName(e.staff_id)}'s shift now (${localTime(new Date())})? Started ${localTime(e.actual_start)}.`)) return;
+    b.disabled = true;
+    try {
+      await rpc('admin_update_entry', { p_entry: e.id, p_start: e.actual_start, p_end: new Date().toISOString(), p_reason: `Stopped on Staff shifts by ${state.me.name || state.me.email}` });
+      toast(`${staffName(e.staff_id)}'s shift stopped`); todayShifts();
+    } catch (x) { b.disabled = false; toast(x.message, 6000); }
+  });
   const showDay = day => { shiftDay = day || today(); todayShifts(); };
   document.getElementById('shDay').onchange = e => showDay(e.target.value);
   document.getElementById('shPrev').onclick = () => showDay(addDays(d, -1));
