@@ -5,6 +5,7 @@ Staff timesheet and club admin app for Vadivu Fun Fest Club Ltd (North Richmond 
 - **Live site:** https://funfesthub.co.uk/ (staff app `/app/`, admin `/admin/`); each franchisee can also have a subdomain (e.g. https://northrichmond.funfesthub.co.uk/). The old address https://northrichmond-afk.github.io/funfest-timesheet/ still works during the move.
 - **Hosting:** Cloudflare Pages project `funfesthub`, built from `main` of this public repo on every push (build command copies `index.html privacy.html terms.html app admin shared referee` into `_site`). DNS for funfesthub.co.uk is on Cloudflare (registrar GoDaddy). GitHub Pages (`.github/workflows/pages.yml`, which also runs the tests) still publishes the old address.
 - **New franchisee subdomain:** add it in Cloudflare › Pages › funfesthub › Custom domains, and in Google Cloud › OAuth client › Authorised JavaScript origins (no wildcards there). Supabase's redirect list already allows `https://*.funfesthub.co.uk/**`.
+- **Help menu:** `shared/help.js` adds “? Help” (support email and phone from `SUPPORT_EMAIL` / `SUPPORT_PHONE` in `shared/config.js`) to the top bar of the home page, staff app and admin.
 - **Links in the code are relative** (invite, referee and staff-app links follow the address the page is on); never hard-code a site address.
 - **Database:** Supabase project `xruuvtnidllhgzplxkny` (Postgres, row-level security, pg_cron)
 - **Admin account:** northrichmond@funfestholidayclub.co.uk (also the platform owner)

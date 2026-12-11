@@ -7,6 +7,7 @@ export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiO
 export const APP_NAME = 'Fun Fest Hub';
 // Shown to people who need help (e.g. signed in with an email that isn't on a staff list)
 export const SUPPORT_EMAIL = 'support@funfesthub.co.uk';
+export const SUPPORT_PHONE = '07545 331344';
 export const TIMEZONE = 'Europe/London';
 
 // Google OAuth client (Google Cloud › APIs & Services › Credentials, the "Web application" client).
