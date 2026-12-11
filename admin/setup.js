@@ -59,7 +59,7 @@ export async function tabSetup(ctx) {
   const { sb, view } = ctx;
   view.innerHTML = `
     <div class="card" id="suTop"><h2>Setup</h2><p class="muted">Loading…</p></div>
-    ${SECTIONS.map(([k, t]) => `<section id="su-${k}" class="setup-section"><h2 class="setup-h">${esc(t)}</h2><div class="su-body"><p class="muted">Loading…</p></div></section>`).join('')}`;
+    ${SECTIONS.map(([k, t]) => `<details id="su-${k}" class="setup-section card"><summary><h2 class="setup-h">${esc(t)}</h2></summary><div class="su-body"><p class="muted">Loading…</p></div></details>`).join('')}`;   // closed until opened
   const body = k => view.querySelector(`#su-${k} .su-body`);
   const status = {};
   const drawTop = () => {
@@ -71,7 +71,9 @@ export async function tabSetup(ctx) {
         ${ok ? '' : `<div class="small muted">${esc(how)}${sec ? ` <a href="#" data-goto="${sec}">Go there ↓</a>` : ''}</div>`}</li>`).join('')}</ol>
       <p class="small">${SECTIONS.map(([k, t]) => `<a href="#" data-goto="${k}">${esc(t)}</a>`).join(' · ')}</p>`;
     view.querySelectorAll('#suTop [data-goto]').forEach(a => a.onclick = e => {
-      e.preventDefault(); view.querySelector(`#su-${a.dataset.goto}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      e.preventDefault();
+      const sec = view.querySelector(`#su-${a.dataset.goto}`);
+      if (sec) { sec.open = true; sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   };
   const [{ data: pp }, { data: rs }] = await Promise.all([

@@ -159,3 +159,13 @@ table.formgrid td input { width: 100%; min-width: 120px; }
 .help-pop a { color: var(--purple); font-weight: 600; text-decoration: none; }
 .help-pop a:hover { text-decoration: underline; }
 .help-pop .small { color: #666; }
+
+/* Setup page: each section folds away (admin/setup.js) */
+details.setup-section { padding: .2rem 1rem; }
+details.setup-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
+details.setup-section > summary::-webkit-details-marker { display: none; }
+details.setup-section > summary::before { content: '▸'; color: var(--purple); font-size: 1.1rem; transition: transform .15s; }
+details.setup-section[open] > summary::before { transform: rotate(90deg); }
+details.setup-section > summary .setup-h { margin: 0; }
+details.setup-section[open] > .su-body { padding-bottom: .8rem; }
+details.setup-section .su-body > .card { box-shadow: none; border: 1px solid var(--line); }
