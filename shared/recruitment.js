@@ -1,8 +1,9 @@
 // Recruitment: the Application for Employment and the Reference Request, as online forms.
 // Wording follows Fun Fest's Word forms. Pure (no network), so it is unit-tested.
 import { esc } from './ui.js';
+import { org } from './org.js';
 
-export const REFERENCES_NEEDED = 3;
+export const REFERENCES_NEEDED = 3;   // default; each franchisee can change it (Setup › Recruitment)
 
 // ── Application for Employment ───────────────────────────────
 
@@ -16,7 +17,8 @@ const REFEREE_FIELDS = [['name', 'Referee name'], ['job', 'Job title'], ['organi
   ['phone', 'Telephone no.'], ['email', 'Email address'], ['relationship', 'Relationship to you']];
 
 export const SAFEGUARDING = 'Safeguarding is everyone’s responsibility. As a Day Care Setting we are committed to protecting children and our policy is to carry out a DBS check and obtain references for every new member of staff before they are appointed to the role. By signing this application form and returning it to apply for the position, you are confirming that you agree to a DBS check and reference checks to assess your suitability to work with children.';
-export const SAFEGUARDING_CONTACT = 'If you have any concerns about the safety or welfare of a child, please contact a member of staff or telephone 0121 274 0255.';
+/** The safeguarding sentence with the franchisee's local safeguarding phone number (Setup › Recruitment). */
+export const safeguardingContact = phone => `If you have any concerns about the safety or welfare of a child, please contact a member of staff${String(phone || '').trim() ? ` or telephone ${String(phone).trim()}` : ' or your local council’s children’s services'}.`;
 export const REHAB = 'This post involves working with children and is therefore exempt from the provisions of the Rehabilitation of Offenders Act 1974. You must, therefore, disclose details of cautions, reprimands, final warnings and convictions, including ‘spent’ convictions. Any failure to disclose such information could result in disciplinary action or dismissal by the company.';
 export const GDPR = brand => `${brand} takes your privacy seriously and will only use your personal information to assess your suitability for the position you have applied for. This includes writing for references and carrying out a DBS check. If you are successful and appointed to the job role, we will hold your information in a staff file in a secure filing cabinet. If you are unsuccessful at interview, your information will be stored for 6 months and then destroyed. Your data is held in secure data centres and can only be accessed by authorised personnel. Personal information will not be shared with any third parties.`;
 export const CONSENTS = [
@@ -25,6 +27,24 @@ export const CONSENTS = [
   'You have the right to see where and what information we hold on your staff file and object or rectify if it is incorrect.',
 ];
 export const DECLARATION = 'I confirm that the information contained in this application is, to the best of my knowledge, correct. I understand that my application may be rejected or that I may be dismissed, without notice, for withholding or giving false information. I give my consent to the processing of data contained or referred to in this application in accordance with the Data Protection Act 1998 and subsequent legislation.';
+
+/**
+ * The franchisee's recruitment wording (orgs.details.recruitment, Setup › Recruitment), with the defaults above for
+ * anything not set: { refsNeeded, safeguarding, safeguardingPhone, rehab, consents[], declaration }.
+ */
+export function recText(o = org.details?.recruitment) {
+  o = o || {};
+  const t = (k, d) => (String(o[k] || '').trim() ? String(o[k]).trim() : d);
+  const consents = Array.isArray(o.consents) ? o.consents.map(c => String(c).trim()).filter(Boolean) : [];
+  return {
+    refsNeeded: Math.min(5, Math.max(1, Math.round(+o.refsNeeded) || REFERENCES_NEEDED)),
+    safeguarding: t('safeguarding', SAFEGUARDING), safeguardingPhone: String(o.safeguardingPhone || '').trim(),
+    rehab: t('rehab', REHAB), consents: consents.length ? consents : CONSENTS, declaration: t('declaration', DECLARATION),
+  };
+}
+const ORD = ['first', 'second', 'third', 'fourth', 'fifth'];
+const refTitle = i => (i === 0 ? 'First reference (current or most recent employer)' : `${ORD[i][0].toUpperCase()}${ORD[i].slice(1)} reference`);
+const NUM = ['one', 'two', 'three', 'four', 'five'];
 
 const v = (d, k) => esc(d?.[k] ?? '');
 const input = (d, k, label, attrs = '') => `<label>${label}<input name="${k}" value="${v(d, k)}" ${attrs}></label>`;
@@ -47,6 +67,7 @@ const refereeBlock = (d, i, title) => `<fieldset class="referee"><legend>${title
 
 /** The application form (all sections), filled with any saved answers. The signature canvas is #appSig. */
 export function appFormHTML(d = {}, { brand = 'Fun Fest' } = {}) {
+  const R = recText();
   return `<form id="appForm" class="stack appform">
     <section class="card"><h2>Vacancy details</h2><div class="grid2">
       ${input(d, 'job_title', 'Job title')}${input(d, 'closing_date', 'Closing date')}</div></section>
@@ -73,27 +94,25 @@ export function appFormHTML(d = {}, { brand = 'Fun Fest' } = {}) {
       <p class="small muted">If you are invited to interview, you will be asked to bring your original certificates with you.</p></section>
     <section class="card"><h2>Relevant training / continuous professional development</h2>${rowsTable(d, 'training')}</section>
     <section class="card"><h2>References</h2>
-      <p class="small">Please provide details of three references, one of whom must be your current or most recent employer. Family members may not be used as referees. Any offer of appointment will be subject to references which are satisfactory to our purposes.</p>
-      ${refereeBlock(d, 0, 'First reference (current or most recent employer) *')}
-      ${refereeBlock(d, 1, 'Second reference *')}
-      ${refereeBlock(d, 2, 'Third reference *')}
+      <p class="small">Please provide details of ${NUM[R.refsNeeded - 1]} reference${R.refsNeeded === 1 ? '' : 's'}, ${R.refsNeeded === 1 ? 'who' : 'one of whom'} must be your current or most recent employer. Family members may not be used as referees. Any offer of appointment will be subject to references which are satisfactory to our purposes.</p>
+      ${Array.from({ length: R.refsNeeded }, (_, i) => refereeBlock(d, i, refTitle(i) + ' *')).join('')}
       ${yesNo(d, 'refs_before_interview', 'Can references be taken up prior to interview?')}
     </section>
     <section class="card"><h2>Rehabilitation of Offenders</h2>
-      <p class="small">${REHAB}</p>
+      <p class="small">${esc(R.rehab)}</p>
       ${yesNo(d, 'convictions', 'Have you, at any time, received, or do you have pending, a caution, reprimand, final warning or conviction? *')}
       ${area(d, 'conviction_details', 'If ‘yes’, please give full details', 3)}
     </section>
     <section class="card"><h2>Relevant skills and experience</h2>
       ${area(d, 'skills', 'Tell us about your relevant skills and experience', 5)}
-      <h3>Safeguarding</h3><p class="small">${SAFEGUARDING}</p><p class="small">${SAFEGUARDING_CONTACT}</p>
+      <h3>Safeguarding</h3><p class="small">${esc(R.safeguarding)}</p><p class="small">${esc(safeguardingContact(R.safeguardingPhone))}</p>
       <h3>Data protection</h3><p class="small">${esc(GDPR(brand))}</p>
       <p class="small">Please tick against each statement to confirm you have read the above and consent to us holding your personal data: *</p>
-      ${CONSENTS.map((c, i) => `<label class="inline consent"><input type="checkbox" name="consent.${i}" ${d?.consent?.[i] ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
+      ${R.consents.map((c, i) => `<label class="inline consent"><input type="checkbox" name="consent.${i}" ${d?.consent?.[i] ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
       <p class="small muted">Ticking the above boxes and signing below confirms you have read and understood the above statements and give us consent to contact you regarding relevant matters.</p>
     </section>
     <section class="card"><h2>Declaration</h2>
-      <p class="small">${DECLARATION}</p>
+      <p class="small">${esc(R.declaration)}</p>
       ${input(d, 'name_caps', 'Name in full (capital letters) *', 'required style="text-transform:uppercase"')}
       <label>Signature *</label>
       <canvas id="appSig" class="sigpad" style="width:100%;height:150px;border:1px solid var(--line);border-radius:10px;background:#fff"></canvas>
@@ -104,7 +123,8 @@ export function appFormHTML(d = {}, { brand = 'Fun Fest' } = {}) {
 
 /** Read the form into the saved shape. */
 export function readAppForm(form) {
-  const d = { history: [], quals: [], training: [], referees: [{}, {}, {}], consent: CONSENTS.map(() => false) };
+  const R = recText();
+  const d = { history: [], quals: [], training: [], referees: Array.from({ length: R.refsNeeded }, () => ({})), consent: R.consents.map(() => false) };
   for (const el of form.querySelectorAll('input, textarea')) {
     if (!el.name || el.type === 'file') continue;
     if (el.type === 'radio') { if (el.checked) d[el.name] = el.value; continue; }
@@ -129,10 +149,11 @@ export function appMissing(d, signed) {
   if (!d.address) m.push('your address');
   if (!d.mobile) m.push('your mobile number');
   if (!/^\S+@\S+\.\S+$/.test(d.email || '')) m.push('your email address');
-  [0, 1, 2].forEach(i => { const r = d.referees?.[i] || {}; if (!r.name || !/^\S+@\S+\.\S+$/.test(r.email || '')) m.push(`the ${['first', 'second', 'third'][i]} referee’s name and email`); });
+  const R = recText();
+  Array.from({ length: R.refsNeeded }, (_, i) => i).forEach(i => { const r = d.referees?.[i] || {}; if (!r.name || !/^\S+@\S+\.\S+$/.test(r.email || '')) m.push(`the ${ORD[i]} referee’s name and email`); });
   if (!d.convictions) m.push('the Rehabilitation of Offenders question');
   if (d.convictions === 'Yes' && !d.conviction_details) m.push('details of the caution or conviction');
-  if (!(d.consent || []).every(Boolean)) m.push('all three data protection ticks');
+  if (!(d.consent || []).every(Boolean) || (d.consent || []).length < R.consents.length) m.push('all the data protection ticks');
   if (!d.name_caps) m.push('your name in capitals');
   if (!signed) m.push('your signature');
   return m;
@@ -156,13 +177,13 @@ export function appViewHTML(d = {}, { brand = 'Fun Fest', signature = null, subm
     <h2>Employment history</h2><p class="small">Consult before previous employers are approached: ${esc(d.consult_before || '—')}</p>${viewTable(d.history, COLS.history)}
     <h2>Qualifications and education</h2>${viewTable(d.quals, COLS.quals)}
     <h2>Training / CPD</h2>${viewTable(d.training, COLS.training)}
-    <h2>References</h2>${(d.referees || []).map((r, i) => `<h3>${['First reference (current or most recent employer)', 'Second reference', 'Third reference'][i] || `Reference ${i + 1}`}</h3>
+    <h2>References</h2>${(d.referees || []).map((r, i) => `<h3>${i < ORD.length ? refTitle(i) : `Reference ${i + 1}`}</h3>
       <table>${REFEREE_FIELDS.map(([k, l]) => viewRow(l, r?.[k])).join('')}</table>`).join('')}
       <p class="small">References may be taken up before interview: ${esc(d.refs_before_interview || '—')}</p>
     <h2>Rehabilitation of Offenders</h2><table>${viewRow('Caution, reprimand, final warning or conviction', d.convictions)}${viewRow('Details', d.conviction_details)}</table>
     <h2>Relevant skills and experience</h2><p>${esc(d.skills || '—')}</p>
-    <h2>Data protection consents</h2><ul>${CONSENTS.map((c, i) => `<li>${d.consent?.[i] ? '☑' : '☐'} ${esc(c)}</li>`).join('')}</ul>
-    <h2>Declaration</h2><p class="small">${DECLARATION}</p>
+    <h2>Data protection consents</h2><ul>${recText().consents.map((c, i) => `<li>${d.consent?.[i] ? '☑' : '☐'} ${esc(c)}</li>`).join('')}</ul>
+    <h2>Declaration</h2><p class="small">${esc(recText().declaration)}</p>
     <table>${viewRow('Name in full', d.name_caps)}<tr><th>Signed</th><td>${signature ? `<img src="${esc(signature)}" alt="signature" style="max-height:80px">` : '<span class="muted">not signed</span>'}</td></tr>
       ${viewRow('Date', submittedAt ? new Date(submittedAt).toLocaleDateString('en-GB') : '')}</table>
   </div>`;
@@ -243,7 +264,7 @@ export function refViewHTML(a = {}, { brand = 'Fun Fest', referee = {}, signatur
 }
 
 /** Ticks for the staff list: ✓ per reference received, ○ for each still needed. */
-export function refTicks(requests = [], needed = REFERENCES_NEEDED) {
+export function refTicks(requests = [], needed = recText().refsNeeded) {
   const done = requests.filter(r => r.submitted_at).length;
   const sent = requests.filter(r => r.sent_at && !r.submitted_at).length;
   const marks = '✓'.repeat(Math.min(done, needed)) + '○'.repeat(Math.max(0, needed - done));

@@ -8,13 +8,15 @@ import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabSetup } from './setup.js';
+import { setHelpContact } from '../shared/help.js';
+import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
-import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS } from '../shared/bookings.js';
+import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
@@ -23,7 +25,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { loadOrg, brand, fileBrand, defaultSender } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultRadius } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -112,6 +114,7 @@ async function boot() {
   document.addEventListener('click', e => { if (!menus.some(m => m.contains(e.target))) closeAdminMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
   await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb), loadOrg(sb)]);
+  setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
     listenForPonchoPay(() => go('payments'));
@@ -303,8 +306,10 @@ async function tabRota() {
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
   // children booked per day in the two age groups, and the staff they need at the ratios in Setup › Staff rules
+  setAgeGroups(org.details?.ageGroups, { '3-4': state.settings.ratio_3_4, '5-7': state.settings.ratio_5_7, '8-12': state.settings.ratio_8_12 });
   const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
-  const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-7': state.settings.ratio_5_7 || 12, '8-12': state.settings.ratio_8_12 || 12 };
+  const RATIO = Object.fromEntries(ageGroups().map(g => [g.label, g.ratio]));
+  const { amBefore, pmAfter } = sessionTimes();
   // A grid under the day headings: children in each session per age group, staff needed, and staff on the rota
   const need = (d, sess) => { const k = kids[d]; return k ? AGE_GROUPS.reduce((n, g) => n + staffNeeded(k[g][sess], RATIO[g]), 0) : 0; };
   // one row per age group, each day showing "AM / PM"
@@ -313,7 +318,7 @@ async function tabRota() {
   const kidsGrid = club && Object.keys(kids).length ? `
         ${AGE_GROUPS.map(kidRow).join('')}
         <tr class="rota-kids need"><td title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Setup › Staff rules), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
-        <tr class="rota-kids have"><td title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
+        <tr class="rota-kids have"><td title="Staff on the rota below working that session (AM: starting before ${amBefore}, PM: finishing after ${pmAfter})">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
 
   view.innerHTML = `
     <div class="card">
@@ -373,7 +378,7 @@ async function tabRota() {
     const [d, sess] = td.dataset.cover.split('|');
     const n = [...view.querySelectorAll(`tr[data-staff]:not([hidden]) .cell[data-day="${d}"]`)].filter(c => {
       const st = c.querySelector('.s').value, en = c.querySelector('.e').value;
-      return st && en && (sess === 'am' ? st < '12:00' : en > '13:30');
+      return st && en && (sess === 'am' ? st < amBefore : en > pmAfter);
     }).length;
     td.textContent = n;
     td.classList.toggle('bad', n < +td.dataset.need);
@@ -1153,22 +1158,7 @@ function renderStaffList() {
 }
 
 function inviteText(s) {
-  return `Hi ${s.name.split(' ')[0]},
-
-You've been added to the ${brand()} Hub app, which we use to record your shift times.
-
-1. On your phone, open: ${INVITE_URL}
-2. Sign in, either:
-   • Tap "Sign in with Google" and choose ${s.email}, or
-   • No Google account? Tap "Create one" under the password box, enter ${s.email} and choose a password, then tap the link in the confirmation email we send you
-3. Read the location notice and tap Continue (allow location when asked)
-4. Add the app to your home screen (instructions are on the page)
-
-At work, tap Start shift when you arrive at the venue and End shift when you leave. Your location is only checked at those two moments.
-
-Any problems, just let me know.
-
-${brand()}`;
+  return renderTemplate('invite', { first_name: s.name.split(' ')[0], app_link: INVITE_URL, email: s.email });
 }
 
 // Invite text as HTML: the app link becomes a clickable hyperlink
@@ -1179,8 +1169,7 @@ function inviteHTML(text) {
 function inviteSender() { return defaultSender(CLUBS); }
 
 function invite(s) {
-  const subject = `Your ${brand()} Hub app`;
-  const text = inviteText(s);
+  const { subject, text } = inviteText(s);
   const mailto = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
   const wa = s.phone ? `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(text)}` : null;
   const from = inviteSender();
@@ -1224,24 +1213,11 @@ function invite(s) {
 
 // Pending staff: email them how to fill in the Application for Employment online (they sign in to the staff app)
 function applicationText(s) {
-  return `Hi ${s.name.split(' ')[0]},
-
-Thank you for your interest in working with ${brand()}.
-
-Please fill in our application form online:
-1. On your phone or computer, open: ${INVITE_URL}
-2. Sign in, either:
-   • Tap "Sign in with Google" and choose ${s.email}, or
-   • No Google account? Tap "Create one" under the password box, enter ${s.email} and choose a password, then tap the link in the confirmation email we send you
-3. Fill in the Application for Employment. You can save it and come back, then sign and send it.
-
-We'll be in touch once we've received it.
-
-${brand()}`;
+  return renderTemplate('application', { first_name: s.name.split(' ')[0], app_link: INVITE_URL, email: s.email });
 }
 
 function sendApplicationForm(s) {
-  const subject = `${brand()}: application form`;
+  const { subject, text: appText } = applicationText(s);
   const placeholder = /\.invalid$/i.test(s.email);
   const from = inviteSender();
   dlg.innerHTML = `
@@ -1250,7 +1226,7 @@ function sendApplicationForm(s) {
       <p class="small muted">They sign in to the staff app with <b>${esc(s.email)}</b> and see only the application form until you press ✓ Complete.</p>
       <label>To<input name="to" type="email" value="${placeholder ? '' : esc(s.email)}" placeholder="their email address"></label>
       <label>Subject<input name="subject" value="${esc(subject)}"></label>
-      <label>Message<textarea name="text" rows="14">${esc(applicationText(s))}</textarea></label>
+      <label>Message<textarea name="text" rows="14">${esc(appText)}</textarea></label>
       <div class="msgs"></div>
       <div class="row" style="flex-wrap:wrap">
         <button type="button" id="appSend" class="primary">📧 Send email${from ? ` from ${esc(from)}` : ''}</button>
@@ -1375,12 +1351,21 @@ function editSite(s, after = tabSites) {
 
 // ── Setup › Staff rules and Locked pay periods ─────────────────
 
-// Setup › Staff rules: hours rules and staff ratios (admin/setup.js puts the Setup page together)
-function rulesCard(box) {
+// Setup › Staff rules: hours rules (settings table), and the rota's age groups with their ratios, session times and
+// the default venue radius (orgs.details: ageGroups, sessions, defaultRadius)
+function rulesCard(box, draft = null) {   // draft: age groups being edited (added / removed rows, not saved yet)
   const s = state.settings;
+  setAgeGroups(org.details?.ageGroups, { '3-4': s.ratio_3_4, '5-7': s.ratio_5_7, '8-12': s.ratio_8_12 });
+  const groups = draft || ageGroups(), ses = sessionTimes();
+  const groupRow = (g, i, last) => `<tr data-g>
+      <td><input name="g_label" value="${esc(g.label)}" required style="width:6em"></td>
+      <td>${last ? '<span class="small muted">every other timetable</span><input type="hidden" name="g_starts" value="">'
+        : `<input name="g_starts" value="${esc(g.starts)}" placeholder="e.g. 3-4, Reception" style="width:12em">`}</td>
+      <td><input name="g_ratio" type="number" min="1" value="${esc(g.ratio)}" style="width:5em"></td>
+      <td>${groups.length > 1 ? `<button type="button" class="small" data-gdel="${i}" title="Remove this group">✕</button>` : ''}</td></tr>`;
   box.innerHTML = `
     <div class="card">
-      <form class="stack" style="max-width:480px">
+      <form class="stack" style="max-width:640px">
         <h3 style="margin:0">Hours</h3>
         <label>Round paid time to nearest
           <select name="rounding_mins">${[0, 5, 10, 15, 30].map(m => `<option value="${m}" ${s.rounding_mins === m ? 'selected' : ''}>${m ? m + ' minutes' : 'No rounding (exact minutes)'}</option>`).join('')}</select></label>
@@ -1389,25 +1374,51 @@ function rulesCard(box) {
             <option value="false" ${!s.count_early_arrival ? 'selected' : ''}>Pay from planned start time</option>
             <option value="true" ${s.count_early_arrival ? 'selected' : ''}>Pay from actual arrival time</option></select></label>
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
-        <h3 style="margin:.6rem 0 0">Staff ratios</h3>
-        <p class="small muted" style="margin:0">Used on the rota to show the staff needed each day for the children booked.</p>
-        <label>Kids 3-4: one staff member per<input name="ratio_3_4" type="number" min="1" value="${s.ratio_3_4 ?? 8}"> children</label>
-        <label>Kids 5-7: one staff member per<input name="ratio_5_7" type="number" min="1" value="${s.ratio_5_7 ?? 12}"> children</label>
-        <label>Kids 8-12: one staff member per<input name="ratio_8_12" type="number" min="1" value="${s.ratio_8_12 ?? 12}"> children</label>
-        <p class="small muted">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
+        <p class="small muted" style="margin:0">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
+
+        <h3 style="margin:.6rem 0 0">Age groups and staff ratios</h3>
+        <p class="small muted" style="margin:0">Used on the rota to count the children booked and the staff they need. A booking goes to the first group whose timetable name it starts with (as on your booking website, e.g. “3-4 Years”); the last group takes the rest.</p>
+        <div class="table-wrap"><table id="grpTable"><tr><th>Group</th><th>Timetable name starts with</th><th>1 staff per … children</th><th></th></tr>
+          ${groups.map((g, i) => groupRow(g, i, i === groups.length - 1)).join('')}</table></div>
+        <div><button type="button" class="small" id="grpAdd">+ Add group</button></div>
+
+        <h3 style="margin:.6rem 0 0">Rota sessions</h3>
+        <div class="row"><label>A shift is AM if it starts before<input name="amBefore" type="time" value="${esc(ses.amBefore)}"></label>
+          <label>A shift is PM if it ends after<input name="pmAfter" type="time" value="${esc(ses.pmAfter)}"></label></div>
+
+        <h3 style="margin:.6rem 0 0">Clock-in venues</h3>
+        <label>New venues start with a radius of (m)<input name="defaultRadius" type="number" min="20" max="2000" value="${esc(defaultRadius())}"></label>
         <div><button class="primary">Save</button></div>
       </form>
       <p class="small muted">Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a></p>
     </div>`;
-  box.querySelector('form').onsubmit = async (ev) => {
+  const form = box.querySelector('form');
+  const readGroups = () => [...form.querySelectorAll('tr[data-g]')].map(tr => ({
+    label: tr.querySelector('[name=g_label]').value.trim(), starts: tr.querySelector('[name=g_starts]').value.trim(), ratio: Math.max(1, +tr.querySelector('[name=g_ratio]').value || 8) }));
+  form.querySelector('#grpAdd').onclick = () => {
+    const g = readGroups(); g.splice(g.length - 1, 0, { label: '', starts: '', ratio: 8 });
+    rulesCard(box, g);   // shown now, saved on Save
+  };
+  form.querySelectorAll('[data-gdel]').forEach(b => b.onclick = () => {
+    const g = readGroups(); g.splice(+b.dataset.gdel, 1);
+    rulesCard(box, g);
+  });
+  form.onsubmit = async (ev) => {
     ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target));
-    const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins,
-      ...(s.ratio_3_4 !== undefined ? { ratio_3_4: Math.max(1, +f.ratio_3_4 || 8) } : {}),
-      ...(s.ratio_5_7 !== undefined ? { ratio_5_7: Math.max(1, +f.ratio_5_7 || 12), ratio_8_12: Math.max(1, +f.ratio_8_12 || 12) } : {}) };
+    const f = Object.fromEntries(new FormData(form));
+    const groups = readGroups();
+    if (groups.some(g => !g.label)) return toast('Give every age group a name');
+    if (new Set(groups.map(g => g.label)).size < groups.length) return toast('Each age group needs a different name');
+    if (f.amBefore && f.pmAfter && f.pmAfter < f.amBefore) return toast('The PM time should be after the AM time');
+    const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins };
     const { error } = await sb.from('settings').update(row).eq('id', 1);
     if (error) return toast(error.message);
-    Object.assign(state.settings, row); toast('Saved');
+    Object.assign(state.settings, row);
+    const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
+      defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)) };
+    const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
+    if (e2) return toast(e2.message);
+    await loadOrg(sb); setAgeGroups(org.details?.ageGroups); toast('Saved'); rulesCard(box);
   };
 }
 

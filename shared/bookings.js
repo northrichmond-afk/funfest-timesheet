@@ -61,14 +61,40 @@ export async function openDays(db, club, days) {
 
 // ── Children per age group and the staff they need (the rota's day headings) ──
 
-/** The rota's age groups, youngest first. */
-export const AGE_GROUPS = ['3-4', '5-7', '8-12'];
-/** "3-4 Years" → '3-4'; "5-7 Years" → '5-7'; every older timetable (7-12, 8-12 …), or none → '8-12'. */
+// The rota's age groups, youngest first (Setup › Staff rules, orgs.details.ageGroups): each has a label, the
+// start of the booking-site timetable names that belong to it ("3-4" matches "3-4 Years"; several separated by
+// commas), and its staff ratio. The last group takes every other timetable. setAgeGroups() fills them at sign-in.
+export const DEFAULT_AGE_GROUPS = [
+  { label: '3-4', starts: '3-4', ratio: 8 },
+  { label: '5-7', starts: '5-7', ratio: 12 },
+  { label: '8-12', starts: '', ratio: 12 },
+];
+const GROUPS = DEFAULT_AGE_GROUPS.map(g => ({ ...g }));
+/** The group labels, youngest first (kept in step with setAgeGroups). */
+export const AGE_GROUPS = GROUPS.map(g => g.label);
+const norm = s => String(s || '').toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, '');
+
+/** Use these groups ([{ label, starts, ratio }]); a missing or empty list keeps the defaults (ratios from `fallbackRatios`). */
+export function setAgeGroups(list, fallbackRatios = {}) {
+  const ok = (Array.isArray(list) ? list : []).filter(g => g && String(g.label || '').trim())
+    .map(g => ({ label: String(g.label).trim(), starts: String(g.starts ?? '').trim(), ratio: Math.max(1, Math.round(+g.ratio) || 8) }));
+  const use = ok.length ? ok : DEFAULT_AGE_GROUPS.map(g => ({ ...g, ratio: fallbackRatios[g.label] || g.ratio }));
+  GROUPS.splice(0, GROUPS.length, ...use);
+  AGE_GROUPS.splice(0, AGE_GROUPS.length, ...use.map(g => g.label));
+  return GROUPS;
+}
+/** The groups in use: [{ label, starts, ratio }]. */
+export const ageGroups = () => GROUPS.map(g => ({ ...g }));
+/** Staff ratio for a group label. */
+export const groupRatio = label => GROUPS.find(g => g.label === label)?.ratio || 1;
+
+/** "3-4 Years" → '3-4'; "5-7 Years" → '5-7'; any other timetable (7-12, 8-12 …), or none → the last group. */
 export const ageGroup = timetable => {
-  const t = String(timetable || '');
-  if (/^\s*3\s*[-–]\s*4\b/.test(t)) return '3-4';
-  if (/^\s*5\s*[-–]\s*7\b/.test(t)) return '5-7';
-  return '8-12';
+  const t = norm(timetable);
+  for (const g of GROUPS.slice(0, -1)) {
+    if (String(g.starts).split(',').map(norm).filter(Boolean).some(p => t.startsWith(p))) return g.label;
+  }
+  return GROUPS.at(-1)?.label || '';
 };
 
 /**

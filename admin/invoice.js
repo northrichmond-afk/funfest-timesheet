@@ -13,6 +13,7 @@ import { esc, toast } from '../shared/ui.js';
 import { gmailConfigured, gmailToken, sendGmail, isEmail } from './gmail.js';
 import { extractInvoice, mergeInvoices, parseOrderList, invoiceFileName, longDate, gbp } from '../shared/invoice.js';
 import { defaultClub } from '../shared/org.js';
+import { renderTemplate } from '../shared/templates.js';
 
 const LS_CONN = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
 const LS_SEL = 'ff.invoice.selected'; // last club used
@@ -550,26 +551,8 @@ export function emailText(v, c) {
   const first = (v.parent || '').trim().split(/\s+/)[0];
   const nums = String(v.number).split(/[\s,&#]+/).filter(Boolean).map(n => '#' + n).join(', ');
   const kids = v.children.length > 1 ? v.children.slice(0, -1).join(', ') + ' and ' + v.children.at(-1) : v.children[0];
-  return {
-    subject: `Invoice / payment receipt ${nums} – ${c.name}`,
-    text: [
-      `Dear ${first || 'Parent'},`,
-      '',
-      `Please find attached your invoice / payment receipt ${nums} from ${c.name}` +
-        (kids ? ` for ${kids}` : '') + (v.careDates ? ` (${v.careDates})` : '') + '.',
-      '',
-      `Total paid: ${gbp(v.total)}`,
-      '',
-      'If you need anything else, just reply to this email.',
-      '',
-      'Kind regards,',
-      '',
-      c.signName,
-      c.signRole,
-      c.name,
-      c.phone,
-    ].join('\n'),
-  };
+  return renderTemplate('invoice', { first_name: first || 'Parent', orders: nums, club: c.name, for_children: kids ? ` for ${kids}` : '',
+    care_dates: v.careDates ? ` (${v.careDates})` : '', total: gbp(v.total), signed_by: c.signName || '', signer_role: c.signRole || '', club_phone: c.phone || '' });
 }
 
 function emailDialog(view, doc, name, cl) {

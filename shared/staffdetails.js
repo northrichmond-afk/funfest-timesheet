@@ -3,6 +3,7 @@
 
 import { esc } from './ui.js';
 import { brand } from './org.js';
+import { renderTemplate } from './templates.js';
 
 // [column, label, type, extra]   types: text | textarea | email | tel | date | yesno
 export const SECTIONS = [
@@ -216,21 +217,7 @@ export const renewalRequestOpen = (p = {}, todayIso = new Date().toISOString().s
   !!p.dbs_renewal_requested_at && (!p.dbs_update_renewal_date || p.dbs_update_renewal_date < todayIso);
 
 export function renewalRequestEmail(name, appUrl) {
-  const first = String(name || '').split(' ')[0] || 'there';
-  return {
-    subject: `${brand()}: your DBS Update Service renewal date`,
-    text: `Hi ${first},
-
-Please could you let us know when your DBS Update Service subscription is due for renewal (its expiry date)?
-
-You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the ${brand()} Hub app under My details › DBS:
-${appUrl}
-
-If your subscription has lapsed, please renew it, or tell us so we can arrange a new DBS check.
-
-Thank you,
-${brand()}`,
-  };
+  return renderTemplate('dbs_renewal', { first_name: String(name || '').split(' ')[0] || 'there', app_link: appUrl });
 }
 
 // ── iCloud file and folder names ─────────────────────────────

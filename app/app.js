@@ -4,6 +4,8 @@ import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
+import { loadOrg } from '../shared/org.js';
+import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
@@ -47,6 +49,7 @@ async function boot() {
   }
   document.getElementById('signout').classList.remove('hidden');
   setRoleTitle(me);
+  if (me) loadOrg(sb).then(o => setHelpContact({ name: o.name, phone: o.details?.phone, email: o.details?.sendFrom })).catch(() => {});
   if (!me) {
     // Pending staff (applicants) can only fill in their application
     const { data: applicant } = await sb.rpc('applicant_me');

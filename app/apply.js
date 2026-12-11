@@ -4,8 +4,11 @@ import { sb, signOut } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { signaturePad } from '../shared/signature.js';
 import { appFormHTML, readAppForm, appMissing, appViewHTML } from '../shared/recruitment.js';
+import { org } from '../shared/org.js';
 
 export async function renderApplication(view, a) {
+  // the franchisee's recruitment wording (Setup › Recruitment): applicants can't read the business record themselves
+  org.details = { ...(org.details || {}), recruitment: a.recruitment || {} };
   document.getElementById('signout')?.classList.remove('hidden');
   if (a.submitted_at) {
     view.innerHTML = `

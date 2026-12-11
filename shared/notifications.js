@@ -8,6 +8,7 @@ import { suitabilityStatus } from './suitability.js';
 import { dbsCurrent } from './staffdetails.js';
 import { esc } from './ui.js';
 import { brand } from './org.js';
+import { renderTemplate } from './templates.js';
 
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const addYears = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + n); return d.toISOString().slice(0, 10); };
@@ -71,21 +72,8 @@ export function staffNotifications(p, { lastDeclarationAt = null, today = new Da
 
 /** Plain-text list for an email reminder. */
 export function notificationsEmail(name, items, appUrl) {
-  const first = String(name || '').split(' ')[0] || 'there';
-  return {
-    subject: `${brand()}: please update your staff details`,
-    text: `Hi ${first},
-
-Please could you update the following in the ${brand()} Hub app:
-
-${items.map(i => `- ${i.text}`).join('\n')}
-
-Open the app here: ${appUrl}
-(My details and Forms tabs.)
-
-Thank you,
-${brand()}`,
-  };
+  return renderTemplate('details_reminder', { first_name: String(name || '').split(' ')[0] || 'there', app_link: appUrl,
+    items: items.map(i => `- ${i.text}`).join('\n') });
 }
 
 /** Notifications card (staff app). */

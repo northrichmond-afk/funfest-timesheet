@@ -19,6 +19,14 @@ export function defaultClub(keys = []) {
 /** The franchisee's own links on the Info page (Admin › Setup › Info links): [{ title, url }]. */
 export const orgLinks = () => (Array.isArray(org.details?.links) ? org.details.links : []).filter(l => l && l.url);
 
+/** Rota sessions (Setup › Staff rules): a shift counts as AM if it starts before amBefore, PM if it ends after pmAfter. */
+export function sessionTimes() {
+  const t = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : null);
+  return { amBefore: t(org.details?.sessions?.amBefore) || '12:00', pmAfter: t(org.details?.sessions?.pmAfter) || '13:30' };
+}
+/** The radius new clock-in venues start with (Setup › Staff rules). */
+export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
+
 /** Name used in emails and sign-offs, e.g. "Fun Fest". */
 export const brand = () => org.brand || 'Fun Fest';
 /** For file names, e.g. "funfest". */

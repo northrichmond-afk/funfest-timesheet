@@ -5,7 +5,7 @@
 import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
 import { setClubsFromDb } from './invoice.js';
-import { loadOrg } from '../shared/org.js';
+import { loadOrg, defaultRadius } from '../shared/org.js';
 
 const DETAIL_FIELDS = [
   ['phone', 'Phone (on invoices)'], ['email', 'Email (on invoices)'], ['sendFrom', 'Send invoices from (Gmail address)'],
@@ -72,13 +72,13 @@ export async function tabClubs(ctx) {
     </div>` : ''}
 
     <p><button class="primary" id="addClub">+ Add club</button></p>
-    <p class="muted small">Staff can only start a shift within a venue’s radius. 150 m suits most schools and halls; increase it for large sites or poor GPS.</p>`;
+    <p class="muted small">Staff can only start a shift within a venue’s radius. ${defaultRadius()} m suits most schools and halls; increase it for large sites or poor GPS.</p>`;
 
   const reload = async () => { setClubsFromDb(await loadClubs(sb)); tabClubs(ctx); };
   view.querySelector('#orgEdit').onclick = () => editOrg(ctx, org, clubs, () => tabClubs(ctx));
   view.querySelector('#addClub').onclick = () => editClub(ctx, null, clubs, reload);
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editClub(ctx, clubs.find(c => c.slug === b.dataset.edit), clubs, reload));
-  view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: 150, active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
+  view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: defaultRadius(), active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
   view.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => ctx.editSite(sites.find(s => s.id === b.dataset.ed), () => tabClubs(ctx)));
   view.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
     const out = view.querySelector(`#test-${CSS.escape(b.dataset.test)}`);
