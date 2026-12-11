@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHsbcCsv, mergeBank, bankKind, hsbcDate, compactPonchoPayment, compactPonchoPayout, compactOrder, reconcile, refStems, paymentsFromEvents } from '../shared/recon.js';
+import { parseHsbcCsv, mergeBank, bankKind, hsbcDate, compactPonchoPayment, compactPonchoPayout, compactOrder, reconcile, refStems, paymentsFromEvents, setForwarders, FORWARDERS, SITES, SITE_URLS } from '../shared/recon.js';
+
+// The test clubs (in the app these come from the clubs table)
+Object.assign(SITES, { northrichmond: 'North Richmond', hounslow: 'Hounslow' });
+Object.assign(SITE_URLS, { northrichmond: 'https://fun-fest.co.uk/northrichmond', hounslow: 'https://fun-fest.co.uk/hounslow' });
+
+// Hounslow's Tax-Free Childcare / vouchers passed on in bulk (set on Admin › Setup in the app)
+setForwarders([{ site: 'hounslow', match: 'MRYJ' }]);
 
 // Made-up data in the two HSBC layouts
 const STATEMENT = `Date,Type,Description,Paid Out,Paid In,Balance
@@ -454,4 +461,14 @@ test('paymentsFromEvents: webhook payments the sync has not brought in yet', () 
   ];
   const got = paymentsFromEvents(events, [{ uuid: 'u3' }]);
   assert.deepEqual(got.map(p => [p.uuid, p.site, p.order_id]), [['u1', 'northrichmond', 3001], ['u2', 'northrichmond', 3002]]);
+});
+
+test('forwarded payments: only clubs with a forwarder set, matched by the text in the bank line', () => {
+  const keep = [...FORWARDERS];
+  setForwarders([]);
+  assert.equal(bankKind({ description: 'MRYJ LTD T/A Fun F CHILDCARE VOUCHERS' }), 'voucher');
+  setForwarders([{ site: 'kingston', match: 'Old Owner Ltd' }, { site: 'x', match: '  ' }]);
+  assert.equal(FORWARDERS.length, 1);
+  assert.equal(bankKind({ description: 'OLD OWNER LTD TFC' }), 'forwarded');
+  setForwarders(keep);
 });

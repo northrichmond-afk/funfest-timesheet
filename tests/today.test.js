@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { childrenOnDay } from '../shared/bookings.js';
-import { accidentFile, clubFromSiteName, toLocalInput } from '../shared/accidents.js';
+import { accidentFile, clubFromSiteName, toLocalInput, CLUB_OPTIONS } from '../shared/accidents.js';
+
+CLUB_OPTIONS.push(['northrichmond', 'North Richmond'], ['hounslow', 'Hounslow']);   // test clubs (the app loads them from the database)
 
 const li = (id, name, date, slot, child, childId, tt = '5-7 Years') => ({
   id, name, meta_data: [
@@ -31,6 +33,7 @@ test('accident file names and helpers', () => {
   const f = accidentFile({ child_name: 'Sam / Parent', occurred_at: new Date(2026, 11, 21, 10, 5).toISOString() });
   assert.deepEqual(f, { folder: '2026-12', name: 'Accident - Sam Parent - 2026-12-21 1005.pdf' });
   assert.equal(clubFromSiteName('Hounslow – Rosary'), 'hounslow');
+  assert.equal(clubFromSiteName('Some hall'), 'northrichmond');   // no match: the first club
   assert.equal(clubFromSiteName('North Richmond'), 'northrichmond');
   assert.match(toLocalInput('2026-12-21T10:05:00'), /^2026-12-21T10:05$/);
 });

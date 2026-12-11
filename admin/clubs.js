@@ -1,5 +1,5 @@
-// Admin › Clubs: the franchisee's business details, its clubs (booking website, Ofsted, premises,
-// invoice details) and each club's clock-in venues; plus a setup checklist for a new franchisee.
+// Admin › Setup › Business and clubs: the franchisee's business details, its clubs (booking website, Ofsted,
+// premises, invoice details, forwarded payments) and each club's clock-in venues (admin/setup.js puts the page together).
 // Admin › Franchisees (platform owner only): set up a new franchisee and invite its owner.
 
 import { esc, toast } from '../shared/ui.js';
@@ -12,6 +12,9 @@ const DETAIL_FIELDS = [
   ['settingRef', 'Childcare setting reference'], ['company', 'Company name'], ['companyNo', 'Company number'],
   ['signName', 'Signed by'], ['signRole', 'Signer’s role'],
 ];
+// Payments for this club that someone else receives and passes on in bulk (e.g. a previous owner): the text in
+// their bank line. Used by the payment checks (shared/recon.js FORWARDERS).
+const FORWARDER_LABEL = 'Forwarded payments from (text in the bank line, e.g. “MRYJ”)';
 const slugify = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '').slice(0, 40);
 const normSite = u => { let s = String(u || '').trim(); if (s && !/^https?:\/\//i.test(s)) s = 'https://' + s; return s.replace(/\/wp-admin.*$/i, '').replace(/\/+$/, ''); };
 
@@ -27,23 +30,16 @@ export async function tabClubs(ctx) {
   if (error) { view.innerHTML = `<div class="card msg bad">${esc(error.message)}</div>`; return; }
   const sites = ctx.state.sites;
   const staff = ctx.state.staff;
-  const steps = [
-    ['Business details', !!org?.details?.companyNo || !!org?.details?.phone, 'Fill in your company number and phone below.'],
-    ['Add your club(s)', clubs.length > 0, 'Click “+ Add club” and paste the club’s booking website.'],
-    ['Connect the booking website', !!wpSaved, 'Admin › Settings › Website connection: save the WordPress login, then “Test connection” on each club.'],
-    ['Add a clock-in venue', sites.some(s => s.club_slug), 'Under each club: “+ Add venue”, at the school or hall.'],
-    ['Invite your staff', staff.length > 1, 'Staff tab › “+ Add staff” (they get an invite email).'],
-  ];
-  const done = steps.filter(s => s[1]).length;
+  ctx.onStatus?.({ org, clubs, wpSaved: !!wpSaved, venues: sites.some(s => s.club_slug), staff: staff.length });
+  const od = org?.details || {};
+  const missing = [!od.companyNo && 'company number', !od.phone && 'phone', !od.address && 'registered address', !od.sendFrom && 'send-from Gmail'].filter(Boolean);
+  const defClub = clubs.find(c => c.slug === od.defaultClub) || clubs[0];
   view.innerHTML = `
-    ${done < steps.length ? `<div class="card">
-      <h2>Getting set up <span class="small muted">(${done} of ${steps.length} done)</span></h2>
-      <ol class="setup">${steps.map(([t, ok, how]) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} <b>${esc(t)}</b>${ok ? '' : `<div class="small muted">${esc(how)}</div>`}</li>`).join('')}</ol>
-    </div>` : ''}
-
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(org?.name || 'Your business')}</h2><button id="orgEdit">Edit</button></div>
-      <p class="small muted">${esc(org?.brand || 'Fun Fest')}${org?.details?.companyNo ? ` · Company no. ${esc(org.details.companyNo)}` : ''}${org?.details?.phone ? ` · ${esc(org.details.phone)}` : ''}</p>
+      <p class="small">${esc(org?.brand || 'Fun Fest')}${od.companyNo ? ` · Company no. ${esc(od.companyNo)}` : ''}${od.phone ? ` · ${esc(od.phone)}` : ''}${od.address ? `<br>${esc(od.address)}` : ''}
+        ${od.sendFrom ? `<br>Emails sent from ${esc(od.sendFrom)}` : ''}${defClub ? `<br>Pages open on <b>${esc(defClub.label || defClub.name)}</b>` : ''}</p>
+      ${missing.length ? `<div class="msg warn small">Still to fill in: ${esc(missing.join(', '))}.</div>` : ''}
     </div>
 
     ${clubs.map(c => {
@@ -57,6 +53,8 @@ export async function tabClubs(ctx) {
           Website: <a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a> ·
           <a href="${esc(ordersPage(c.website))}" target="_blank" rel="noopener">Orders page ↗</a>
           ${c.ofsted ? ` · Ofsted ${esc(c.ofsted)}` : ''}${c.premises ? `<br>${esc(c.premises)}` : ''}
+          ${c.details?.signName ? `<br>Invoices signed by ${esc(c.details.signName)}${c.details.signRole ? `, ${esc(c.details.signRole)}` : ''}` : '<br><span class="muted">Invoice details not filled in yet (Edit).</span>'}
+          ${c.details?.forwarder ? `<br>Forwarded payments from “${esc(c.details.forwarder)}”` : ''}
         </div>
         <div id="test-${esc(c.slug)}" class="small"></div>
         <h3>Clock-in venues</h3>
@@ -77,7 +75,7 @@ export async function tabClubs(ctx) {
     <p class="muted small">Staff can only start a shift within a venue’s radius. 150 m suits most schools and halls; increase it for large sites or poor GPS.</p>`;
 
   const reload = async () => { setClubsFromDb(await loadClubs(sb)); tabClubs(ctx); };
-  view.querySelector('#orgEdit').onclick = () => editOrg(ctx, org, () => tabClubs(ctx));
+  view.querySelector('#orgEdit').onclick = () => editOrg(ctx, org, clubs, () => tabClubs(ctx));
   view.querySelector('#addClub').onclick = () => editClub(ctx, null, clubs, reload);
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editClub(ctx, clubs.find(c => c.slug === b.dataset.edit), clubs, reload));
   view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: 150, active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
@@ -99,7 +97,7 @@ function venueRow(s) {
     <td><button data-ed="${s.id}">Edit</button></td></tr>`;
 }
 
-function editOrg(ctx, org, after) {
+function editOrg(ctx, org, clubs, after) {
   const { dlg, sb } = ctx;
   const d = org?.details || {};
   dlg.innerHTML = `<form method="dialog" class="stack">
@@ -110,6 +108,7 @@ function editOrg(ctx, org, after) {
       <label>Phone<input name="phone" value="${esc(d.phone || '')}"></label></div>
     <label>Registered address<input name="address" value="${esc(d.address || '')}"></label>
     <label>Send emails from (Gmail address)<input name="sendFrom" type="email" value="${esc(d.sendFrom || '')}" placeholder="the Google account you send invites and reminders from"></label>
+    ${clubs.length > 1 ? `<label>Default club (pages such as Attending children open on it)<select name="defaultClub">${clubs.map(c => `<option value="${esc(c.slug)}" ${c.slug === (d.defaultClub || clubs[0].slug) ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
   dlg.showModal();
@@ -118,7 +117,8 @@ function editOrg(ctx, org, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const { error } = await sb.from('orgs').update({ name: f.name.trim(), brand: f.brand.trim() || 'Fun Fest',
-      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim(), sendFrom: f.sendFrom.trim() } }).eq('id', org.id);
+      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim(), sendFrom: f.sendFrom.trim(),
+        ...(f.defaultClub ? { defaultClub: f.defaultClub } : {}) } }).eq('id', org.id);
     toast(error ? error.message : 'Business details saved');
     if (!error) await loadOrg(sb);
     after();
@@ -130,7 +130,8 @@ function editClub(ctx, c, clubs, after) {
   const isNew = !c;
   c = c || { active: true, details: {}, sort: (clubs.at(-1)?.sort || 0) + 1 };
   const d = c.details || {};
-  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(640px,92vw)">
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form method="dialog" class="stack">
     <h2>${isNew ? 'Add club' : `Edit ${esc(c.label)}`}</h2>
     <div class="row"><label>Short name<input name="label" value="${esc(c.label || '')}" required placeholder="e.g. Kingston"></label>
       <label>Full name<input name="name" value="${esc(c.name || '')}" required placeholder="e.g. Fun Fest Kingston"></label></div>
@@ -143,6 +144,10 @@ function editClub(ctx, c, clubs, after) {
     <details ${isNew ? '' : 'open'}><summary>Invoice details</summary>
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}</div>
     </details>
+    <details ${d.forwarder ? 'open' : ''}><summary>Payments</summary>
+      <label>${esc(FORWARDER_LABEL)}<input name="d_forwarder" value="${esc(d.forwarder || '')}" placeholder="leave empty if all payments come to you">
+        <span class="small muted">For Tax-Free Childcare or vouchers that are paid to someone else (e.g. the club’s previous owner) and passed on to you in bulk.</span></label>
+    </details>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
   dlg.showModal();
@@ -153,7 +158,7 @@ function editClub(ctx, c, clubs, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const details = { ...d };
-    for (const [k] of DETAIL_FIELDS) { const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
+    for (const [k] of [...DETAIL_FIELDS, ['forwarder']]) { const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
     const row = { label: f.label.trim(), name: f.name.trim(), website: normSite(f.website), premises: f.premises.trim() || null,
       ofsted: f.ofsted.trim() || null, active: f.active === 'true', details };
     if (!/^https:\/\/[^/]+\.[^/]+/.test(row.website)) return toast('Enter the club’s website, e.g. https://fun-fest.co.uk/kingston');
@@ -213,7 +218,7 @@ You've been set up as the admin for ${f.name} on the club admin app (staff times
 
 1. Open ${adminUrl}
 2. Sign in with Google using ${f.email}
-3. Go to the Clubs tab and follow "Getting set up": your business details, your club's booking website, the WordPress login, a clock-in venue and your staff.
+3. Go to the Setup tab and work down the list: your business details, your clubs, the website connection, venues, payments and staff rules.
 
 Any questions, just reply to this email.`;
     view.querySelector('#nfDone').innerHTML = `<div class="msg ok">Created <b>${esc(f.name)}</b>. Send ${esc(f.owner)} this invitation:</div>

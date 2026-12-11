@@ -12,37 +12,18 @@
 import { esc, toast } from '../shared/ui.js';
 import { gmailConfigured, gmailToken, sendGmail, isEmail } from './gmail.js';
 import { extractInvoice, mergeInvoices, parseOrderList, invoiceFileName, longDate, gbp } from '../shared/invoice.js';
+import { defaultClub } from '../shared/org.js';
 
 const LS_CONN = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
-const LS_CLUB = 'ff.invoice.club.';   // + club id: overrides for CLUBS[id]
 const LS_SEL = 'ff.invoice.selected'; // last club used
 const DB = 'ff-invoice', STORE = 'handles', DIR_KEY = 'invoiceDir';
-const FOLDER_HINT = 'iCloud Drive › FunFest › Invoice';
+const FOLDER_HINT = 'your invoices folder';
 
-const COMMON = {
-  phone: '07545 331344',
-  email: '',
-  sendFrom: '',
-  settingRef: '',
-  company: 'Vadivu Fun Fest Club Ltd',
-  companyNo: '12924442',
-  signName: 'Sugitha Mukunthan',
-  signRole: 'Club Owner / Manager',
-};
-// Each club is its own WordPress site in the Fun Fest network (same login for all)
-export const CLUBS = {
-  northrichmond: {
-    ...COMMON, label: 'North Richmond', base: 'https://fun-fest.co.uk/northrichmond', fileTag: 'NorthRichmond',
-    name: 'Fun Fest North Richmond', premises: "King's C of E, Cumberland Road, Richmond, TW9 3HJ", ofsted: '2818035',
-  },
-  hounslow: {
-    ...COMMON, label: 'Hounslow', base: 'https://fun-fest.co.uk/hounslow', fileTag: 'Hounslow',
-    name: 'Fun Fest Hounslow', premises: 'The Rosary Catholic Primary School, 10 The Green, Heston, TW5 0RL', ofsted: '2909023',
-  },
-};
-export const CLUB_DEFAULTS = CLUBS.northrichmond;
+// Each club's invoice details (name, premises, Ofsted, phone, company, signatory …) come from the clubs table,
+// set on Admin › Setup › Clubs (setClubsFromDb, at sign-in). One WordPress login works for every club site.
+export const CLUBS = {};
 
-/** Replace the built-in clubs with the ones in the database (table clubs). */
+/** Fill CLUBS from the database (table clubs). */
 const BLANK_CLUB = { phone: '', email: '', sendFrom: '', settingRef: '', company: '', companyNo: '', signName: '', signRole: 'Club Owner / Manager' };
 export function setClubsFromDb(rows) {
   if (!Array.isArray(rows)) return;
@@ -55,7 +36,7 @@ export function setClubsFromDb(rows) {
       premises: c.premises || '', ofsted: c.ofsted || '',
     };
   }
-  if (!CLUBS[clubId]) clubId = Object.keys(CLUBS)[0] || '';
+  if (!CLUBS[clubId]) clubId = defaultClub(Object.keys(CLUBS));
 }
 
 const getJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
@@ -80,8 +61,8 @@ export async function ensureConn() {
 async function saveConnToDb(user, pass) {
   try { const { sb } = await import('../shared/supabase.js'); await sb.rpc('recon_set_wp_login', { p_user: user, p_pass: pass }); } catch { /* not set up yet */ }
 }
-let clubId = (() => { try { return CLUBS[localStorage.getItem(LS_SEL)] ? localStorage.getItem(LS_SEL) : 'northrichmond'; } catch { return 'northrichmond'; } })();
-const club = (id = clubId) => ({ ...CLUBS[id], ...getJSON(LS_CLUB + id, {}), id });
+let clubId = (() => { try { return localStorage.getItem(LS_SEL) || ''; } catch { return ''; } })();   // set properly by setClubsFromDb
+const club = (id = clubId) => ({ ...CLUBS[id], id });
 
 let current = null;           // invoice fields being edited
 let dialog = null;            // the page's <dialog>, for the email box
@@ -90,7 +71,7 @@ const made = [];              // invoices created this session
 
 // ── Tab ───────────────────────────────────────────────────────
 
-/** Admin › Settings: the WordPress login used by invoices, Attending children and the daily order fetch. */
+/** Admin › Setup › Connections: the WordPress login used by invoices, Attending children and the daily order fetch. */
 export function connectionCard() {
   const c = conn();
   return `
@@ -131,7 +112,7 @@ export function tabAdmin(view, dlg) {
       <p class="small muted">Choose the club and enter the booking (order) number, or paste the order's link from WordPress.
         The details are fetched from <a href="${esc(cl.base)}/wp-admin/admin.php?page=wc-orders" target="_blank" rel="noopener">the ${esc(cl.label)} WordPress admin</a>,
         you check them, and the PDF is saved to <b>${FOLDER_HINT}</b>.</p>
-      ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: <b>Admin › Settings › Website connection</b>.</div>`}
+      ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: <b>Setup › Connections › Website connection</b>.</div>`}
       <form id="invFind" class="toolbar">
         <label>Club<select name="club">${Object.entries(CLUBS).map(([id, k]) => `<option value="${id}" ${id === clubId ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></label>
         <label>Invoice / order number(s)<input name="num" required placeholder="e.g. 2930 or 2930, 2926" autocomplete="off" style="width:260px"></label>
@@ -149,21 +130,12 @@ export function tabAdmin(view, dlg) {
       <div style="display:flex;gap:.5rem;flex-wrap:wrap">
         <button id="pickDir">Choose folder…</button>
       </div>
-      <p class="small muted">In the folder picker choose <b>${FOLDER_HINT}</b> (in Finder: iCloud Drive, then FunFest, then Invoice).
+      <p class="small muted">In the folder picker choose <b>${FOLDER_HINT}</b> (for example a folder in iCloud Drive).
         Works in Chrome or Edge on the Mac. In Safari or on a phone the PDF downloads instead, and you can move it to that folder.</p>
       <div id="madeList"></div>
     </div>
 
-    <details class="card">
-      <summary><b>Invoice letterhead details: ${esc(cl.label)}</b> <span class="small muted">(switch club above to edit the other)</span></summary>
-      <form id="invClub" class="stack" style="max-width:520px;margin-top:.8rem">
-        ${Object.entries({ name: 'Club name', premises: 'Premises address', phone: 'Phone', email: 'Email (optional)', ofsted: 'Ofsted registration number',
-          settingRef: 'Setting reference / URN (optional)', company: 'Company name', companyNo: 'Company registration number',
-          signName: 'Signed by', signRole: 'Role', sendFrom: 'Email invoices from (this club’s Google account)', fileTag: 'File name tag (INVOICE_<no>_<tag>.pdf)' })
-          .map(([k, l]) => `<label>${esc(l)}<input name="${k}" value="${esc(cl[k])}"></label>`).join('')}
-        <div style="display:flex;gap:.5rem"><button class="primary">Save</button><button type="button" id="clubReset">Reset to defaults</button></div>
-      </form>
-    </details>`;
+    <p class="small muted">Letterhead details (club name, premises, Ofsted, phone, company, signatory) are on <b>Setup › Clubs</b> (Edit the club).</p>`;
 
   const setClub = (id) => { clubId = id; try { localStorage.setItem(LS_SEL, id); } catch { /* ignore */ } };
   view.querySelector('#invFind [name=club]').onchange = (ev) => { setClub(ev.target.value); current = null; tabAdmin(view, dlg); };
@@ -179,10 +151,7 @@ export function tabAdmin(view, dlg) {
     }
     fetchOrders(view, p.nums, mode);
   };
-  view.querySelector('#invClub').onsubmit = (ev) => {
-    ev.preventDefault(); setJSON(LS_CLUB + clubId, Object.fromEntries(new FormData(ev.target))); toast('Saved');
-  };
-  view.querySelector('#clubReset').onclick = () => { localStorage.removeItem(LS_CLUB + clubId); tabAdmin(view, dlg); };
+
   view.querySelector('#pickDir').onclick = async () => { await pickFolder(); showDir(view); };
   showDir(view);
   showMade(view);

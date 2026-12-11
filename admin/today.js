@@ -8,6 +8,7 @@ import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmt
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
+import { defaultClub } from '../shared/org.js';
 import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -86,7 +87,7 @@ function editAccident(ctx, a, done) {
   const dlg = ctx.dlg;
   dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
     <h2>${a ? 'Edit accident form' : 'Record an accident'}</h2>
-    ${accidentFormHTML(a || { club: 'northrichmond', parent_informed_how: 'At collection', treated_by: ctx.me?.name })}
+    ${accidentFormHTML(a || { club: defaultClub(CLUB_OPTIONS.map(([k]) => k)), parent_informed_how: 'At collection', treated_by: ctx.me?.name })}
     <div class="msgs"></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save</button>
       ${a ? '<button type="button" class="danger" id="accDel">Delete</button>' : ''}
@@ -149,7 +150,7 @@ const PINK = [237, 0, 140], PURPLE = [125, 76, 158], INK = [44, 44, 44], GREY = 
 export async function accidentPdf(a, ctx, deps = {}) {
   const JsPDF = deps.JsPDF || await loadJsPDF();
   const logo = deps.logo || await imageData(new URL('../shared/brand/fun-fest-logo.png', import.meta.url).href);
-  const club = CLUBS[a.club] || CLUBS.northrichmond;
+  const club = CLUBS[a.club] || Object.values(CLUBS)[0] || {};
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const L = 18, R = 192, LW = 52;
   doc.addImage(logo, 'PNG', L, 10, 30, 22);
@@ -242,7 +243,7 @@ async function fileSigned(ctx, ask) {
 
 // ═════════════════ Attending children ═════════════════
 
-const reg = { club: 'northrichmond', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
+const reg = { club: '', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
 const cache = {};   // `${club}|${day}` → { at, kids }
 
 // Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
@@ -296,8 +297,8 @@ async function refreshFromWebsite(club) {
 }
 
 export async function attendancePane(box, ctx, force = false) {
-  if (!CLUB_OPTIONS.length) { box.innerHTML = '<div class="card msg warn">Add your club first: <b>Clubs</b> tab.</div>'; return; }
-  if (!CLUB_OPTIONS.some(([k]) => k === reg.club)) reg.club = CLUB_OPTIONS[0][0];
+  if (!CLUB_OPTIONS.length) { box.innerHTML = '<div class="card msg warn">Add your club first: <b>Setup</b> tab.</div>'; return; }
+  if (!CLUB_OPTIONS.some(([k]) => k === reg.club)) reg.club = defaultClub(CLUB_OPTIONS.map(([k]) => k));
   const head = `
     <div class="card">
       <div class="toolbar">

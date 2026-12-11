@@ -1,4 +1,4 @@
-// SEND bookings: the Google Apps Script that runs in the club's Google account (Admin › Settings › SEND bookings
+// SEND bookings: the Google Apps Script that runs in the club's Google account (Admin › Setup › SEND emails
 // makes it, with the club's key), and the small functions it uses (also tested in tests/send.test.js).
 // See supabase/034_send_bookings.sql for the database side.
 
@@ -29,7 +29,7 @@ export const TEMPLATE_HELP = '{parent_first_name}, {parent_name}, {children}, {o
 
 /** The whole Apps Script, ready to paste into script.google.com (the key is only ever shown to the admin). */
 export function appsScript({ url, anon, key }) {
-  return `// Fun Fest: SEND bookings — emails parents for details (made by the Fun Fest Hub app, Admin › Settings)
+  return `// Fun Fest: SEND bookings — emails parents for details (made by the Fun Fest Hub app, Admin › Setup)
 // 1. Paste all of this into a new project at https://script.google.com (signed in as the club's Google account).
 // 2. Choose the function "setup" at the top and press Run. Allow it to use Gmail when Google asks.
 // From then on it checks every 15 minutes and runs once a day at the time set in the app (or straight away

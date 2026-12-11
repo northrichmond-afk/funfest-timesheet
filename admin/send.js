@@ -1,4 +1,4 @@
-// SEND bookings (children who may need extra support): Admin › Settings card, and the SEND button next to
+// SEND bookings (children who may need extra support): Admin › Setup card, and the SEND button next to
 // orders (Payments) and children (Attending children). The daily email to parents is sent by a Google Apps
 // Script in the club's Google account (shared/sendscript.js), which records what it did in send_requests.
 import { sb } from '../shared/supabase.js';
@@ -57,7 +57,7 @@ export function sendDialog(dlg, r, done) {
   };
 }
 
-/** Admin › Settings › SEND bookings. */
+/** Admin › Setup › SEND emails. */
 export async function sendCard(box, dlg) {
   const { data: s, error } = await sb.from('settings').select(FIELDS).eq('id', 1).maybeSingle();
   if (error || !s) {

@@ -49,7 +49,7 @@ export async function tabStatus({ view }) {
     btn.textContent = 'Reading bank statements…';
     try {
       const r = await readBank(true);
-      notes.push(!r ? 'Bank: no access to the bank folder in this browser: use Admin › Settings › Data sources › Read bank statements (or Upload CSV).'
+      notes.push(!r ? 'Bank: no access to the bank folder in this browser: use Setup › Connections › Data sources › Read bank statements (or Upload CSV).'
         : r.files ? `Bank: read ${r.files} new statement${r.files === 1 ? '' : 's'}, ${r.added} new transaction${r.added === 1 ? '' : 's'}.`
           : 'Bank: no new statements in the folder.');
     } catch (e) { notes.push(`Bank: ${esc(e.message)}`); }
