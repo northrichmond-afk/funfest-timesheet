@@ -16,3 +16,11 @@ test('history: attendance and shift changes for a day, newest first, with who di
   assert.equal(rows[0].detail, 'Hall A → Hall B · wrong hall');
   assert.equal(rows[2].detail, 'Mum');
 });
+
+test('history and Setup: club deletions listed with what was deleted', async () => {
+  const rows = historyRows({ deletions: [{ at: '2026-12-12T11:00:00Z', target: 'hounslow', target_name: 'Fun Fest Hounslow', by_name: 'Admin One',
+    counts: { venues: 1, 'website orders': 120, 'AutoPay lines': 0 } }] });
+  assert.deepEqual([rows[0].what, rows[0].who, rows[0].by, rows[0].detail], ['Club data deleted', 'Fun Fest Hounslow', 'Admin One', '1 venues, 120 website orders']);
+  const { countsText } = await import('../admin/clubs.js');
+  assert.equal(countsText({ venues: 2, 'rota shifts': 0, 'timesheet entries': 5 }), '2 venues, 5 timesheet entries');
+});
