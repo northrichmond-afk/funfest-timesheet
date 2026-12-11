@@ -2,7 +2,7 @@
 // makes it, with the club's key), and the small functions it uses (also tested in tests/send.test.js).
 // See supabase/034_send_bookings.sql for the database side.
 
-/** "North Richmond SEND Booking - 2919" + its text → { club, number, ehcp, dates } (null if not one). */
+/** "<Club> SEND Booking - 2919" + its text → { club, number, ehcp, dates } (null if not one). */
 export function parseSendEmail(subject, body) {
   const m = /^\s*(.+?)\s+SEND Booking\s*[-–]\s*#?(\d+)\s*$/i.exec(String(subject || ''));
   if (!m || /^(re|fw|fwd)\s*:/i.test(m[1])) return null;

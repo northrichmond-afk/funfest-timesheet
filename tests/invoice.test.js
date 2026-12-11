@@ -68,7 +68,7 @@ test('date helpers', () => {
   assert.equal(ordinal(1) + ordinal(2) + ordinal(3) + ordinal(11) + ordinal(22), '1st2nd3rd11th22nd');
   assert.equal(longDate('2026-08-11T09:30:00'), '11 August 2026');
   assert.equal(shortDate('2026-12-21'), 'Mon 21 Dec 2026');
-  assert.equal(invoiceFileName('2930'), 'INVOICE_2930_NorthRichmond.pdf');
+  assert.equal(invoiceFileName('2930', 'NorthRichmond'), 'INVOICE_2930_NorthRichmond.pdf');
 });
 
 test('order input: one or several numbers, or pasted WordPress order links', () => {

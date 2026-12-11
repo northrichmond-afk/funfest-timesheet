@@ -1,6 +1,6 @@
 // Admin tab: create an invoice / payment receipt PDF from a WooCommerce order number.
 //
-// • Order details come from the North Richmond WordPress site's WooCommerce REST API
+// • Order details come from each club's WordPress site's WooCommerce REST API
 //   (<site>/wp-json/wc/v3/orders/<number>), signed in with a WordPress Application Password
 //   (or a read-only WooCommerce API key). Those credentials are kept only in this browser on
 //   this computer (localStorage), never in the repo or Supabase.

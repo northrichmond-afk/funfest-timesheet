@@ -283,7 +283,7 @@ export const isFlagged = o => o?.status === 'unpaid' || !!linkInfo(o)?.owed;
 
 export const DISMISS_KEY = { site: '_bank', order_id: 0 };
 // Totals reset: orders up to and including this number per club are closed (override row site '_closed',
-// note = JSON { northrichmond: 2926, hounslow: 5951 }). They stay matched but count for nothing.
+// note = JSON { <club code>: <order number>, … }). They stay matched but count for nothing.
 export const CLOSED_KEY = { site: '_closed', order_id: 0 };
 export function closedUpTo(overrides = []) {
   const o = overrides.find(x => x.site === CLOSED_KEY.site && +x.order_id === CLOSED_KEY.order_id);
@@ -573,7 +573,7 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   // PonchoPay / Tax-Free Childcare / voucher credits not tied to an order, and other money in
   // bank payments an admin removed from the "not matched" lists (override row site '_bank', note = JSON { dismissed: [ids] })
   const dismissed = new Set(dismissedIds(overrides));
-  const unmatchedBank = credits.filter(c => c.left > 0.004 && c.date >= from && c.kind !== 'other' && !dismissed.has(c.id));   // incl. MRYJ money not yet tied to a booking
+  const unmatchedBank = credits.filter(c => c.left > 0.004 && c.date >= from && c.kind !== 'other' && !dismissed.has(c.id));   // incl. forwarded money not yet tied to a booking
   const otherCredits = credits.filter(c => c.left > 0.004 && c.date >= from && c.kind === 'other' && !dismissed.has(c.id));
   const dismissedCredits = credits.filter(c => dismissed.has(c.id));
   const unmatchedPayments = [...payByOrder.values()].flat().filter(p => toDay(p.created_at) >= from);

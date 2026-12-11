@@ -4,6 +4,8 @@ import { esc } from './ui.js';
 import { org } from './org.js';
 
 export const REFERENCES_NEEDED = 3;   // default; each franchisee can change it (Setup › Recruitment)
+// References are checked (Reports › Missing info) for staff who started on or after this date (Setup › Recruitment)
+export const REFS_FROM = '2026-09-01';
 
 // ── Application for Employment ───────────────────────────────
 
@@ -30,7 +32,7 @@ export const DECLARATION = 'I confirm that the information contained in this app
 
 /**
  * The franchisee's recruitment wording (orgs.details.recruitment, Setup › Recruitment), with the defaults above for
- * anything not set: { refsNeeded, safeguarding, safeguardingPhone, rehab, consents[], declaration }.
+ * anything not set: { refsNeeded, refsFrom, safeguarding, safeguardingPhone, rehab, consents[], declaration }.
  */
 export function recText(o = org.details?.recruitment) {
   o = o || {};
@@ -38,6 +40,7 @@ export function recText(o = org.details?.recruitment) {
   const consents = Array.isArray(o.consents) ? o.consents.map(c => String(c).trim()).filter(Boolean) : [];
   return {
     refsNeeded: Math.min(5, Math.max(1, Math.round(+o.refsNeeded) || REFERENCES_NEEDED)),
+    refsFrom: /^\d{4}-\d{2}-\d{2}$/.test(o.refsFrom || '') ? o.refsFrom : REFS_FROM,
     safeguarding: t('safeguarding', SAFEGUARDING), safeguardingPhone: String(o.safeguardingPhone || '').trim(),
     rehab: t('rehab', REHAB), consents: consents.length ? consents : CONSENTS, declaration: t('declaration', DECLARATION),
   };

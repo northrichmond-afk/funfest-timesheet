@@ -12,7 +12,7 @@
 import { esc, toast } from '../shared/ui.js';
 import { org, loadOrg } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
-import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED } from '../shared/recruitment.js';
+import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
   ['business', '1. Business and clubs'],
@@ -132,7 +132,7 @@ function linksCard({ sb }, box) {
   box.innerHTML = `<div class="card">
     <p class="small muted">Shown on the Info page for your admins: term dates of the schools you use, and so on. One per line: <code>Title | https://…</code></p>
     <form class="stack">
-      <textarea name="links" rows="5" placeholder="Rosary school: term dates | https://…">${esc(linksText(org.details?.links))}</textarea>
+      <textarea name="links" rows="5" placeholder="St Mary’s school: term dates | https://…">${esc(linksText(org.details?.links))}</textarea>
       <div class="small muted" id="lkCount"></div>
       <div><button class="primary">Save</button></div>
     </form></div>`;
@@ -163,7 +163,8 @@ function recruitmentCard({ sb }, box, onSaved) {
     <p class="small muted">The job application form applicants fill in, and the references you collect. Empty boxes use the standard Fun Fest wording.</p>
     <form class="stack">
       <div class="row"><label>References needed<input name="refsNeeded" type="number" min="1" max="5" value="${R.refsNeeded}"></label>
-        <label>Safeguarding phone number (your local council)<input name="safeguardingPhone" value="${esc(R.safeguardingPhone)}" placeholder="e.g. the council’s children’s services line"></label></div>
+        <label>Check references for staff who started from<input name="refsFrom" type="date" value="${esc(R.refsFrom)}"></label></div>
+      <label>Safeguarding phone number (your local council)<input name="safeguardingPhone" value="${esc(R.safeguardingPhone)}" placeholder="e.g. the council’s children’s services line"></label>
       <label>Safeguarding statement<textarea name="safeguarding" rows="4">${esc(R.safeguarding)}</textarea></label>
       <label>Rehabilitation of Offenders statement<textarea name="rehab" rows="4">${esc(R.rehab)}</textarea></label>
       <label>Data protection statements the applicant ticks (one per line)<textarea name="consents" rows="4">${esc(R.consents.join('\n'))}</textarea></label>
@@ -179,6 +180,7 @@ function recruitmentCard({ sb }, box, onSaved) {
     const recruitment = {
       ...(+f.refsNeeded && +f.refsNeeded !== REFERENCES_NEEDED ? { refsNeeded: Math.min(5, Math.max(1, Math.round(+f.refsNeeded))) } : {}),
       ...(f.safeguardingPhone.trim() ? { safeguardingPhone: f.safeguardingPhone.trim() } : {}),
+      ...(f.refsFrom && f.refsFrom !== REFS_FROM ? { refsFrom: f.refsFrom } : {}),
       ...(!same(f.safeguarding, SAFEGUARDING) && f.safeguarding.trim() ? { safeguarding: f.safeguarding.trim() } : {}),
       ...(!same(f.rehab, REHAB) && f.rehab.trim() ? { rehab: f.rehab.trim() } : {}),
       ...(consents.length && consents.join('\n') !== CONSENTS.join('\n') ? { consents } : {}),

@@ -5,6 +5,8 @@ import { sb } from '../shared/supabase.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../shared/config.js';
 import { esc, toast } from '../shared/ui.js';
 import { appsScript, fillTemplate, templateVars, TEMPLATE_HELP } from '../shared/sendscript.js';
+import { SITES } from '../shared/recon.js';
+import { brand } from '../shared/org.js';
 
 const FIELDS = 'send_scan_on,send_scan_time,send_subject,send_body,send_key_hash,send_last_run,send_last_result,send_run_now';
 const when = t => (t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -66,7 +68,7 @@ export async function sendCard(box, dlg) {
   }
   const reqs = [...(await loadSendRequests()).values()];
   const again = () => sendCard(box, dlg);
-  const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: 'Fun Fest North Richmond', dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
+  const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: Object.values(SITES)[0] ? `${brand()} ${Object.values(SITES)[0]}` : `${brand()} club`, dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
   box.innerHTML = `
     <h2>SEND bookings</h2>
     <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children).</p>
