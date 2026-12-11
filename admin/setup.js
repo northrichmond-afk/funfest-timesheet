@@ -9,11 +9,12 @@
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
 //  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js)
 //  7 SEND emails (admin/send.js)
-//  8 Info links: the franchisee's own links on the Info page (orgs.details.links)
+//  9 Useful links: the franchisee's links on the Info page (orgs.details.links), incl. a button for each club's WordPress pages
 //  9 Locked pay periods (admin.js locksCard)
 import { esc, toast } from '../shared/ui.js';
 import { org, loadOrg } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
+import { wordpressLinks } from './info.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
@@ -25,7 +26,7 @@ export const SECTIONS = [
   ['recruitment', '6. Recruitment'],
   ['templates', '7. Email templates'],
   ['send', '8. SEND emails'],
-  ['links', '9. Info links'],
+  ['links', '9. Useful links'],
   ['locks', '10. Locked pay periods'],
 ];
 
@@ -108,7 +109,7 @@ export async function tabSetup(ctx) {
   body('send').innerHTML = '<div class="card" id="sendCard"><p class="muted">Loading…</p></div>';
   import('./send.js').then(m => m.sendCard(body('send').querySelector('#sendCard'), ctx.dlg))
     .catch(e => { body('send').innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; });
-  // 8 Info links
+  // 9 Useful links
   linksCard(ctx, body('links'));
   // 9 Locked pay periods
   ctx.locksCard(body('locks'));
@@ -137,8 +138,9 @@ function paymentsCard({ sb }, box, rs, onStatus) {
 
 function linksCard({ sb }, box) {
   box.innerHTML = `<div class="card">
-    <p class="small muted">Shown on the Info page for your admins: term dates of the schools you use, and so on. One per line: <code>Title | https://…</code></p>
+    <p class="small muted">Shown on the Info page for your admins: term dates of the schools you use, your WordPress and booking pages, and so on. One per line: <code>Title | https://…</code></p>
     <form class="stack">
+      <div><button type="button" class="small" id="lkWp">+ Add the WordPress links for my clubs</button></div>
       <textarea name="links" rows="5" placeholder="St Mary’s school: term dates | https://…">${esc(linksText(org.details?.links))}</textarea>
       <div class="small muted" id="lkCount"></div>
       <div><button class="primary">Save</button></div>
@@ -146,6 +148,14 @@ function linksCard({ sb }, box) {
   const form = box.querySelector('form');
   const count = () => { const n = parseLinks(form.links.value).length; box.querySelector('#lkCount').textContent = n ? `${n} link${n === 1 ? '' : 's'}` : ''; };
   form.links.oninput = count; count();
+  form.querySelector('#lkWp').onclick = async () => {
+    const { data: clubs } = await sb.from('clubs').select('name,label,website').eq('active', true).order('sort');
+    const have = new Set(parseLinks(form.links.value).map(l => l.url));
+    const add = wordpressLinks(clubs || []).filter(l => !have.has(l.url));
+    if (!add.length) { toast(clubs?.length ? 'They are already in the list' : 'Add your clubs first (Business and clubs)'); return; }
+    form.links.value = [form.links.value.trim(), linksText(add)].filter(Boolean).join('\n'); count();
+    toast(`Added ${add.length} link${add.length === 1 ? '' : 's'}: press Save to keep them`);
+  };
   form.onsubmit = async ev => {
     ev.preventDefault();
     if (!org.id) { toast('Your business isn’t loaded yet: refresh the page.'); return; }

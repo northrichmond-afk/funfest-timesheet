@@ -14,19 +14,19 @@ let contactSearch = '';
 const picked = new Set();          // ticked recipients: "<contact id>|<email>" (kept while the page re-renders)
 const MAX_FILES_MB = 20;           // Gmail's limit is 25 MB per message, files grow by a third when sent
 
-export async function contactsCard(box, dlg) {
+export async function contactsCard(box, dlg, { heading = true } = {}) {   // heading: false when the page shows its own
   const { data, error } = await sb.from('useful_contacts').select('*').order('name');
   if (error) {
-    box.innerHTML = `<h2>School emails</h2><div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
+    box.innerHTML = `${heading ? '<h2>School emails</h2>' : ''}<div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
       ? 'Not set up in the database yet: run <code>supabase/029_useful_contacts.sql</code> in Supabase.' : esc(error.message)}</div>`;
     return;
   }
   const rows = data || [];
   const notesOf = r => [r.notes, r.status].filter(Boolean).join('; ');   // status: older rows, before migration 036
-  const again = () => contactsCard(box, dlg);
+  const again = () => contactsCard(box, dlg, { heading });
   for (const k of [...picked]) { const [id, em] = k.split('|'); if (!rows.some(r => r.id === id && emailsIn(r.email).includes(em))) picked.delete(k); }
   box.innerHTML = `
-    <h2>School emails</h2>
+    ${heading ? '<h2>School emails</h2>' : ''}
     <div class="toolbar">
       <label>Search<input type="search" id="cSearch" value="${esc(contactSearch)}" placeholder="School, contact, notes, email…"></label>
       <button class="primary" id="cWrite" disabled>✉ Email selected</button>
@@ -36,16 +36,20 @@ export async function contactsCard(box, dlg) {
     ${rows.length ? `<div class="table-wrap"><table class="contacts">
       <tr><th><input type="checkbox" id="cAll" title="Tick every address shown"></th><th>School</th><th>Contact</th><th>Notes</th><th>Phone</th><th>Email</th><th></th></tr>
       ${rows.map(r => {
-        const ems = emailsIn(r.email);
-        return `<tr data-id="${r.id}" data-q="${esc([r.name, r.contact, notesOf(r), r.phone, r.email].join(' ').toLowerCase())}">
-          <td></td>
-          <td><strong>${esc(r.name)}</strong></td>
-          <td class="small">${esc(r.contact || '')}</td>
-          <td class="small muted">${esc(notesOf(r))}</td>
-          <td class="small">${r.phone ? `<a href="tel:${esc(r.phone.replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}</td>
-          <td class="small">${ems.map(e => `<label style="display:flex;gap:.35rem;align-items:center;margin:.1rem 0;font-weight:normal">
-              <input type="checkbox" data-pick="${esc(r.id + '|' + e)}" ${picked.has(r.id + '|' + e) ? 'checked' : ''}> ${esc(e)}</label>`).join('') || '<span class="muted">—</span>'}</td>
-          <td><button class="small" data-edit="${r.id}">Edit</button></td></tr>`;
+        // one table row per email address, so each tick box sits in the first column next to its address;
+        // the school's other cells span its rows
+        const ems = emailsIn(r.email), n = Math.max(1, ems.length), q = esc([r.name, r.contact, notesOf(r), r.phone, r.email].join(' ').toLowerCase());
+        return (ems.length ? ems : [null]).map((e, i) => {
+          const key = e ? `${r.id}|${e}` : '', cid = e ? `cp-${r.id}-${i}` : '';
+          return `<tr data-id="${r.id}" data-q="${q}"${i ? ' class="cont"' : ''}>
+          <td>${e ? `<input type="checkbox" id="${cid}" data-pick="${esc(key)}" ${picked.has(key) ? 'checked' : ''}>` : ''}</td>
+          ${i ? '' : `<td rowspan="${n}"><strong>${esc(r.name)}</strong></td>
+          <td rowspan="${n}" class="small">${esc(r.contact || '')}</td>
+          <td rowspan="${n}" class="small muted">${esc(notesOf(r))}</td>
+          <td rowspan="${n}" class="small">${r.phone ? `<a href="tel:${esc(r.phone.replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}</td>`}
+          <td class="small">${e ? `<label for="${cid}" style="font-weight:normal;cursor:pointer;margin:0">${esc(e)}</label>` : '<span class="muted">—</span>'}</td>
+          ${i ? '' : `<td rowspan="${n}"><button class="small" data-edit="${r.id}">Edit</button></td>`}</tr>`;
+        }).join('');
       }).join('')}
     </table></div>` : '<p class="muted">No contacts yet. Use <b>+ Add contact</b>, or <b>Paste a list</b> copied from a spreadsheet.</p>'}`;
   const $ = s => box.querySelector(s);
