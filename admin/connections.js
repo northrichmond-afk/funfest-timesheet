@@ -1,4 +1,4 @@
-// Admin › Settings › Connections: the WordPress login (moved from Invoices) and the PonchoPay integration key,
+// Admin › Setup › Connections: the WordPress login (moved from Invoices) and the PonchoPay integration key,
 // with the addresses to paste into PonchoPay › Settings › API integration.
 import { sb } from '../shared/supabase.js';
 import { SUPABASE_URL } from '../shared/config.js';

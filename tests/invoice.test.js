@@ -100,16 +100,26 @@ test('several orders combine into one invoice', () => {
   assert.deepEqual(mergeInvoices([a]).numbers, ['2930']);
 });
 
-test('clubs have the right Ofsted numbers', async () => {
+// Test clubs, as the clubs table gives them (Admin › Setup › Clubs)
+const TEST_CLUBS = [
+  { slug: 'northrichmond', label: 'North Richmond', name: 'Fun Fest North Richmond', website: 'https://fun-fest.co.uk/northrichmond', ofsted: '111', premises: 'A school', details: { phone: '0100' } },
+  { slug: 'hounslow', label: 'Hounslow', name: 'Fun Fest Hounslow', website: 'https://fun-fest.co.uk/hounslow/', ofsted: '222', details: {} },
+];
+
+test('clubs come from the database (no built-in clubs)', async () => {
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
-  const { CLUBS } = await import('../admin/invoice.js');
-  assert.equal(CLUBS.hounslow.ofsted, '2909023');
-  assert.equal(CLUBS.northrichmond.ofsted, '2818035');
+  const { CLUBS, setClubsFromDb } = await import('../admin/invoice.js');
+  setClubsFromDb(TEST_CLUBS);
+  assert.equal(CLUBS.hounslow.ofsted, '222');
+  assert.equal(CLUBS.hounslow.base, 'https://fun-fest.co.uk/hounslow');
+  assert.equal(CLUBS.northrichmond.phone, '0100');
+  assert.equal(CLUBS.northrichmond.fileTag, 'NorthRichmond');
 });
 
 test('email to parent: default wording and a valid MIME message with the PDF attached', async () => {
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
-  const { emailText, CLUBS } = await import('../admin/invoice.js');
+  const { emailText, CLUBS, setClubsFromDb } = await import('../admin/invoice.js');
+  setClubsFromDb(TEST_CLUBS);
   const { buildMime, isEmail } = await import('../admin/gmail.js');
   const v = { ...extractInvoice(order), invoiceDate: '2026-11-21' };
   const t = emailText(v, CLUBS.northrichmond);

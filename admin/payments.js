@@ -7,7 +7,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
-import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout } from '../shared/recon.js';
+import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
@@ -234,10 +234,10 @@ export function bookmarklet() {
   return 'javascript:' + encodeURIComponent(code);
 }
 
-// ── Data sources (shown on Admin › Settings) ──────────────────
+// ── Data sources (shown on Admin › Setup › Connections) ──────────────────
 
 let sourcesSettings = {};
-/** Admin › Settings › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
+/** Admin › Setup › Connections › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
 export async function dataSourcesHtml() {
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
@@ -259,7 +259,7 @@ export async function dataSourcesHtml() {
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
         <tr><td><b>Booking orders</b> (WooCommerce, both sites)<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically every morning.</div>
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
-            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Admin › Settings:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
+            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Setup › Connections:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
@@ -448,7 +448,7 @@ function render(view, settings, data, res) {
     ...r.subs.map(s => {
       const bank = s.credits?.[0]?.credit;
       const how = s.scheme === 'card' ? (s.payout ? `${esc(s.payout.reference)} ${s.payout.bank ? '→ bank ' + fmtD(s.payout.bank.date) : '(not in bank yet)'}` : 'not paid out yet')
-        : bank ? `bank ${fmtD(bank.date)}${s.credits.length > 1 ? ` +${s.credits.length - 1}` : ''}${/mryj/i.test(bank.description) ? ' (via MRYJ)' : ''}` : (s.inBank ? 'PonchoPay says paid, not found in bank' : 'not received');
+        : bank ? `bank ${fmtD(bank.date)}${s.credits.length > 1 ? ` +${s.credits.length - 1}` : ''}${forwarderFor(bank.description) ? ` (via ${esc(forwarderFor(bank.description).match.trim())})` : ''}` : (s.inBank ? 'PonchoPay says paid, not found in bank' : 'not received');
       return `<div><span class="pill ${s.state === 'received' ? 'ok' : s.state === 'refunded' ? 'muted' : s.state === 'paidout' ? 'info' : 'warn'}">${esc(SCHEME[s.scheme] || s.scheme)} ${gbp(s.net)}</span> <b>${esc(s.reference || '')}</b> <span class="muted">${esc(s.childRef || s.provider || '')}</span> ${how}</div>`;
     }),
     ...(r.from.length ? [`<div class="muted">Paid on the earlier booking ${r.from.map(o => '#' + esc(o.number)).join(', ')} (changed booking)</div>`] : []),
@@ -550,7 +550,7 @@ function render(view, settings, data, res) {
       </table></div>${rows.length > 500 ? `<p class="small muted">Showing the first 500 of ${rows.length}: narrow the search, or download the CSV.</p>` : ''}`
       : `<p>${filter.status === 'problems' ? '✅ Nothing missing.' : 'No orders here.'}</p>`}
       <p class="small muted">${STATUS.missing.label} = no payment found ${settings.grace_days} days after the order. Bank statements loaded: ${res.bankFrom ? `${fmtD(res.bankFrom)} to ${fmtD(res.bankTo)}` : 'none'}.
-        Card payments go to the bank in PonchoPay’s daily payouts; Tax-Free Childcare and vouchers are paid to the bank directly (Hounslow’s also via MRYJ Ltd).</p>
+        Card payments go to the bank in PonchoPay’s daily payouts; Tax-Free Childcare and vouchers are paid to the bank directly${FORWARDERS.length ? ` (${FORWARDERS.map(f => `${esc(SITES[f.site] || f.site)}’s also via ${esc(f.match.trim())}`).join('; ')})` : ''}.</p>
     </div>
 
     <div class="card">
@@ -581,7 +581,7 @@ function render(view, settings, data, res) {
         <div class="table-wrap"><table>${res.otherCredits.map(cr => `<tr><td class="small">${fmtD(cr.date)}</td><td class="small">${esc(cr.description)}</td><td>${gbp(cr.amount)}</td></tr>`).join('')}</table></div></details>` : ''}
     </div>` : ''}
 
-    <p class="small muted">Orders, PonchoPay and bank statements are updated on <b>Admin › Settings › Data sources</b> (and <b>Status</b> shows if any need attention).</p>`;
+    <p class="small muted">Orders, PonchoPay and bank statements are updated on <b>Setup › Connections › Data sources</b> (and <b>Status</b> shows if any need attention).</p>`;
 
   const again = () => tabPayments(ctxRef);
   const $ = id => document.getElementById(id);

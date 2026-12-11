@@ -3,19 +3,21 @@
 
 import { esc } from './ui.js';
 
-export const CLUB_OPTIONS = [['northrichmond', 'North Richmond'], ['hounslow', 'Hounslow']];
+// [[slug, label]], filled from the clubs table by loadClubs() (shared/clubs.js)
+export const CLUB_OPTIONS = [];
 export const clubLabel = k => (CLUB_OPTIONS.find(c => c[0] === k) || [k, k])[1];
 
-// Guess the club from a venue name ("North Richmond – King's", "Hounslow")
+// Guess the club from a venue name: the club whose name or code is in it, else the first club
 export function clubFromSiteName(name) {
-  const n = String(name || '').toLowerCase();
-  return n.includes('hounslow') || n.includes('rosary') || n.includes('heston') ? 'hounslow' : 'northrichmond';
+  const n = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hit = CLUB_OPTIONS.find(([k, l]) => n.includes(k) || n.includes(String(l).toLowerCase().replace(/[^a-z0-9]/g, '')));
+  return (hit || CLUB_OPTIONS[0] || [''])[0];
 }
 
 // [column, label, type, extra]
 export const ACCIDENT_FIELDS = [
   ['child_name', 'Child’s full name', 'text', { required: true }],
-  ['child_age_group', 'Age group', 'text', { placeholder: 'e.g. 5-7 Years', list: ['4-5 Years', '5-7 Years', '7-12 Years'] }],
+  ['child_age_group', 'Age group', 'text', { placeholder: 'e.g. 5-7 Years', list: ['3-4 Years', '5-7 Years', '8-12 Years'] }],
   ['occurred_at', 'Date and time of the accident', 'datetime-local', { required: true }],
   ['location', 'Where did it happen?', 'text', { placeholder: 'e.g. playground, hall, toilets' }],
   ['what_happened', 'What happened?', 'textarea', { required: true, rows: 4 }],

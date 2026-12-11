@@ -2,7 +2,7 @@
 // lists it always has (SITES, CLUB_OPTIONS, CLUBS); loadClubs() fills them in place from the table,
 // so every page that imported them sees the clubs in the database. Without the table (or offline)
 // the built-in North Richmond / Hounslow values stay.
-import { SITES, SITE_URLS } from './recon.js';
+import { SITES, SITE_URLS, setForwarders } from './recon.js';
 import { CLUB_OPTIONS } from './accidents.js';
 
 export let clubsLoaded = [];
@@ -18,6 +18,7 @@ export async function loadClubs(sb, extra) {
   for (const k of Object.keys(SITES)) delete SITES[k];
   for (const k of Object.keys(SITE_URLS)) delete SITE_URLS[k];
   CLUB_OPTIONS.splice(0, CLUB_OPTIONS.length);
+  setForwarders(rows.map(c => ({ site: c.slug, match: c.details?.forwarder })));
   for (const c of rows) {
     SITES[c.slug] = c.label || c.name;
     SITE_URLS[c.slug] = String(c.website || '').replace(/\/+$/, '');

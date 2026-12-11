@@ -16,7 +16,7 @@ import { recruitDialog } from './recruit.js';
 
 const BUCKET = 'staff-docs';
 const DB = 'ff-folders', STORE = 'handles', KEY = 'staffRoot';
-const FOLDER_HINT = 'iCloud Drive › FunFest › Staff';
+const FOLDER_HINT = 'your staff files folder';
 const canPick = () => typeof window.showDirectoryPicker === 'function';
 const fmtDay = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 

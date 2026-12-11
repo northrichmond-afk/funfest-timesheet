@@ -9,8 +9,9 @@
 //  • anything else (e.g. a parent's own bank transfer for an order not paid through PonchoPay)
 
 // Clubs: built-in defaults, replaced at startup from the database by shared/clubs.js (loadClubs)
-export const SITES = { northrichmond: 'North Richmond', hounslow: 'Hounslow' };
-export const SITE_URLS = { northrichmond: 'https://fun-fest.co.uk/northrichmond', hounslow: 'https://fun-fest.co.uk/hounslow' };
+// Filled from the clubs table by loadClubs() (shared/clubs.js): { slug: label } and { slug: website }
+export const SITES = {};
+export const SITE_URLS = {};
 /** Which club a booking-website address belongs to (e.g. PonchoPay's "integration.location"). */
 export const siteFromUrl = u => {
   const s = String(u || '').toLowerCase().replace(/\/+$/, '');
@@ -123,11 +124,19 @@ export const VOUCHER_PROVIDERS = [
 ];
 export const voucherKey = name => (VOUCHER_PROVIDERS.find(([, re]) => re.test(name || '')) || ['other'])[0];
 
+// Forwarded payments: Tax-Free Childcare / vouchers that went to someone else (e.g. a club's previous owner)
+// and are passed on in bulk. Set per club on Admin › Setup (club › "Forwarded payments from"); filled by
+// loadClubs() as [{ site, match }], where match is text in the bank description (e.g. "MRYJ").
+export const FORWARDERS = [];
+export function setForwarders(list = []) { FORWARDERS.splice(0, FORWARDERS.length, ...list.filter(f => f && f.site && String(f.match || '').trim())); }
+/** The forwarder whose text is in this bank description (or undefined). */
+export const forwarderFor = d => FORWARDERS.find(f => String(d || '').toLowerCase().includes(String(f.match).trim().toLowerCase()));
+
 export function bankKind(t) {
   const d = t.description || '';
   if (/poncho/i.test(d)) return 'ponchopay';
   if (/national savings/i.test(d) && !/reversal/i.test(d)) return 'tfc';
-  if (/mryj/i.test(d)) return 'forwarded';                   // Hounslow TFC / vouchers passed on in bulk by MRYJ Ltd
+  if (forwarderFor(d)) return 'forwarded';                   // passed on in bulk by someone else (Admin › Setup)
   if (VOUCHER_PROVIDERS.some(([, , re]) => re.test(d))) return 'voucher';
   return 'other';
 }
@@ -427,9 +436,10 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
       const w = poolFor(p, s, net);
       const t = exactClaim.has(s) ? { covered: net, used: [{ credit: exactClaim.get(s), amount: net }] }
         : take(w.pool, net, w.after, w.before, w.exactFrom);
-      // Hounslow Tax-Free Childcare / vouchers that went to the previous owner arrive in bulk from MRYJ Ltd
-      if (t.covered < net - 0.01 && p.site === 'hounslow') {
-        const f = take(beforeReset(p, credits.filter(c => c.kind === 'forwarded')), pounds(net - t.covered), addDays(p.created_at, -7));
+      // Tax-Free Childcare / vouchers that went to someone else arrive in bulk from them (club's forwarder, Admin › Setup)
+      if (t.covered < net - 0.01 && FORWARDERS.some(f => f.site === p.site)) {
+        const mine = c => c.kind === 'forwarded' && forwarderFor(c.description)?.site === p.site;
+        const f = take(beforeReset(p, credits.filter(mine)), pounds(net - t.covered), addDays(p.created_at, -7));
         t.covered = pounds(t.covered + f.covered); t.used.push(...f.used);
       }
       r.covered = t.covered; r.credits = t.used;

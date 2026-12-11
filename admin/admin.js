@@ -7,10 +7,10 @@ import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
+import { tabSetup } from './setup.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
-import { connectionsHtml, bindConnections } from './connections.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, nextBookedDay } from './today.js';
@@ -148,7 +148,7 @@ function go(tab) {
   document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: () => tabClubs({ sb, view, dlg, state, loadRef, editSite }), franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSettings, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Today ────────────────────────────────────────────────────
@@ -302,7 +302,7 @@ async function tabRota() {
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
-  // children booked per day in the two age groups, and the staff they need at the ratios in Settings
+  // children booked per day in the two age groups, and the staff they need at the ratios in Setup › Staff rules
   const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
   const RATIO = { '3-4': state.settings.ratio_3_4 || 8, '5-7': state.settings.ratio_5_7 || 12, '8-12': state.settings.ratio_8_12 || 12 };
   // A grid under the day headings: children in each session per age group, staff needed, and staff on the rota
@@ -312,7 +312,7 @@ async function tabRota() {
   const kidRow = g => `<tr class="rota-kids"><td>Kids ${g} <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(kids[d]?.[g].am ?? 0, kids[d]?.[g].pm ?? 0)}</td>`).join('')}</tr>`;
   const kidsGrid = club && Object.keys(kids).length ? `
         ${AGE_GROUPS.map(kidRow).join('')}
-        <tr class="rota-kids need"><td title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
+        <tr class="rota-kids need"><td title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Setup › Staff rules), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
         <tr class="rota-kids have"><td title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
 
   view.innerHTML = `
@@ -1373,19 +1373,15 @@ function editSite(s, after = tabSites) {
   };
 }
 
-// ── Settings ─────────────────────────────────────────────────
+// ── Setup › Staff rules and Locked pay periods ─────────────────
 
-async function tabSettings() {
+// Setup › Staff rules: hours rules and staff ratios (admin/setup.js puts the Setup page together)
+function rulesCard(box) {
   const s = state.settings;
-  const [{ data: locks }, conns] = await Promise.all([
-    sb.from('locked_periods').select('*').order('period_start', { ascending: false }),
-    connectionsHtml().catch(e => `<div class="card msg warn">Connections: ${esc(e.message)}</div>`),
-  ]);
-  view.innerHTML = `
-    ${conns}
+  box.innerHTML = `
     <div class="card">
-      <h2>Hours rules</h2>
-      <form id="f" class="stack" style="max-width:480px">
+      <form class="stack" style="max-width:480px">
+        <h3 style="margin:0">Hours</h3>
         <label>Round paid time to nearest
           <select name="rounding_mins">${[0, 5, 10, 15, 30].map(m => `<option value="${m}" ${s.rounding_mins === m ? 'selected' : ''}>${m ? m + ' minutes' : 'No rounding (exact minutes)'}</option>`).join('')}</select></label>
         <label>Early arrival
@@ -1401,22 +1397,9 @@ async function tabSettings() {
         <p class="small muted">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
         <div><button class="primary">Save</button></div>
       </form>
-    </div>
-    <div class="card">
-      <h2>Locked pay periods</h2>
-      ${locks?.length ? `<table><tr><th>From</th><th>To</th><th>Locked by</th><th>When</th><th></th></tr>
-        ${locks.map(l => `<tr><td>${l.period_start}</td><td>${l.period_end}</td><td>${esc(staffName(l.locked_by))}</td><td class="small">${localDate(l.locked_at)}</td>
-          <td><button class="danger" data-un="${l.id}">Unlock</button></td></tr>`).join('')}</table>`
-        : '<p class="muted">None. Lock periods from the Reports tab after payroll.</p>'}
-    </div>
-    <div class="card small muted">
-      Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a> <span class="muted">(goes to ${APP_URL})</span>
+      <p class="small muted">Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a></p>
     </div>`;
-  try { bindConnections(view, tabSettings); } catch { /* connections not loaded */ }
-  // SEND bookings: emailing parents of children who may need extra support (admin/send.js)
-  view.insertAdjacentHTML('beforeend', '<div class="card" id="sendCard"><h2>SEND bookings</h2><p class="muted">Loading…</p></div>');
-  import('./send.js').then(m => m.sendCard(view.querySelector('#sendCard'), dlg)).catch(e => { view.querySelector('#sendCard').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
-  document.getElementById('f').onsubmit = async (ev) => {
+  box.querySelector('form').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins,
@@ -1426,9 +1409,27 @@ async function tabSettings() {
     if (error) return toast(error.message);
     Object.assign(state.settings, row); toast('Saved');
   };
-  view.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => {
+}
+
+// Setup › Locked pay periods
+async function locksCard(box) {
+  const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
+  box.innerHTML = `<div class="card">
+      ${locks?.length ? `<table><tr><th>From</th><th>To</th><th>Locked by</th><th>When</th><th></th></tr>
+        ${locks.map(l => `<tr><td>${l.period_start}</td><td>${l.period_end}</td><td>${esc(staffName(l.locked_by))}</td><td class="small">${localDate(l.locked_at)}</td>
+          <td><button class="danger" data-un="${l.id}">Unlock</button></td></tr>`).join('')}</table>`
+        : '<p class="muted">None. Lock periods from the Reports tab after payroll.</p>'}
+    </div>`;
+  box.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => {
     if (!confirmBox('Unlock this period? Times will become editable again.')) return;
     const { error } = await sb.from('locked_periods').delete().eq('id', b.dataset.un);
-    toast(error ? error.message : 'Unlocked'); tabSettings();
+    toast(error ? error.message : 'Unlocked'); locksCard(box);
   });
+}
+
+// Admin › Setup (admin/setup.js): business, clubs, venues, connections, payments, staff rules, SEND emails, links, locks
+function tabSetupPage() {
+  return tabSetup({ sb, view, dlg,
+    clubsTab: (box, onStatus) => tabClubs({ sb, view: box, dlg, state, loadRef, editSite, onStatus }),
+    rulesCard, locksCard });
 }

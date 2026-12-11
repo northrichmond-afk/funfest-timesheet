@@ -11,6 +11,14 @@ export async function loadOrg(sb) {
   return org;
 }
 
+/** The club pages open on (Admin › Setup › Business › Default club), else the first club. */
+export function defaultClub(keys = []) {
+  const d = org.details?.defaultClub;
+  return keys.includes(d) ? d : keys[0] || '';
+}
+/** The franchisee's own links on the Info page (Admin › Setup › Info links): [{ title, url }]. */
+export const orgLinks = () => (Array.isArray(org.details?.links) ? org.details.links : []).filter(l => l && l.url);
+
 /** Name used in emails and sign-offs, e.g. "Fun Fest". */
 export const brand = () => org.brand || 'Fun Fest';
 /** For file names, e.g. "funfest". */
