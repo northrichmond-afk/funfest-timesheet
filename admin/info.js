@@ -1,5 +1,5 @@
 // Info page: handy links for the admin team. The WordPress links come from each club's website (Admin › Clubs).
-// Useful emails: contacts kept in the database (table useful_contacts, migration 029), never in the code.
+// School emails: contacts kept in the database (table useful_contacts, migrations 029 and 036), never in the code.
 import { esc } from '../shared/ui.js';
 import { clubsLoaded, ordersPage } from '../shared/clubs.js';
 
@@ -29,6 +29,6 @@ export function tabInfo(view, dlg) {
       <h3>WordPress</h3>
       ${wp.length ? list(wp) : '<p class="muted small">No club websites yet: add them on Admin › Clubs.</p>'}
     </div>
-    <div class="card" id="contacts"><h2>Useful emails</h2><p class="muted">Loading…</p></div>`;
+    <div class="card" id="contacts"><h2>School emails</h2><p class="muted">Loading…</p></div>`;
   import('./contacts.js').then(m => m.contactsCard(view.querySelector('#contacts'), dlg));   // loaded here so this file stays testable
 }

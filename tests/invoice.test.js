@@ -147,3 +147,14 @@ test('html email with plain-text alternative', async () => {
   const parts = m.split(/--ff_\w+/);
   assert.match(Buffer.from(parts[2].split('\r\n\r\n')[1].replace(/\s/g, ''), 'base64').toString(), /<a href="https:\/\/bit.ly\/x">/);
 });
+
+test('gmail: a message with chosen files attaches each one', async () => {
+  const { buildMime } = await import('../admin/gmail.js');
+  const m = buildMime({ from: 'a@b.co', to: 'c@d.co', subject: 'Flyer', text: 'Dear Rose,',
+    attachments: [{ filename: 'flyer.pdf', mimeType: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) },
+      { filename: 'Summer "camp".png', mimeType: 'image/png', bytes: new Uint8Array([1, 2, 3]) }] });
+  assert.match(m, /multipart\/mixed/);
+  assert.match(m, /filename="flyer.pdf"/);
+  assert.match(m, /Content-Type: image\/png; name="Summer _camp_.png"/);
+  assert.match(m, /JVBERg==/);
+});
