@@ -6,6 +6,7 @@
 // every address the app is served from (e.g. https://funfesthub.co.uk) listed under Authorised JavaScript origins.
 
 import { GOOGLE_CLIENT_ID } from '../shared/config.js';
+import { org } from '../shared/org.js';
 
 const SCOPES = 'https://www.googleapis.com/auth/gmail.send openid email';
 const tokens = {};   // sender email (lower case) → { token, email, exp }
@@ -54,6 +55,7 @@ export async function gmailToken(sender) {
   return got;
 }
 
+
 // RFC 2047 for non-ASCII headers (names with accents, the en dash in subjects)
 const encHeader = s => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(new TextEncoder().encode(s))}?=`);
 const wrap76 = s => s.replace(/.{1,76}/g, '$&\r\n');
@@ -70,7 +72,8 @@ const fileHdr = name => encHeader(String(name || 'attachment').replace(/["\r\n\\
 // Builds the raw MIME message (exported for tests). Attachments: pdfBytes + filename (one PDF), or
 // attachments: [{ filename, mimeType, bytes }] (any files; the message is then sent as plain text).
 export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, filename, attachments }) {
-  if (attachments?.length) return mimeWithFiles({ from, fromName, to, subject, text, attachments });
+  if (pdfBytes) attachments = [{ filename, mimeType: 'application/pdf', bytes: pdfBytes }, ...(attachments || [])];
+  if (attachments?.length) return mimeWithFiles({ from, fromName, to, subject, text, html, attachments });
   const boundary = 'ff_' + Math.random().toString(36).slice(2);
   const fromHdr = fromName ? `${encHeader(fromName)} <${from}>` : from;
   return [
@@ -78,8 +81,8 @@ export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, f
     `To: ${to}`,
     `Subject: ${encHeader(subject)}`,
     'MIME-Version: 1.0',
-    ...(pdfBytes || html ? [] : ['Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(text)))]),
-  ].concat(html && !pdfBytes ? [
+    ...(html ? [] : ['Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(text)))]),
+  ].concat(html ? [
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',
     `--${boundary}`,
@@ -94,33 +97,19 @@ export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, f
     wrap76(b64(new TextEncoder().encode(html))),
     `--${boundary}--`,
     '',
-  ] : pdfBytes ? [
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-    '',
-    `--${boundary}`,
-    'Content-Type: text/plain; charset="UTF-8"',
-    'Content-Transfer-Encoding: base64',
-    '',
-    wrap76(b64(new TextEncoder().encode(text))),
-    `--${boundary}`,
-    `Content-Type: application/pdf; name="${filename}"`,
-    `Content-Disposition: attachment; filename="${filename}"`,
-    'Content-Transfer-Encoding: base64',
-    '',
-    wrap76(b64(pdfBytes)),
-    `--${boundary}--`,
-    '',
   ] : ['']).join('\r\n');
 }
 
-function mimeWithFiles({ from, fromName, to, subject, text, attachments }) {
-  const boundary = 'ff_' + Math.random().toString(36).slice(2);
+function mimeWithFiles({ from, fromName, to, subject, text, html, attachments }) {
+  const boundary = 'ff_' + Math.random().toString(36).slice(2), alt = boundary + '_alt';
   const fromHdr = fromName ? `${encHeader(fromName)} <${from}>` : from;
+  const part = (type, body) => [`Content-Type: ${type}; charset="UTF-8"`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(body)))];
   return [
     `From: ${fromHdr}`, `To: ${to}`, `Subject: ${encHeader(subject)}`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
-    `--${boundary}`, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '',
-    wrap76(b64(new TextEncoder().encode(text))),
+    `--${boundary}`,
+    ...(html ? [`Content-Type: multipart/alternative; boundary="${alt}"`, '', `--${alt}`, ...part('text/plain', text), `--${alt}`, ...part('text/html', html), `--${alt}--`, '']
+      : part('text/plain', text)),
     ...attachments.flatMap(f => [
       `--${boundary}`,
       `Content-Type: ${f.mimeType || 'application/octet-stream'}; name="${fileHdr(f.filename)}"`,
@@ -132,7 +121,23 @@ function mimeWithFiles({ from, fromName, to, subject, text, attachments }) {
   ].join('\r\n');
 }
 
-export async function sendGmail({ token, ...msg }) {
+// ── The logo at the top of every email the app sends (Setup › Logo) ──
+const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Plain text as simple HTML: line breaks kept, web links clickable. */
+export const textToHtml = text => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${
+  escHtml(text).replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, u => `<a href="${u}">${u}</a>`)}</div>`;
+/** The logo shown in emails: the franchisee's (Setup › Logo), else the standard Fun Fest logo; '' when switched off. */
+export function emailLogoUrl() {
+  if (org.details?.emailLogo === false) return '';
+  return org.details?.logoUrl || new URL('../shared/brand/fun-fest-children.jpg', import.meta.url).href;
+}
+/** The email's HTML with the logo on top. */
+export const withLogo = (html, url = emailLogoUrl(), alt = 'logo') => (url
+  ? `<div><img src="${escHtml(url)}" alt="${escHtml(alt)}" width="150" style="display:block;width:150px;max-width:150px;height:auto;border:0;margin:0 0 18px"></div>${html}`
+  : html);
+
+export async function sendGmail({ token, logo = true, ...msg }) {
+  if (logo) { const url = emailLogoUrl(); if (url) msg.html = withLogo(msg.html || textToHtml(msg.text), url, msg.fromName || 'logo'); }
   const raw = b64url(b64(new TextEncoder().encode(buildMime(msg))));
   const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',
