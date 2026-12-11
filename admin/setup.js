@@ -1,7 +1,9 @@
 // Admin › Setup: everything about a franchisee on one page, in the order a new club is set up.
 //  1 Business and clubs (admin/clubs.js): business details, default club, clubs, invoice details, forwarded
 //    payments, clock-in venues
-//  2 Connections (admin/connections.js): data sources, WordPress login, PonchoPay
+//  2 Logo: the franchisee's logo (storage bucket "brand", migration 039; orgs.details.logoUrl), shown at the top of
+//    every email the app sends (admin/gmail.js withLogo) unless switched off (orgs.details.emailLogo = false)
+//  3 Connections (admin/connections.js): data sources, WordPress login, PonchoPay
 //  3 Payments: start date, days before an order counts as missing, £ per day of credit (recon_settings)
 //  4 Staff rules (admin.js rulesCard): hours rules, age groups and ratios, rota sessions, venue radius
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
@@ -16,14 +18,15 @@ import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED,
 
 export const SECTIONS = [
   ['business', '1. Business and clubs'],
-  ['connections', '2. Connections'],
-  ['payments', '3. Payments'],
-  ['rules', '4. Staff rules'],
-  ['recruitment', '5. Recruitment'],
-  ['templates', '6. Email templates'],
-  ['send', '7. SEND emails'],
-  ['links', '8. Info links'],
-  ['locks', '9. Locked pay periods'],
+  ['logo', '2. Logo'],
+  ['connections', '3. Connections'],
+  ['payments', '4. Payments'],
+  ['rules', '5. Staff rules'],
+  ['recruitment', '6. Recruitment'],
+  ['templates', '7. Email templates'],
+  ['send', '8. SEND emails'],
+  ['links', '9. Info links'],
+  ['locks', '10. Locked pay periods'],
 ];
 
 /** The checklist at the top: [title, done, section, how]. */
@@ -83,7 +86,9 @@ export async function tabSetup(ctx) {
   // 1 Business and clubs
   await ctx.clubsTab(body('business'), s => { Object.assign(status, s); drawTop(); });
   drawTop();
-  // 2 Connections
+  // 2 Logo
+  logoCard(ctx, body('logo'));
+  // 3 Connections
   const drawConnections = async () => {
     const m = await import('./connections.js');
     body('connections').innerHTML = await m.connectionsHtml().catch(e => `<div class="card msg warn">${esc(e.message)}</div>`);
@@ -198,7 +203,7 @@ function recruitmentCard({ sb }, box, onSaved) {
 
 function templatesCard({ sb }, box) {
   box.innerHTML = `<div class="card">
-    <p class="small muted">The wording of the emails the app writes. Words in {curly brackets} are filled in for each email; you can still change each email before it is sent where the app shows it first.</p>
+    <p class="small muted">The wording of the emails the app writes. Words in {curly brackets} are filled in for each email; you can still change each email before it is sent where the app shows it first. Every email starts with your logo (Setup › Logo).</p>
     ${Object.entries(TEMPLATES).map(([k, t]) => { const cur = templateText(k); return `<details class="tpl" data-k="${k}">
       <summary><b>${esc(t.title)}</b> <span class="small muted">${esc(t.when)}</span>${cur.custom ? ' <span class="pill info">your wording</span>' : ''}</summary>
       <div class="stack" style="margin-top:.6rem">
@@ -222,4 +227,53 @@ function templatesCard({ sb }, box) {
     saveTpl(k, custom ? { subject, body } : null);
   });
   box.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => saveTpl(b.dataset.reset, null));
+}
+
+const STANDARD_LOGO = new URL('../shared/brand/fun-fest-children.jpg', import.meta.url).href;
+const LOGO_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' };
+
+function logoCard({ sb }, box) {
+  const own = org.details?.logoUrl || '', on = org.details?.emailLogo !== false;
+  box.innerHTML = `<div class="card">
+    <div style="display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap">
+      <img src="${esc(own || STANDARD_LOGO)}" alt="logo" style="width:150px;height:auto;border:1px solid var(--line);border-radius:10px;padding:.4rem;background:#fff">
+      <div class="stack" style="flex:1;min-width:240px">
+        <p class="small" style="margin:0">${own ? 'Your logo.' : 'The standard Fun Fest logo (upload your own to replace it).'}</p>
+        <label class="btn" style="cursor:pointer;align-self:flex-start;width:fit-content">⬆ Upload logo<input type="file" id="lgFile" accept="image/png,image/jpeg,image/gif" hidden></label>
+        <p class="small muted" style="margin:0">PNG, JPG or GIF, up to 1 MB. A square or wide logo works best; it shows about 150 pixels wide.</p>
+        ${own ? '<button type="button" id="lgReset" class="small" style="align-self:flex-start;width:fit-content">Use the standard Fun Fest logo</button>' : ''}
+        <label class="inline"><input type="checkbox" id="lgOn" ${on ? 'checked' : ''}> Show the logo at the top of every email the app sends</label>
+      </div>
+    </div></div>`;
+  const again = () => logoCard({ sb }, box);
+  box.querySelector('#lgFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const ext = LOGO_TYPES[f.type];
+    if (!ext) { toast('Choose a PNG, JPG or GIF picture'); return; }
+    if (f.size > 1048576) { toast('That picture is over 1 MB: make it smaller first'); return; }
+    if (!org.id) { toast('Your business isn’t loaded yet: refresh the page.'); return; }
+    const path = `${org.id}/logo-${Date.now()}.${ext}`;   // a new name each time, so emails and browsers don't show an old copy
+    const { error } = await sb.storage.from('brand').upload(path, f, { contentType: f.type, cacheControl: '31536000', upsert: false });
+    if (error) { toast(/bucket|not found/i.test(error.message) ? 'Logos aren’t set up in the database yet: run supabase/039_brand_logo.sql.' : error.message, 6000); return; }
+    const url = sb.storage.from('brand').getPublicUrl(path).data.publicUrl;
+    const old = org.details?.logoUrl;
+    const err = await saveDetails(sb, { logoUrl: url });
+    if (err) { toast(err.message); return; }
+    const oldPath = old && old.split('/brand/')[1];
+    if (oldPath) sb.storage.from('brand').remove([decodeURIComponent(oldPath)]).catch(() => {});
+    toast('Logo saved'); again();
+  };
+  box.querySelector('#lgReset')?.addEventListener('click', async () => {
+    const old = org.details?.logoUrl, oldPath = old && old.split('/brand/')[1];
+    const { logoUrl, ...rest } = org.details || {};   // eslint-disable-line no-unused-vars
+    const { error } = await sb.from('orgs').update({ details: rest }).eq('id', org.id);
+    if (error) { toast(error.message); return; }
+    await loadOrg(sb);
+    if (oldPath) sb.storage.from('brand').remove([decodeURIComponent(oldPath)]).catch(() => {});
+    toast('Back to the standard logo'); again();
+  });
+  box.querySelector('#lgOn').onchange = async e => {
+    const err = await saveDetails(sb, { emailLogo: e.target.checked });
+    toast(err ? err.message : e.target.checked ? 'Emails will start with the logo' : 'Emails will have no logo');
+  };
 }
