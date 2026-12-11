@@ -1,7 +1,8 @@
 // Email wording the app uses, editable per franchisee on Admin › Setup › Email templates (orgs.details.templates).
 // Each template has a subject and a body with {placeholders}; fillTemplate() puts the values in.
 // The defaults below are used until a franchisee changes them. Pure functions, tested in tests/templates.test.js.
-import { org, brand } from './org.js';
+import { org, brand, defaultClub } from './org.js';
+import { clubsLoaded } from './clubs.js';
 
 const INVITE_BODY = `Hi {first_name},
 
@@ -16,9 +17,7 @@ You've been added to the {brand} Hub app, which we use to record your shift time
 
 At work, tap Start shift when you arrive at the venue and End shift when you leave. Your location is only checked at those two moments.
 
-Any problems, just let me know.
-
-{brand}`;
+Any problems, just let me know.`;
 
 const APPLICATION_BODY = `Hi {first_name},
 
@@ -31,9 +30,7 @@ Please fill in our application form online:
    • No Google account? Tap "Create one" under the password box, enter {email} and choose a password, then tap the link in the confirmation email we send you
 3. Fill in the Application for Employment. You can save it and come back, then sign and send it.
 
-We'll be in touch once we've received it.
-
-{brand}`;
+We'll be in touch once we've received it.`;
 
 const REFERENCE_BODY = `Dear {referee_name},
 
@@ -44,9 +41,7 @@ As the role involves working with children, we'd be very grateful if you could c
 
 Your reference is confidential and only seen by the club's managers.
 
-Thank you for your help.
-
-{brand}`;
+Thank you for your help.`;
 
 const DBS_BODY = `Hi {first_name},
 
@@ -57,8 +52,7 @@ You can find it by signing in to your Update Service account at https://www.gov.
 
 If your subscription has lapsed, please renew it, or tell us so we can arrange a new DBS check.
 
-Thank you,
-{brand}`;
+Thank you.`;
 
 const REMINDER_BODY = `Hi {first_name},
 
@@ -69,8 +63,7 @@ Please could you update the following in the {brand} Hub app:
 Open the app here: {app_link}
 (My details and Forms tabs.)
 
-Thank you,
-{brand}`;
+Thank you.`;
 
 const INVOICE_BODY = `Dear {first_name},
 
@@ -78,18 +71,23 @@ Please find attached your invoice / payment receipt {orders} from {club}{for_chi
 
 Total paid: {total}
 
-If you need anything else, just reply to this email.
+If you need anything else, just reply to this email.`;
 
-Kind regards,
+// Added to the end of every email above (and offered in School emails); the logo goes under it (admin/gmail.js).
+// A line whose {placeholders} are all empty is left out (e.g. no phone saved → no "Phone -" line).
+const SIGNATURE_BODY = `Best regards,
 
 {signed_by}
-{signer_role}
 {club}
-{club_phone}`;
+Phone - {club_phone}
+{club_website}`;
 
 const V = { brand: 'your brand, e.g. Fun Fest', first_name: 'their first name', app_link: 'the staff app link', email: 'the email they sign in with' };
 /** key → { title, when, subject, body, vars: { name: description } } */
 export const TEMPLATES = {
+  signature: { title: 'Signature (end of every email)', when: 'added to the end of every email, above the logo', subject: '', body: SIGNATURE_BODY,
+    vars: { signed_by: 'Signed by (the club’s invoice details on Setup › Clubs)', signer_role: 'Signer’s role', club: 'the club’s full name',
+      club_phone: 'the club’s phone (else the business phone)', club_website: 'the club’s booking website' } },
   invite: { title: 'Staff invite', when: 'Staff › Invite', subject: 'Your {brand} Hub app', body: INVITE_BODY, vars: V },
   application: { title: 'Application form', when: 'Staff › Pending › Send application form', subject: '{brand}: application form', body: APPLICATION_BODY, vars: V },
   reference: { title: 'Reference request', when: 'Staff › Application & references › Request', subject: 'Reference request: {applicant}', body: REFERENCE_BODY,
@@ -100,7 +98,7 @@ export const TEMPLATES = {
     vars: { brand: V.brand, first_name: V.first_name, app_link: V.app_link, items: 'the list of things to update' } },
   invoice: { title: 'Invoice email', when: 'Invoices › Email to parent', subject: 'Invoice / payment receipt {orders} – {club}', body: INVOICE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', orders: 'e.g. #2930', club: 'the club’s full name', for_children: '“ for Sam and Ann” (empty if no names)',
-      care_dates: '“ (21st – 22nd December)” (empty if no dates)', total: 'e.g. £80.00', signed_by: 'Signed by (club’s invoice details)', signer_role: 'Signer’s role', club_phone: 'the club’s phone' } },
+      care_dates: '“ (21st – 22nd December)” (empty if no dates)', total: 'e.g. £80.00' } },
 };
 
 /** Replace {name} with vars.name; unknown placeholders are left as they are. */
@@ -114,8 +112,35 @@ export function templateText(key) {
   return { subject: own.subject?.trim() ? own.subject : t.subject, body: own.body?.trim() ? own.body : t.body, custom: !!(own.subject?.trim() || own.body?.trim()) };
 }
 
-/** { subject, text } for a template, with the values filled in ({brand} is always available). */
-export function renderTemplate(key, vars = {}) {
-  const t = templateText(key), all = { brand: brand(), ...vars };
-  return { subject: fillTemplate(t.subject, all), text: fillTemplate(t.body, all) };
+/**
+ * The values for the signature, from Setup: the club given (a club code, or a club record from the clubs table or
+ * the invoice list), else the default club; the business phone when the club has none.
+ */
+export function signatureVars(club) {
+  let c = typeof club === 'string' || club == null
+    ? clubsLoaded.find(x => x.slug === club) || clubsLoaded.find(x => x.slug === defaultClub(clubsLoaded.map(x => x.slug)))
+    : club;
+  c = c || {};
+  const d = c.details || c;   // clubs table rows keep these in details; the invoice list has them on the club
+  const site = String(c.website || c.base || '').replace(/\/+$/, '');
+  return { signed_by: d.signName || '', signer_role: d.signRole || '', club: c.name || brand(), club_phone: d.phone || org.details?.phone || '',
+    club_website: site ? site + '/' : '' };
+}
+
+/** Fill a template, leaving out lines whose placeholders are all empty. */
+function fillLines(text, vars) {
+  return String(text ?? '').split('\n').filter(line => {
+    const keys = [...line.matchAll(/\{([a-z_]+)\}/g)].map(m => m[1]).filter(k => k in vars);
+    return !keys.length || keys.some(k => String(vars[k] ?? '').trim());
+  }).map(line => fillTemplate(line, vars)).join('\n');
+}
+
+/** The signature text for a club (Setup › Email templates › Signature). */
+export const signatureText = (club, vars = {}) => fillLines(templateText('signature').body, { brand: brand(), ...signatureVars(club), ...vars }).trim();
+
+/** { subject, text } for a template, with the values filled in ({brand} is always available) and the signature at the end. */
+export function renderTemplate(key, vars = {}, club = null) {
+  const t = templateText(key), all = { brand: brand(), ...signatureVars(club), ...vars };
+  const body = fillTemplate(t.body, all).trimEnd(), sig = signatureText(club, vars);
+  return { subject: fillTemplate(t.subject, all), text: sig ? `${body}\n\n${sig}` : body };
 }

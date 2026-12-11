@@ -52,3 +52,21 @@ test('help: the club contact block', () => {
   assert.match(h, /A &amp; B Ltd/);
   assert.match(h, /tel:\+442079460000/);
 });
+
+test('signature: from the club on Setup, empty lines left out, at the end of every template email', async () => {
+  const { clubsLoaded } = await import('../shared/clubs.js');
+  const { signatureText } = await import('../shared/templates.js');
+  const club = { slug: 'kingston', name: 'Fun Fest Kingston', website: 'https://fun-fest.co.uk/kingston', details: { signName: 'Sam Owner', phone: '020 7946 0000' } };
+  clubsLoaded.push(club);
+  assert.equal(signatureText('kingston'), 'Best regards,\n\nSam Owner\nFun Fest Kingston\nPhone - 020 7946 0000\nhttps://fun-fest.co.uk/kingston/');
+  // the default club when none is given; a club with no phone or signer loses those lines
+  org.details = {};
+  club.details = {};
+  assert.equal(signatureText(), 'Best regards,\n\nFun Fest Kingston\nhttps://fun-fest.co.uk/kingston/');
+  club.details = { signName: 'Sam Owner' };
+  const m = renderTemplate('invite', { first_name: 'Jo', app_link: 'https://x/app/', email: 'jo@x.co' });
+  assert.match(m.text, /Any problems, just let me know\.\n\nBest regards,\n\nSam Owner\nFun Fest Kingston\nhttps:\/\/fun-fest\.co\.uk\/kingston\/$/);
+  // the invoice list's club record works too
+  assert.match(signatureText({ name: 'Fun Fest Hounslow', base: 'https://fun-fest.co.uk/hounslow', signName: 'Pat', phone: '0100' }), /Pat\nFun Fest Hounslow\nPhone - 0100\nhttps:\/\/fun-fest\.co\.uk\/hounslow\/$/);
+  clubsLoaded.splice(clubsLoaded.indexOf(club), 1);
+});

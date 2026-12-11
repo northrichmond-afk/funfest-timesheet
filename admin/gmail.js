@@ -121,7 +121,7 @@ function mimeWithFiles({ from, fromName, to, subject, text, html, attachments })
   ].join('\r\n');
 }
 
-// ── The logo at the top of every email the app sends (Setup › Logo) ──
+// ── The logo at the bottom of every email the app sends, under the signature (Setup › Logo) ──
 const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Plain text as simple HTML: line breaks kept, web links clickable. */
 export const textToHtml = text => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${
@@ -131,9 +131,9 @@ export function emailLogoUrl() {
   if (org.details?.emailLogo === false) return '';
   return org.details?.logoUrl || new URL('../shared/brand/fun-fest-children.jpg', import.meta.url).href;
 }
-/** The email's HTML with the logo on top. */
+/** The email's HTML with the logo at the bottom, under the signature. */
 export const withLogo = (html, url = emailLogoUrl(), alt = 'logo') => (url
-  ? `<div><img src="${escHtml(url)}" alt="${escHtml(alt)}" width="150" style="display:block;width:150px;max-width:150px;height:auto;border:0;margin:0 0 18px"></div>${html}`
+  ? `${html}<div><img src="${escHtml(url)}" alt="${escHtml(alt)}" width="150" style="display:block;width:150px;max-width:150px;height:auto;border:0;margin:18px 0 0"></div>`
   : html);
 
 export async function sendGmail({ token, logo = true, ...msg }) {

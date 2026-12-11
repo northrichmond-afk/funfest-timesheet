@@ -552,7 +552,7 @@ export function emailText(v, c) {
   const nums = String(v.number).split(/[\s,&#]+/).filter(Boolean).map(n => '#' + n).join(', ');
   const kids = v.children.length > 1 ? v.children.slice(0, -1).join(', ') + ' and ' + v.children.at(-1) : v.children[0];
   return renderTemplate('invoice', { first_name: first || 'Parent', orders: nums, club: c.name, for_children: kids ? ` for ${kids}` : '',
-    care_dates: v.careDates ? ` (${v.careDates})` : '', total: gbp(v.total), signed_by: c.signName || '', signer_role: c.signRole || '', club_phone: c.phone || '' });
+    care_dates: v.careDates ? ` (${v.careDates})` : '', total: gbp(v.total) }, c);   // c: this club, for the signature
 }
 
 function emailDialog(view, doc, name, cl) {
