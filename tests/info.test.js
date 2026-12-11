@@ -8,7 +8,7 @@ test('info: WordPress admin and orders links for each club with a website', () =
   assert.match(l[0].title, /North Richmond: WordPress admin/);
 });
 
-import { parseContacts, emailsIn, gmailComposeUrl } from '../shared/contacts.js';
+import { parseContacts, emailsIn, gmailComposeUrl, contactName, greeting, fillMessage } from '../shared/contacts.js';
 
 test('contacts: a pasted spreadsheet list is read into name, note, phone, contact and emails', () => {
   const rows = parseContacts([
@@ -21,14 +21,14 @@ test('contacts: a pasted spreadsheet list is read into name, note, phone, contac
     '',
   ].join('\n'));
   assert.equal(rows.length, 6);
-  assert.deepEqual(rows[0], { name: 'Example Primary', status: null, phone: '02080000001', contact: 'Sam', email: 'office@example.sch.uk' });
-  assert.equal(rows[1].status, 'NO ANSWER');
+  assert.deepEqual(rows[0], { name: 'Example Primary', notes: null, phone: '02080000001', contact: 'Sam', email: 'office@example.sch.uk' });
+  assert.equal(rows[1].notes, 'NO ANSWER');
   assert.equal(rows[2].name, 'Two Mail Prep');
   assert.equal(rows[2].email, 'admissions@two.example / jo@two.example');
   assert.equal(rows[3].phone, null);
-  assert.equal(rows[3].contact, 'THEY HAVE THEIR OWN CAMP');
-  assert.equal(rows[4].status, 'too far');
-  assert.equal(rows[5].contact, 'they run their own camp');
+  assert.equal(rows[3].notes, 'THEY HAVE THEIR OWN CAMP'); assert.equal(rows[3].contact, null);
+  assert.equal(rows[4].notes, 'too far');
+  assert.equal(rows[5].notes, 'they run their own camp'); assert.equal(rows[2].contact, 'Alex & Jo');
 });
 
 test('contacts: emails and the Gmail draft link', () => {
@@ -39,4 +39,14 @@ test('contacts: emails and the Gmail draft link', () => {
   assert.equal(u.searchParams.get('su'), 'Hi there');
   assert.equal(u.searchParams.get('body'), 'Line 1\nLine 2');
   assert.equal(u.searchParams.get('authuser'), 'me@club.example');
+});
+
+test('school emails: the contact name makes the greeting, and each message is filled in per school', () => {
+  assert.equal(contactName('emma or team'), 'Emma or Team');
+  assert.equal(contactName('RICHIDA & Emma'), 'Richida & Emma');
+  assert.equal(contactName('Laura/Vicky'), 'Laura and Vicky');
+  assert.equal(contactName('Lorane Gardner'), 'Lorane Gardner');
+  assert.equal(greeting('rose'), 'Dear Rose,');
+  assert.equal(greeting(''), 'Hello,');
+  assert.equal(fillMessage('{greeting}\n\nNews for {school}.', { name: 'Hill School', contact: 'kelly' }), 'Dear Kelly,\n\nNews for Hill School.');
 });
