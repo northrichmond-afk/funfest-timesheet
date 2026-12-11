@@ -3,6 +3,7 @@ import { isNative, nativePosition } from '../shared/native.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
+import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
@@ -71,9 +72,9 @@ function showLogin() {
 function showNotRegistered(email) {
   view.innerHTML = `
     <div class="card stack">
-      <h1>You're not registered with Fun Fest</h1>
+      <h1>You're not registered with Fun Fest Hub</h1>
       <p>You signed in as <strong>${esc(email)}</strong>, but this email isn't on the staff list.</p>
-      <p class="muted">Ask your manager to add this email, or sign out and use a different account.</p>
+      <p class="muted">If you signed in with the wrong account, sign out and use the email your club has for you. For help, email <a href="mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Fun Fest Hub: sign-in help')}&body=${encodeURIComponent(`I signed in as ${email} but I'm not on the staff list.`)}">${SUPPORT_EMAIL}</a>.</p>
       <button class="primary" id="so">Sign out</button>
     </div>`;
   document.getElementById('so').onclick = signOut;

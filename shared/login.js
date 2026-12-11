@@ -3,6 +3,7 @@
 import { sb, signInWithGoogle } from './supabase.js';
 import { authRedirect } from './native.js';
 import { GOOGLE_ICON, esc } from './ui.js';
+import { SUPPORT_EMAIL } from './config.js';
 
 const MIN_PASSWORD = 8;
 
@@ -129,7 +130,7 @@ export function friendlyAuthError(e) {
   if (m.includes('invalid login')) return 'Email or password is incorrect.';
   if (m.includes('not confirmed')) return "Your email isn't confirmed yet. Open the link we emailed you, then sign in.";
   if (m.includes('already registered') || m.includes('already been registered')) return 'This email already has a password. Sign in, or use "Forgot password?".';
-  if (m.includes('not on the fun fest staff list') || m.includes('not registered')) return "This email isn't on the Fun Fest staff list. Ask your manager to add it.";
+  if (m.includes('not on the fun fest staff list') || m.includes('not registered')) return `This email isn't on the Fun Fest Hub staff list. For help, email ${SUPPORT_EMAIL}.`;
   if (m.includes('rate limit') || m.includes('too many') || e?.status === 429) return 'Too many attempts. Please wait a few minutes and try again.';
   if (m.includes('password') && (m.includes('short') || m.includes('at least') || m.includes('weak'))) return `Please choose a stronger password (at least ${MIN_PASSWORD} characters).`;
   if (m.includes('same') && m.includes('password')) return 'Your new password must be different from the old one.';

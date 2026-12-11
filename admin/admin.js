@@ -1,4 +1,5 @@
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
+import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV } from '../shared/hours.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
@@ -86,7 +87,7 @@ async function boot() {
   state.me = await registerLogin();
   setRoleTitle(state.me);
   if (!state.me || state.me.role !== 'admin') {
-    view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a></div>`;
+    view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a> and use your admin account, or email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> for help.</div>`;
     document.getElementById('so').onclick = (e) => { e.preventDefault(); signOut(); };
     return;
   }
