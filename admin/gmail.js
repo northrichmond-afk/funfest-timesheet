@@ -64,8 +64,13 @@ function b64(bytes) {
 }
 const b64url = s => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-// Builds the raw MIME message (exported for tests)
-export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, filename }) {
+// A file name safe for a MIME header (quotes and line breaks removed; non-ASCII encoded)
+const fileHdr = name => encHeader(String(name || 'attachment').replace(/["\r\n\\]/g, '_'));
+
+// Builds the raw MIME message (exported for tests). Attachments: pdfBytes + filename (one PDF), or
+// attachments: [{ filename, mimeType, bytes }] (any files; the message is then sent as plain text).
+export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, filename, attachments }) {
+  if (attachments?.length) return mimeWithFiles({ from, fromName, to, subject, text, attachments });
   const boundary = 'ff_' + Math.random().toString(36).slice(2);
   const fromHdr = fromName ? `${encHeader(fromName)} <${from}>` : from;
   return [
@@ -106,6 +111,25 @@ export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, f
     `--${boundary}--`,
     '',
   ] : ['']).join('\r\n');
+}
+
+function mimeWithFiles({ from, fromName, to, subject, text, attachments }) {
+  const boundary = 'ff_' + Math.random().toString(36).slice(2);
+  const fromHdr = fromName ? `${encHeader(fromName)} <${from}>` : from;
+  return [
+    `From: ${fromHdr}`, `To: ${to}`, `Subject: ${encHeader(subject)}`, 'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
+    `--${boundary}`, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '',
+    wrap76(b64(new TextEncoder().encode(text))),
+    ...attachments.flatMap(f => [
+      `--${boundary}`,
+      `Content-Type: ${f.mimeType || 'application/octet-stream'}; name="${fileHdr(f.filename)}"`,
+      `Content-Disposition: attachment; filename="${fileHdr(f.filename)}"`,
+      'Content-Transfer-Encoding: base64', '',
+      wrap76(b64(f.bytes)),
+    ]),
+    `--${boundary}--`, '',
+  ].join('\r\n');
 }
 
 export async function sendGmail({ token, ...msg }) {
