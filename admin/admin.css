@@ -56,3 +56,8 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .rota tr.rota-kids.have td .ok { color: var(--ok); background: var(--ok-bg); }
 .rota tr.rota-kids.have td { border-bottom: 2px solid #cbd5e1; }
 #rotaPool .pool { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0; } .rota td.name .rotaOff { margin-left: .3rem; padding: 0 .4rem; }
+
+/* Club picker in the purple header strip (Admin · <club ▾>) */
+.topbar .club-pick { font: inherit; color: #fff; background: rgba(255,255,255,.16); border: 0; border-radius: 6px; padding: .2rem .5rem; margin-left: .2rem; cursor: pointer; max-width: 60vw; }
+.topbar .club-pick:hover { background: rgba(255,255,255,.28); }
+.topbar .club-pick option { color: #1f2933; background: #fff; }

@@ -16,7 +16,6 @@ import { defaultClub } from '../shared/org.js';
 import { renderTemplate } from '../shared/templates.js';
 
 const LS_CONN = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
-const LS_SEL = 'ff.invoice.selected'; // last club used
 const DB = 'ff-invoice', STORE = 'handles', DIR_KEY = 'invoiceDir';
 const FOLDER_HINT = 'your invoices folder';
 
@@ -62,7 +61,7 @@ export async function ensureConn() {
 async function saveConnToDb(user, pass) {
   try { const { sb } = await import('../shared/supabase.js'); await sb.rpc('recon_set_wp_login', { p_user: user, p_pass: pass }); } catch { /* not set up yet */ }
 }
-let clubId = (() => { try { return localStorage.getItem(LS_SEL) || ''; } catch { return ''; } })();   // set properly by setClubsFromDb
+let clubId = '';   // the club picked in the admin header (tabAdmin), set first by setClubsFromDb
 const club = (id = clubId) => ({ ...CLUBS[id], id });
 
 let current = null;           // invoice fields being edited
@@ -105,17 +104,18 @@ export function bindConnectionCard(root, redraw) {
 
 export function tabAdmin(view, dlg) {
   dialog = dlg;
+  const picked = defaultClub(Object.keys(CLUBS));   // invoices are for the club picked in the header
+  if (picked !== clubId) { clubId = picked; current = null; queue = []; }
   const c = conn();
   const cl = club();
   view.innerHTML = `
     <div class="card">
       <h2>Create an invoice</h2>
-      <p class="small muted">Choose the club and enter the booking (order) number, or paste the order's link from WordPress.
+      <p class="small muted">Enter a ${esc(cl.label || '')} booking (order) number, or paste the order's link from WordPress (to invoice another club, pick it at the top of the page).
         The details are fetched from <a href="${esc(cl.base)}/wp-admin/admin.php?page=wc-orders" target="_blank" rel="noopener">the ${esc(cl.label)} WordPress admin</a>,
         you check them, and the PDF is saved to <b>${FOLDER_HINT}</b>.</p>
       ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: <b>Setup › Connections › Website connection</b>.</div>`}
       <form id="invFind" class="toolbar">
-        <label>Club<select name="club">${Object.entries(CLUBS).map(([id, k]) => `<option value="${id}" ${id === clubId ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></label>
         <label>Invoice / order number(s)<input name="num" required placeholder="e.g. 2930 or 2930, 2926" autocomplete="off" style="width:260px"></label>
         <label>Several numbers<select name="mode">
           <option value="combined">One invoice for all</option>
@@ -138,18 +138,13 @@ export function tabAdmin(view, dlg) {
 
     <p class="small muted">Letterhead details (club name, premises, Ofsted, phone, company, signatory) are on <b>Setup › Clubs</b> (Edit the club).</p>`;
 
-  const setClub = (id) => { clubId = id; try { localStorage.setItem(LS_SEL, id); } catch { /* ignore */ } };
-  view.querySelector('#invFind [name=club]').onchange = (ev) => { setClub(ev.target.value); current = null; tabAdmin(view, dlg); };
   view.querySelector('#invFind').onsubmit = (ev) => {
     ev.preventDefault();
     const raw = ev.target.num.value, mode = ev.target.mode.value;
     const p = parseOrderList(raw, Object.keys(CLUBS));
     if (!p) return toast('Enter the order number(s), separated by commas, or paste the order link.');
     if (p.error) return toast(p.error, 6000);
-    if (p.club && p.club !== clubId) {
-      setClub(p.club); current = null; queue = []; tabAdmin(view, dlg);
-      view.querySelector('#invFind [name=num]').value = raw; view.querySelector('#invFind [name=mode]').value = mode;
-    }
+    if (p.club && p.club !== clubId) return toast(`That's a ${CLUBS[p.club]?.label || p.club} order: pick ${CLUBS[p.club]?.label || 'that club'} at the top of the page first.`, 6000);
     fetchOrders(view, p.nums, mode);
   };
 

@@ -20,9 +20,11 @@ const canPick = () => typeof window.showDirectoryPicker === 'function';
 
 export async function accidentsPane(box, ctx) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
+  const club = defaultClub(CLUB_OPTIONS.map(([k]) => k));   // only the club picked in the header
+  const onlyClub = q => (club ? q.eq('club', club) : q);
   const [{ data: unsigned, error }, { data: signed }] = await Promise.all([
-    sb.from('accident_reports').select('*').is('signed_at', null).order('occurred_at'),
-    sb.from('accident_reports').select('*').not('signed_at', 'is', null).gte('signed_at', since).order('signed_at', { ascending: false }),
+    onlyClub(sb.from('accident_reports').select('*').is('signed_at', null)).order('occurred_at'),
+    onlyClub(sb.from('accident_reports').select('*').not('signed_at', 'is', null).gte('signed_at', since)).order('signed_at', { ascending: false }),
   ]);
   if (error) {
     box.innerHTML = `<div class="card msg warn">${/accident_reports|schema cache/i.test(error.message)
@@ -298,11 +300,11 @@ async function refreshFromWebsite(club) {
 
 export async function attendancePane(box, ctx, force = false) {
   if (!CLUB_OPTIONS.length) { box.innerHTML = '<div class="card msg warn">Add your club first: <b>Setup</b> tab.</div>'; return; }
-  if (!CLUB_OPTIONS.some(([k]) => k === reg.club)) reg.club = defaultClub(CLUB_OPTIONS.map(([k]) => k));
+  const club = defaultClub(CLUB_OPTIONS.map(([k]) => k));   // the club picked in the header
+  if (club !== reg.club) { reg.club = club; reg.autoNext = true; reg.skipped = null; reg.day = isoDay(); }
   const head = `
     <div class="card">
       <div class="toolbar">
-        <label>Club<select id="rgClub">${CLUB_OPTIONS.map(([k, l]) => `<option value="${k}" ${reg.club === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Day<span class="daynav"><button type="button" id="rgPrev" title="Previous day" aria-label="Previous day">‹</button><input type="date" id="rgDay" value="${reg.day}"><button type="button" id="rgNext" title="Next day" aria-label="Next day">›</button></span></label>
         ${reg.day !== isoDay() ? '<button type="button" id="rgToday">Today</button>' : ''}
         <button id="rgReload">↻ Refresh bookings</button>
@@ -311,7 +313,6 @@ export async function attendancePane(box, ctx, force = false) {
     </div>`;
   box.innerHTML = head;
   const pick = () => { reg.autoNext = false; reg.skipped = null; };
-  box.querySelector('#rgClub').onchange = (e) => { reg.club = e.target.value; reg.autoNext = true; reg.skipped = null; reg.day = isoDay(); attendancePane(box, ctx); };
   box.querySelector('#rgDay').onchange = (e) => { pick(); reg.day = e.target.value || isoDay(); attendancePane(box, ctx); };
   const step = n => { pick(); const [y, m, d] = reg.day.split('-').map(Number); reg.day = isoDay(new Date(y, m - 1, d + n)); attendancePane(box, ctx); };
   box.querySelector('#rgPrev').onclick = () => step(-1);

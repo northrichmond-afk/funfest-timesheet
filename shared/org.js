@@ -11,11 +11,19 @@ export async function loadOrg(sb) {
   return org;
 }
 
-/** The club pages open on (Admin › Setup › Business › Default club), else the first club. */
-export function defaultClub(keys = []) {
-  const d = org.details?.defaultClub;
-  return keys.includes(d) ? d : keys[0] || '';
+// The club chosen in the admin header (Admin · <club>). Every admin page shows that club only, and emails are
+// signed with its details. Kept for this browser tab; a new tab starts on the first club in Setup's list.
+const CLUB_KEY = 'ff-club';
+let chosenClub = (() => { try { return sessionStorage.getItem(CLUB_KEY) || ''; } catch { return ''; } })();
+export function setSelectedClub(slug) {
+  chosenClub = slug || '';
+  try { sessionStorage.setItem(CLUB_KEY, chosenClub); } catch { /* storage off: kept until the page reloads */ }
 }
+/** The selected club out of keys (club codes in Setup's order), else the first one. */
+export function defaultClub(keys = []) {
+  return keys.includes(chosenClub) ? chosenClub : keys[0] || '';
+}
+export const selectedClub = defaultClub;
 /** The franchisee's own links on the Info page (Admin › Setup › Useful links): [{ title, url }]. */
 export const orgLinks = () => (Array.isArray(org.details?.links) ? org.details.links : []).filter(l => l && l.url);
 
