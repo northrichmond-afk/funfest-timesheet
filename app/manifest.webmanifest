@@ -1,6 +1,6 @@
 {
-  "name": "Fun Fest Timesheet",
-  "short_name": "Fun Fest",
+  "name": "Fun Fest Hub",
+  "short_name": "Fun Fest Hub",
   "description": "Clock in and out of your Fun Fest shifts",
   "start_url": "./",
   "scope": "./",

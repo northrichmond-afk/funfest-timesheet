@@ -1,9 +1,11 @@
-# Fun Fest Timesheet: notes for Claude Code
+# Fun Fest Hub (formerly Fun Fest Timesheet): notes for Claude Code
 
 Staff timesheet and club admin app for Vadivu Fun Fest Club Ltd (North Richmond and Hounslow), now being opened up to other Fun Fest franchisees.
 
-- **Live site:** https://northrichmond-afk.github.io/funfest-timesheet/ (staff app `/app/`, admin `/admin/`)
-- **Hosting:** GitHub Pages from this public repo, deployed by `.github/workflows/pages.yml` on every push to `main`
+- **Live site:** https://funfesthub.co.uk/ (staff app `/app/`, admin `/admin/`); each franchisee can also have a subdomain (e.g. https://northrichmond.funfesthub.co.uk/). The old address https://northrichmond-afk.github.io/funfest-timesheet/ still works during the move.
+- **Hosting:** Cloudflare Pages project `funfesthub`, built from `main` of this public repo on every push (build command copies `index.html privacy.html terms.html app admin shared referee` into `_site`). DNS for funfesthub.co.uk is on Cloudflare (registrar GoDaddy). GitHub Pages (`.github/workflows/pages.yml`, which also runs the tests) still publishes the old address.
+- **New franchisee subdomain:** add it in Cloudflare › Pages › funfesthub › Custom domains, and in Google Cloud › OAuth client › Authorised JavaScript origins (no wildcards there). Supabase's redirect list already allows `https://*.funfesthub.co.uk/**`.
+- **Links in the code are relative** (invite, referee and staff-app links follow the address the page is on); never hard-code a site address.
 - **Database:** Supabase project `xruuvtnidllhgzplxkny` (Postgres, row-level security, pg_cron)
 - **Admin account:** northrichmond@funfestholidayclub.co.uk (also the platform owner)
 
@@ -15,8 +17,8 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 2. Nothing goes live until the owner says **"push"**. Then:
    1. If the PR adds a file in `supabase/`, run it in the Supabase SQL editor first (Supabase dashboard › SQL editor, signed in as the admin account).
    2. Squash-merge the PR.
-   3. Check the "Deploy to GitHub Pages" run. If it fails (often "no artifacts"), re-run `pages.yml` with workflow_dispatch.
-   4. Check the live site (hard refresh, as browsers cache the modules).
+   3. Check the "Deploy to GitHub Pages" run (it also runs the tests). If it fails (often "no artifacts"), re-run `pages.yml` with workflow_dispatch. Cloudflare Pages builds `main` by itself.
+   4. Check the live site at https://funfesthub.co.uk/ (hard refresh, as browsers cache the modules).
 3. Keep the docs in `docs/` up to date when a plan changes.
 
 ## Code layout

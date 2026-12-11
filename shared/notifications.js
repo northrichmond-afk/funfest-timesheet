@@ -76,7 +76,7 @@ export function notificationsEmail(name, items, appUrl) {
     subject: `${brand()}: please update your staff details`,
     text: `Hi ${first},
 
-Please could you update the following in the ${brand()} Timesheet app:
+Please could you update the following in the ${brand()} Hub app:
 
 ${items.map(i => `- ${i.text}`).join('\n')}
 

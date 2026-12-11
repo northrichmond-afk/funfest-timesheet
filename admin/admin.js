@@ -1154,7 +1154,7 @@ function renderStaffList() {
 function inviteText(s) {
   return `Hi ${s.name.split(' ')[0]},
 
-You've been added to the ${brand()} Timesheet app, which we use to record your shift times.
+You've been added to the ${brand()} Hub app, which we use to record your shift times.
 
 1. On your phone, open: ${INVITE_URL}
 2. Sign in, either:
@@ -1178,7 +1178,7 @@ function inviteHTML(text) {
 function inviteSender() { return defaultSender(CLUBS); }
 
 function invite(s) {
-  const subject = `Your ${brand()} Timesheet app`;
+  const subject = `Your ${brand()} Hub app`;
   const text = inviteText(s);
   const mailto = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
   const wa = s.phone ? `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(text)}` : null;
