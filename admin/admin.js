@@ -269,13 +269,16 @@ async function todayShifts() {
 
 // ── Rota (expected shift times) ──────────────────────────────
 
-let rotaWeek = mondayOf(today());
+// The week shown on the rota survives a refresh of this tab (a new tab or window starts at this week)
+const ROTA_WEEK_KEY = 'ff-rota-week';
+let rotaWeek = (() => { try { const w = sessionStorage.getItem(ROTA_WEEK_KEY); return /^\d{4}-\d{2}-\d{2}$/.test(w || '') ? mondayOf(w) : null; } catch { return null; } })() || mondayOf(today());
 // The venue picked on the rota is remembered in this browser, so a refresh comes back to it
 const ROTA_SITE_KEY = 'ff-rota-site';
 let rotaSite = (() => { try { return localStorage.getItem(ROTA_SITE_KEY); } catch { return null; } })();
 const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); } catch { /* storage off: just not remembered */ } };
 
 async function tabRota() {
+  try { sessionStorage.setItem(ROTA_WEEK_KEY, rotaWeek); } catch { /* storage off: just not remembered */ }
   if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
   if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
   const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
