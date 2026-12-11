@@ -4,6 +4,7 @@
 import { esc } from './ui.js';
 import { brand } from './org.js';
 import { renderTemplate } from './templates.js';
+import { recText } from './recruitment.js';
 
 // [column, label, type, extra]   types: text | textarea | email | tel | date | yesno
 export const SECTIONS = [
@@ -166,7 +167,7 @@ export function detailsViewHTML(p = {}, sections = SECTIONS) {
 
 // ── Critical information (Reports › Missing info) ─────────
 
-export const REFS_RULE_FROM = '2026-09-01';
+// References are checked for staff who started on or after Setup › Recruitment's date (recText().refsFrom)
 /** Last Update Service status check said the certificate is current (no new information). */
 export const dbsCurrent = (p = {}) => p.dbs_status === 'BLANK_NO_NEW_INFO' || p.dbs_status === 'NON_BLANK_NO_NEW_INFO';
 
@@ -189,9 +190,10 @@ export function criticalIssues(p = {}, docs = 0, todayIso = new Date().toISOStri
   else if (!p.dbs_expiry_date && !p.dbs_update_service_number && p.dbs_issue_date && threeYears(p.dbs_issue_date) < todayIso) {
     out.push({ key: 'expired', text: `DBS over 3 years old (issued ${p.dbs_issue_date}), not on Update Service` });
   }
-  if (p.start_date && p.start_date >= REFS_RULE_FROM) {
+  const R = recText(), need = Math.min(3, R.refsNeeded);   // three reference ticks on the staff record
+  if (p.start_date && p.start_date >= R.refsFrom) {
     const got = [p.ref1_received, p.ref2_received, p.ref3_received].filter(Boolean).length;
-    if (got < 3) out.push({ key: 'refs', text: `${got} of 3 references received${docs ? ` (${docs} reference file${docs === 1 ? '' : 's'} uploaded)` : ''}` });
+    if (got < need) out.push({ key: 'refs', text: `${got} of ${need} references received${docs ? ` (${docs} reference file${docs === 1 ? '' : 's'} uploaded)` : ''}` });
   }
   return out;
 }

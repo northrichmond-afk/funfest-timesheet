@@ -1,7 +1,7 @@
 // Clubs come from the database (table `clubs`, migration 018). The rest of the app still uses the
 // lists it always has (SITES, CLUB_OPTIONS, CLUBS); loadClubs() fills them in place from the table,
-// so every page that imported them sees the clubs in the database. Without the table (or offline)
-// the built-in North Richmond / Hounslow values stay.
+// so every page that imported them sees the clubs in the database. There are no built-in clubs: until the
+// clubs load (or for a franchisee with none yet) the lists are empty.
 import { SITES, SITE_URLS, setForwarders } from './recon.js';
 import { CLUB_OPTIONS } from './accidents.js';
 

@@ -1311,7 +1311,7 @@ function editSite(s, after = tabSites) {
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>${s.id ? 'Edit venue' : 'Add venue'}</h2>
-      <label>Name<input name="name" value="${esc(s.name || '')}" required placeholder="e.g. North Richmond"></label>
+      <label>Name<input name="name" value="${esc(s.name || '')}" required placeholder="e.g. St Mary’s school hall"></label>
       <label>Address<input name="address" value="${esc(s.address || '')}"></label>
       ${CLUB_OPTIONS.length ? `<label>Club<select name="club_slug">${CLUB_OPTIONS.map(([k, l]) => `<option value="${k}" ${s.club_slug === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
       <div class="row">

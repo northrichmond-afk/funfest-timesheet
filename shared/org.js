@@ -31,9 +31,9 @@ export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.d
 export const brand = () => org.brand || 'Fun Fest';
 /** For file names, e.g. "funfest". */
 export const fileBrand = () => brand().toLowerCase().replace(/[^a-z0-9]+/g, '') || 'club';
-/** Default Gmail address emails are sent from: the business's, else a club's, else the old North Richmond setting. */
+/** Default Gmail address emails are sent from: the business's (Setup › Business), else a club's invoice sender. */
 export function defaultSender(clubs = {}) {
   if (org.details?.sendFrom) return org.details.sendFrom;
   for (const c of Object.values(clubs)) if (c?.sendFrom) return c.sendFrom;
-  try { return JSON.parse(localStorage.getItem('ff.invoice.club.northrichmond'))?.sendFrom || ''; } catch { return ''; }
+  return '';
 }

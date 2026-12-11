@@ -215,8 +215,8 @@ export function parseOrderList(text, clubIds = []) {
   return { club, nums: [...new Set(nums)] };
 }
 
-// "INVOICE_5735_NorthRichmond.pdf" (same pattern as the existing invoices in the FunFest/Invoice folder)
-export function invoiceFileName(number, club = 'NorthRichmond') {
+// "INVOICE_5735_<club file tag>.pdf", e.g. INVOICE_5735_Kingston.pdf (the tag is set per club on Setup › Clubs)
+export function invoiceFileName(number, club = 'Club') {
   const n = String(number).split(/[^\w-]+/).filter(Boolean).join('_');
   return `INVOICE_${n}_${club.replace(/[^\w-]+/g, '')}.pdf`;
 }
