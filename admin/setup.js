@@ -215,13 +215,13 @@ function recruitmentCard({ sb }, box, onSaved) {
 
 function templatesCard({ sb }, box) {
   box.innerHTML = `<div class="card">
-    <p class="small muted">The wording of the emails the app writes. Words in {curly brackets} are filled in for each email; you can still change each email before it is sent where the app shows it first. Every email starts with your logo (Setup › Logo).</p>
+    <p class="small muted">The wording of the emails the app writes. Words in {curly brackets} are filled in for each email; you can still change each email before it is sent where the app shows it first. Every email ends with the signature below, then your logo (Setup › Logo). The signature fills in from each club’s details on Setup › Clubs (Signed by, phone, website).</p>
     ${Object.entries(TEMPLATES).map(([k, t]) => { const cur = templateText(k); return `<details class="tpl" data-k="${k}">
       <summary><b>${esc(t.title)}</b> <span class="small muted">${esc(t.when)}</span>${cur.custom ? ' <span class="pill info">your wording</span>' : ''}</summary>
       <div class="stack" style="margin-top:.6rem">
-        <label>Subject<input name="subject" value="${esc(cur.subject)}"></label>
-        <label>Message<textarea name="body" rows="12" style="font-family:inherit">${esc(cur.body)}</textarea></label>
-        <p class="small muted" style="margin:0">${Object.entries({ brand: 'your brand', ...t.vars }).map(([v, d]) => `<code>{${v}}</code> ${esc(d)}`).join(' · ')}</p>
+        ${k === 'signature' ? '<input type="hidden" name="subject" value="">' : `<label>Subject<input name="subject" value="${esc(cur.subject)}"></label>`}
+        <label>${k === 'signature' ? 'Signature' : 'Message'}<textarea name="body" rows="${k === 'signature' ? 7 : 12}" style="font-family:inherit">${esc(cur.body)}</textarea></label>
+        <p class="small muted" style="margin:0">${Object.entries({ brand: 'your brand', ...t.vars }).map(([v, d]) => `<code>{${v}}</code> ${esc(d)}`).join(' · ')}${k === 'signature' ? '' : ' · the signature is added at the end'}</p>
         <div class="row"><button type="button" class="primary" data-save="${k}">Save</button><button type="button" data-reset="${k}">Back to the standard wording</button></div>
       </div></details>`; }).join('')}
   </div>`;

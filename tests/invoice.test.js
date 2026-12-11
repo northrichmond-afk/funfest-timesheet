@@ -169,7 +169,7 @@ test('gmail: a message with chosen files attaches each one', async () => {
   assert.match(m, /JVBERg==/);
 });
 
-test('gmail: the logo goes at the top of each email, and an invoice keeps its PDF with the HTML part', async () => {
+test('gmail: the logo goes at the bottom of each email, and an invoice keeps its PDF with the HTML part', async () => {
   const { buildMime, withLogo, textToHtml, emailLogoUrl } = await import('../admin/gmail.js');
   const { org } = await import('../shared/org.js');
   org.details = {};
@@ -180,7 +180,7 @@ test('gmail: the logo goes at the top of each email, and an invoice keeps its PD
   assert.equal(emailLogoUrl(), '');
   org.details = {};
   const html = withLogo(textToHtml('Dear Alex,\nSee https://example.com/a.'), 'https://l.example/logo.png', 'Fun Fest');
-  assert.match(html, /^<div><img src="https:\/\/l\.example\/logo\.png" alt="Fun Fest"/);
+  assert.match(html, /<\/div><div><img src="https:\/\/l\.example\/logo\.png" alt="Fun Fest"[^>]*><\/div>$/);
   assert.match(html, /<a href="https:\/\/example\.com\/a">/);
   const m = buildMime({ from: 'a@b.co', to: 'c@d.co', subject: 'Invoice', text: 'Dear Alex,', html, pdfBytes: new Uint8Array([37, 80, 68, 70]), filename: 'INVOICE_1_X.pdf' });
   assert.match(m, /multipart\/mixed[\s\S]*multipart\/alternative[\s\S]*text\/plain[\s\S]*text\/html[\s\S]*application\/pdf; name="INVOICE_1_X\.pdf"/);

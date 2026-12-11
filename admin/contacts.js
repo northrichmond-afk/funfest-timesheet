@@ -7,6 +7,7 @@ import { sb } from '../shared/supabase.js';
 import { emailsIn, parseContacts, gmailComposeUrl, greeting, fillMessage } from '../shared/contacts.js';
 import { gmailToken, sendGmail } from './gmail.js';
 import { brand, defaultSender } from '../shared/org.js';
+import { signatureText } from '../shared/templates.js';
 import { CLUBS } from './invoice.js';
 
 // ── School emails ──
@@ -158,7 +159,7 @@ function writeEmail(dlg, to, done) {
     ${to.length > 1 ? '<p class="small muted" style="margin:0">Each school gets its own email (no one sees the other addresses), starting with its own “Dear …” line.</p>' : ''}
     <p class="small muted" style="margin:0">From: ${from ? esc(from) : 'the Google account you choose'} (through Gmail)</p>
     <label>Subject<input name="subject" required></label>
-    <label>Message<textarea name="text" rows="10">${esc(`{greeting}\n\n\n\nKind regards,\n${brand()}`)}</textarea></label>
+    <label>Message<textarea name="text" rows="12">${esc(`{greeting}\n\n\n\n${signatureText()}`)}</textarea></label>
     <p class="small muted" style="margin:-.4rem 0 0"><code>{greeting}</code> becomes “Dear &lt;contact&gt;,” for each school (“Hello,” when there is no contact); <code>{school}</code> becomes the school’s name.</p>
     <details class="small"><summary>Preview for ${esc(to[0].row.name)}</summary><pre class="apPrev" style="white-space:pre-wrap;font:inherit;margin:.4rem 0"></pre></details>
     <label>Attachments<input type="file" name="files" multiple></label>
