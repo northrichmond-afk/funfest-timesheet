@@ -22,10 +22,11 @@ const normSite = u => { let s = String(u || '').trim(); if (s && !/^https?:\/\//
 export async function tabClubs(ctx) {
   const { sb, view } = ctx;
   await ctx.loadRef();
-  const [{ data: clubs, error }, { data: org }, { data: wpSaved }] = await Promise.all([
+  const [{ data: clubs, error }, { data: org }, { data: wpSaved }, { data: deletions }] = await Promise.all([
     sb.from('clubs').select('*').order('sort').order('name'),
     sb.from('orgs').select('*').maybeSingle(),
     sb.rpc('recon_wp_login_saved'),
+    sb.from('data_deletions').select('*').order('at', { ascending: false }),
   ]);
   if (error) { view.innerHTML = `<div class="card msg bad">${esc(error.message)}</div>`; return; }
   const sites = ctx.state.sites;
@@ -47,7 +48,7 @@ export async function tabClubs(ctx) {
       return `<div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
           <h2 style="margin:0">${esc(c.name)} ${c.active ? '' : '<span class="pill bad">Inactive</span>'}</h2>
-          <div class="actions"><button data-test="${esc(c.slug)}">🔌 Test connection</button><button data-edit="${esc(c.slug)}">Edit</button></div>
+          <div class="actions"><button data-test="${esc(c.slug)}">🔌 Test connection</button><button data-edit="${esc(c.slug)}">Edit</button><button class="danger" data-delclub="${esc(c.slug)}">🗑 Delete club data</button></div>
         </div>
         <div class="small" style="margin:.4rem 0">
           Website: <a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a> ·
@@ -72,6 +73,13 @@ export async function tabClubs(ctx) {
     </div>` : ''}
 
     <p><button class="primary" id="addClub">+ Add club</button></p>
+    ${deletions?.length ? `<div class="card"><h3>Deleted clubs</h3>
+      <p class="small muted">A permanent record of club data deleted here: it can’t be changed or removed.</p>
+      <div class="table-wrap"><table><tr><th>When</th><th>Club</th><th>Deleted by</th><th>What was deleted</th></tr>
+      ${deletions.map(x => `<tr><td class="small" style="white-space:nowrap">${esc(new Date(x.at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}</td>
+        <td>${esc(x.target_name || x.target)}</td><td class="small">${esc(x.by_name || '')}${x.by_email ? `<br>${esc(x.by_email)}` : ''}</td>
+        <td class="small">${esc(countsText(x.counts) || 'nothing else')}</td></tr>`).join('')}
+      </table></div></div>` : ''}
     <p class="muted small">Staff can only start a shift within a venue’s radius. ${defaultRadius()} m suits most schools and halls; increase it for large sites or poor GPS.</p>`;
 
   const reload = async () => { setClubsFromDb(await loadClubs(sb)); tabClubs(ctx); };
@@ -80,6 +88,7 @@ export async function tabClubs(ctx) {
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editClub(ctx, clubs.find(c => c.slug === b.dataset.edit), clubs, reload));
   view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: defaultRadius(), active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
   view.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => ctx.editSite(sites.find(s => s.id === b.dataset.ed), () => tabClubs(ctx)));
+  view.querySelectorAll('[data-delclub]').forEach(b => b.onclick = () => deleteClub(ctx, clubs.find(c => c.slug === b.dataset.delclub)));
   view.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
     const out = view.querySelector(`#test-${CSS.escape(b.dataset.test)}`);
     out.innerHTML = '<span class="muted">Testing…</span>'; b.disabled = true;
@@ -88,6 +97,42 @@ export async function tabClubs(ctx) {
     out.innerHTML = error ? `<span class="msg bad">${esc(error.message)}</span>`
       : `<span class="pill ${data.ok ? 'ok' : 'bad'}">${data.ok ? '✓' : '✗'}</span> ${esc(data.message)}`;
   });
+}
+
+/** "2 venues, 120 website orders, …" from the counts the database returns (pure, tested). */
+export function countsText(counts) {
+  return Object.entries(counts || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(', ');
+}
+
+/** Delete all of one club's data, after the admin types the 6-digit code the database made for them. */
+async function deleteClub(ctx, c) {
+  const { dlg, sb } = ctx;
+  const { data: p, error } = await sb.rpc('admin_club_delete_preview', { p_slug: c.slug });
+  if (error) return toast(/function|schema cache/i.test(error.message) ? 'Run supabase/043_delete_club_data.sql in Supabase first' : error.message);
+  const what = countsText(p.counts);
+  dlg.innerHTML = `<form method="dialog" class="stack">
+    <h2>Delete all data for ${esc(c.name)}?</h2>
+    <div class="msg bad">This permanently deletes the club and everything that belongs to it. It can’t be undone.</div>
+    <p class="small"><b>Will be deleted:</b> the club, ${esc(what || 'no other data')}.</p>
+    <p class="small muted">Kept: staff records and their files, school emails, useful links, bank statement lines and the other clubs. Staff linked to this club’s venues lose that link. A record of this deletion, with your name and the time, is kept permanently.</p>
+    <p>To confirm, type this code: <b style="font-size:1.6rem;letter-spacing:.3rem;font-family:monospace">${esc(p.code)}</b></p>
+    <label>Code<input name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required></label>
+    <p class="small muted">The code works for 10 minutes.</p>
+    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="danger" value="ok" id="delGo" disabled>Delete ${esc(c.label || c.name)} permanently</button></div>
+  </form>`;
+  dlg.showModal();
+  const form = dlg.querySelector('form'), go = dlg.querySelector('#delGo'), inp = form.elements.code;
+  inp.oninput = () => { go.disabled = inp.value.trim() !== p.code; };
+  form.onsubmit = async ev => {
+    if (ev.submitter?.value !== 'ok') return;
+    ev.preventDefault(); go.disabled = true; go.textContent = 'Deleting…';
+    const { error: e } = await sb.rpc('admin_delete_club', { p_slug: c.slug, p_code: inp.value.trim() });
+    if (e) { go.textContent = `Delete ${c.label || c.name} permanently`; go.disabled = false; return toast(e.message); }
+    dlg.close();
+    try { if (sessionStorage.getItem('ff-club') === c.slug) sessionStorage.removeItem('ff-club'); } catch { /* no storage */ }
+    toast(`${c.name} and its data deleted`);
+    setTimeout(() => location.reload(), 800);
+  };
 }
 
 function venueRow(s) {
