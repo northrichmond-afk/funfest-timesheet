@@ -1,4 +1,5 @@
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
+import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV } from '../shared/hours.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
@@ -86,7 +87,7 @@ async function boot() {
   state.me = await registerLogin();
   setRoleTitle(state.me);
   if (!state.me || state.me.role !== 'admin') {
-    view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a></div>`;
+    view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a> and use your admin account, or email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> for help.</div>`;
     document.getElementById('so').onclick = (e) => { e.preventDefault(); signOut(); };
     return;
   }
@@ -1154,7 +1155,7 @@ function renderStaffList() {
 function inviteText(s) {
   return `Hi ${s.name.split(' ')[0]},
 
-You've been added to the ${brand()} Timesheet app, which we use to record your shift times.
+You've been added to the ${brand()} Hub app, which we use to record your shift times.
 
 1. On your phone, open: ${INVITE_URL}
 2. Sign in, either:
@@ -1178,7 +1179,7 @@ function inviteHTML(text) {
 function inviteSender() { return defaultSender(CLUBS); }
 
 function invite(s) {
-  const subject = `Your ${brand()} Timesheet app`;
+  const subject = `Your ${brand()} Hub app`;
   const text = inviteText(s);
   const mailto = `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
   const wa = s.phone ? `https://wa.me/${s.phone.replace(/\D/g, '').replace(/^0/, '44')}?text=${encodeURIComponent(text)}` : null;

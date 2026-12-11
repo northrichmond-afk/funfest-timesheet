@@ -149,3 +149,13 @@ table.formgrid td input { width: 100%; min-width: 120px; }
 .formview table { width: 100%; border-collapse: collapse; margin: .3rem 0; }
 .formview th, .formview td { border: 1px solid var(--line, #ddd); padding: .3rem .5rem; text-align: left; vertical-align: top; }
 .formview th { width: 32%; background: #f7f5fb; }
+
+/* "? Help" menu in the top bar (shared/help.js) */
+.help-menu { display: inline-block; position: relative; margin-right: .4rem; }
+.help-menu > summary { list-style: none; cursor: pointer; display: inline-block; background: rgba(255,255,255,.16); color: #fff; border-radius: 8px; padding: .3rem .8rem; font-family: var(--font-nav); font-weight: 600; }
+.help-menu > summary::-webkit-details-marker { display: none; }
+.help-menu > summary:hover, .help-menu[open] > summary { background: rgba(255,255,255,.28); }
+.help-pop { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 50; min-width: 250px; background: #fff; color: #222; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: .8rem .9rem; display: flex; flex-direction: column; gap: .45rem; font-family: inherit; font-weight: normal; text-align: left; }
+.help-pop a { color: var(--purple); font-weight: 600; text-decoration: none; }
+.help-pop a:hover { text-decoration: underline; }
+.help-pop .small { color: #666; }

@@ -101,7 +101,7 @@ export function connectionCard() {
         <label>WordPress username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
         <label>Application password (or consumer secret <code>cs_…</code>)<input name="pass" type="password" value="${esc(c.pass)}" autocomplete="new-password" required></label>
         <p class="small muted">To get an application password: WordPress admin › <b>Users › Profile</b> › <b>Application Passwords</b>,
-          name it “Fun Fest Timesheet”, click <i>Add</i> and paste the code here. It's saved only in this browser on this computer.
+          name it “Fun Fest Hub”, click <i>Add</i> and paste the code here. It's saved only in this browser on this computer.
           Alternatively WooCommerce › Settings › Advanced › REST API › Add key with <b>Read</b> permission.</p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save &amp; test</button><button type="button" id="connForget">Forget</button></div>
       </form>

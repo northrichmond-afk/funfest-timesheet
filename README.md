@@ -1,9 +1,10 @@
-# Fun Fest Timesheet
+# Fun Fest Hub (formerly Fun Fest Timesheet)
 
 Staff clock in and out on their phones. The app checks they're at the venue using GPS. Admins plan shifts, correct times, and download hours for payroll.
 
-- **Staff app:** https://northrichmond-afk.github.io/funfest-timesheet/app/ (this link is used in staff invites)
-- **Admin:** https://northrichmond-afk.github.io/funfest-timesheet/admin/ (sign in as northrichmond@funfestholidayclub.co.uk)
+- **Staff app:** https://funfesthub.co.uk/app/ (invite links use the address the admin page is on)
+- **Admin:** https://funfesthub.co.uk/admin/ (sign in as northrichmond@funfestholidayclub.co.uk)
+- **Hosting:** Cloudflare Pages (see CLAUDE.md); the old GitHub Pages address still works during the move.
 
 ## What's in here
 
@@ -100,7 +101,7 @@ npm test             # hours calculation tests
 
 Choose the club (North Richmond or Hounslow), type one or more booking (order) numbers separated by commas, or paste the order's WordPress link, and the app fetches it from that club's WordPress/WooCommerce site, shows the details for checking, and saves `INVOICE_<number>_NorthRichmond.pdf` / `INVOICE_<number>_Hounslow.pdf` in the chosen folder (iCloud Drive › FunFest › Invoice). With several numbers, choose **One invoice for all** (e.g. `INVOICE_5882_5946_Hounslow.pdf`) or **Separate invoices** (checked and saved one after another).
 
-- **One-time connection:** in WordPress admin go to **Users › Profile › Application Passwords**, add one called "Fun Fest Timesheet", then paste your WordPress username and that password into **Invoices › Website connection**. The same login works for every club site. It's stored only in that browser on that computer, never in this repo or the database.
+- **One-time connection:** in WordPress admin go to **Users › Profile › Application Passwords**, add one called "Fun Fest Hub", then paste your WordPress username and that password into **Invoices › Website connection**. The same login works for every club site. It's stored only in that browser on that computer, never in this repo or the database.
 - **Save folder:** click **Choose folder…** once and pick iCloud Drive › FunFest › Invoice. This needs Chrome or Edge on the Mac; Safari and phones download the PDF instead.
 - Parent and child details are not stored by the timesheet app; they only go into the PDF.
 - Letterhead details (address, Ofsted number, signatory) can be changed per club under **Invoice letterhead details** (North Richmond Ofsted 2818035, Hounslow Ofsted 2909023).

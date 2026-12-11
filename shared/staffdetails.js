@@ -223,7 +223,7 @@ export function renewalRequestEmail(name, appUrl) {
 
 Please could you let us know when your DBS Update Service subscription is due for renewal (its expiry date)?
 
-You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the ${brand()} Timesheet app under My details › DBS:
+You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the ${brand()} Hub app under My details › DBS:
 ${appUrl}
 
 If your subscription has lapsed, please renew it, or tell us so we can arrange a new DBS check.
