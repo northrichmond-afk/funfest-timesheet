@@ -34,8 +34,9 @@ const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'staff', 'form
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
-// Staff app link used in invites and application emails
-const INVITE_URL = 'https://northrichmond-afk.github.io/funfest-timesheet/app/';
+// Staff app link used in invites and application emails: the staff app on the address this admin page is on
+// (e.g. https://funfesthub.co.uk/app/ or a franchisee's subdomain)
+const INVITE_URL = APP_URL;
 
 const state = { me: null, staff: [], sites: [], settings: {}, tab: 'today' };
 // Staff search on the Today page (kept when the page re-renders)

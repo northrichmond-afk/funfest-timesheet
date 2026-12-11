@@ -3,7 +3,7 @@
 //
 // Google Cloud setup (once): Gmail API enabled on the project that owns GOOGLE_CLIENT_ID,
 // scope https://www.googleapis.com/auth/gmail.send added to the OAuth consent screen, and
-// https://northrichmond-afk.github.io listed under Authorised JavaScript origins.
+// every address the app is served from (e.g. https://funfesthub.co.uk) listed under Authorised JavaScript origins.
 
 import { GOOGLE_CLIENT_ID } from '../shared/config.js';
 
