@@ -304,11 +304,11 @@ async function tabRota() {
   const need = (d, sess) => { const k = kids[d]; return k ? AGE_GROUPS.reduce((n, g) => n + staffNeeded(k[g][sess], RATIO[g]), 0) : 0; };
   // one row per age group, each day showing "AM / PM"
   const ampm = (am, pm) => `<span class="am">${am}</span><span class="sep">/</span><span class="pm">${pm}</span>`;
-  const kidRow = g => `<tr class="rota-kids"><td colspan="2">Kids ${g} <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(kids[d]?.[g].am ?? 0, kids[d]?.[g].pm ?? 0)}</td>`).join('')}</tr>`;
+  const kidRow = g => `<tr class="rota-kids"><td>Kids ${g} <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(kids[d]?.[g].am ?? 0, kids[d]?.[g].pm ?? 0)}</td>`).join('')}</tr>`;
   const kidsGrid = club && Object.keys(kids).length ? `
         ${AGE_GROUPS.map(kidRow).join('')}
-        <tr class="rota-kids need"><td colspan="2" title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
-        <tr class="rota-kids have"><td colspan="2" title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
+        <tr class="rota-kids need"><td title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Settings), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
+        <tr class="rota-kids have"><td title="Staff on the rota below working that session (AM: starting before 12:00, PM: finishing after 13:30)">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
 
   view.innerHTML = `
     <div class="card">
@@ -329,13 +329,13 @@ async function tabRota() {
       <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
-        <tr><th>Staff</th><th>Break</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
+        <tr><th>Staff</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
         ${kidsGrid}
         ${people.map(p => {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
           return `<tr data-staff="${p.id}" ${plannedHere(p) ? '' : 'hidden'}><td class="name">${esc(p.name)}
-              <button type="button" class="small rotaOff" title="Take ${esc(p.name)} off this week's rota at this venue (clears their times here; saved when you press Save rota)">✕</button></td>
-            <td><input type="number" class="brk" min="0" value="${anyBreak ?? state.settings.default_break ?? 30}" style="width:64px"></td>
+              <button type="button" class="small rotaOff" title="Take ${esc(p.name)} off this week's rota at this venue (clears their times here; saved when you press Save rota)">✕</button>
+              <input type="hidden" class="brk" value="${anyBreak ?? state.settings.default_break ?? 30}"></td>
             ${days.map(d => {
               const pl = planOf(p.id, d);
               if (pl && pl.site_id !== rotaSite) return `<td><div class="other">${esc(siteName(pl.site_id))}<br>${pl.expected_start.slice(0,5)}–${pl.expected_end.slice(0,5)}</div></td>`;
