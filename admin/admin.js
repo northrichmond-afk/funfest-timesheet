@@ -53,7 +53,7 @@ const mondayOf = d => { const t = new Date(d + 'T12:00:00Z'); return addDays(d, 
 const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const rangeTs = (from, to) => [londonDateTime(from, '00:00').toISOString(), londonDateTime(addDays(to, 1), '00:00').toISOString()];
 const staffName = id => (state.allStaff || state.staff).find(s => s.id === id)?.name || '—';
-const siteName = id => state.sites.find(s => s.id === id)?.name || '—';
+const siteName = id => (state.allSites || state.sites).find(s => s.id === id)?.name || '—';
 const siteOptions = (sel, blank = false) =>
   (blank ? '<option value="">All venues</option>' : '') +
   state.sites.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('');
@@ -780,7 +780,8 @@ function entryForm(title, e = {}, withStaff = false) {
       ${withStaff ? `<div class="row">
           <label>Staff<select name="staff" required>${staffOptions(null)}</select></label>
           <label>Venue<select name="site" required>${siteOptions(null)}</select></label></div>`
-        : `<p class="muted">${esc(staffName(e.staff_id))} · ${esc(siteName(e.site_id))}</p>`}
+        : `<p class="muted">${esc(staffName(e.staff_id))}</p>
+          <label>Venue<select name="site" required>${allSiteOptions(e.site_id)}${e.site_id && !state.allSites.some(v => v.id === e.site_id) ? `<option value="${e.site_id}" selected>${esc(siteName(e.site_id))}</option>` : ''}</select></label>`}
       <div class="row">
         <label>Start date<input type="date" name="sd" value="${sd}" required></label>
         <label>Start time<input type="time" name="st" value="${e.actual_start ? localTime(e.actual_start) : ''}" required></label>
@@ -802,7 +803,7 @@ function readTimes(f) {
 }
 
 function editEntry(e, after) {
-  dlg.innerHTML = entryForm('Edit shift times', e);
+  dlg.innerHTML = entryForm('Edit shift', e);
   dlg.showModal();
   dlg.querySelector('form').onsubmit = async (ev) => {
     if (ev.submitter?.value !== 'ok') return;
@@ -810,7 +811,13 @@ function editEntry(e, after) {
     const f = new FormData(ev.target);
     const [s, en] = readTimes(f);
     try {
-      await rpc('admin_update_entry', { p_entry: e.id, p_start: s, p_end: en, p_reason: f.get('reason') });
+      const site = f.get('site');
+      if (site && site !== e.site_id) {   // venue changed (migration 041); recorded in the history with the reason
+        try { await rpc('admin_set_entry_site', { p_entry: e.id, p_site: site, p_reason: f.get('reason') }); }
+        catch (x) { throw /admin_set_entry_site|schema cache|function/i.test(x.message) ? new Error('Changing the venue needs supabase/041_entry_venue.sql run in Supabase first') : x; }
+      }
+      const timesChanged = s !== new Date(e.actual_start).toISOString() || (en || null) !== (e.actual_end ? new Date(e.actual_end).toISOString() : null);
+      if (timesChanged || !site || site === e.site_id) await rpc('admin_update_entry', { p_entry: e.id, p_start: s, p_end: en, p_reason: f.get('reason') });
       dlg.close(); toast('Saved'); after();
     } catch (x) { document.getElementById('dlgErr').innerHTML = `<div class="msg bad">${esc(x.message)}</div>`; }
   };
