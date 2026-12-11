@@ -14,19 +14,19 @@ let contactSearch = '';
 const picked = new Set();          // ticked recipients: "<contact id>|<email>" (kept while the page re-renders)
 const MAX_FILES_MB = 20;           // Gmail's limit is 25 MB per message, files grow by a third when sent
 
-export async function contactsCard(box, dlg) {
+export async function contactsCard(box, dlg, { heading = true } = {}) {   // heading: false when the page shows its own
   const { data, error } = await sb.from('useful_contacts').select('*').order('name');
   if (error) {
-    box.innerHTML = `<h2>School emails</h2><div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
+    box.innerHTML = `${heading ? '<h2>School emails</h2>' : ''}<div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
       ? 'Not set up in the database yet: run <code>supabase/029_useful_contacts.sql</code> in Supabase.' : esc(error.message)}</div>`;
     return;
   }
   const rows = data || [];
   const notesOf = r => [r.notes, r.status].filter(Boolean).join('; ');   // status: older rows, before migration 036
-  const again = () => contactsCard(box, dlg);
+  const again = () => contactsCard(box, dlg, { heading });
   for (const k of [...picked]) { const [id, em] = k.split('|'); if (!rows.some(r => r.id === id && emailsIn(r.email).includes(em))) picked.delete(k); }
   box.innerHTML = `
-    <h2>School emails</h2>
+    ${heading ? '<h2>School emails</h2>' : ''}
     <div class="toolbar">
       <label>Search<input type="search" id="cSearch" value="${esc(contactSearch)}" placeholder="School, contact, notes, email…"></label>
       <button class="primary" id="cWrite" disabled>✉ Email selected</button>
