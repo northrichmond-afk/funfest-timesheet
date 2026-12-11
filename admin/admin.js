@@ -12,6 +12,7 @@ import { setHelpContact } from '../shared/help.js';
 import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
+import { tabHistory } from './history.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
@@ -201,7 +202,7 @@ function go(tab) {
   view.innerHTML = '<p class="center muted">Loading…</p>';
   renderClubPicker();   // Setup may have added, renamed or removed a club
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Today ────────────────────────────────────────────────────
