@@ -13,6 +13,8 @@ import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
 import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
+import { loadAutopay, autopayCard } from './autopay.js';
+import { autopayUses } from '../shared/autopay.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
@@ -25,7 +27,7 @@ const gbp = v => '£' + Number(v || 0).toLocaleString('en-GB', { minimumFraction
 const addDays = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const SCHEME = { card: 'Card', 'tax-free-childcare': 'Tax-Free Childcare', 'childcare-voucher': 'Voucher' };
 
-const filter = { site: '', status: 'problems', q: '', bank: '', view: 'orders' };   // view: 'orders' or 'credits'
+const filter = { site: '', status: 'problems', q: '', bank: '', view: 'orders' };   // view: 'orders', 'credits' or 'autopay'
 
 // Bank search: plain text matches anywhere ("WIG" finds "NATIONAL SAVINGS A SWIG97510");
 // * = any characters, ? = one character; a number also matches the amount
@@ -400,10 +402,14 @@ export async function tabPayments(ctx) {
     const cr = await loadCredits();
     data.credits = cr.entries; data.creditsError = cr.error;
     data.creditUses = creditUses(cr.entries);
+    // Bright Horizons AutoPay reports (Payments › AutoPay); [] until migration 035 is run
+    const ap = await loadAutopay();
+    data.autopayLines = ap.lines; data.autopayError = ap.error;
+    data.autopay = autopayUses(ap.lines);
     data.send = await loadSendRequests().catch(() => new Map());   // SEND bookings (children who may need extra support)
   } catch (e) { view.innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; return; }
 
-  const res = reconcile(data, { from, graceDays: settings.grace_days });
+  const res = reconcile(data, { from, graceDays: settings.grace_days, autopayUnlinked: (data.autopayLines || []).filter(l => l.order_id == null).reduce((a, l) => a + l.amount, 0) });
   render(view, settings, data, res);
 
   // read the bank folder automatically when Chrome still has permission
@@ -448,7 +454,8 @@ function render(view, settings, data, res) {
     ...(r.from.length ? [`<div class="muted">Paid on the earlier booking ${r.from.map(o => '#' + esc(o.number)).join(', ')} (changed booking)</div>`] : []),
     ...r.direct.map(u => `<div><span class="pill ok">${u.linked ? 'Linked by hand' : 'Bank transfer'} ${gbp(u.amount)}</span> ${fmtD(u.credit.date)} <span class="muted">${esc(u.credit.description)}</span></div>`),
     ...(r.credit ? [`<div><span class="pill ok">Parent's credit ${gbp(r.credit)}</span></div>`] : []),
-    ...(r.payments.length || r.direct.length || r.credit ? [] : [`<span class="muted">${esc(r.order.payment_title || 'No payment found')}</span>`]),
+    ...(r.autopay ? [`<div><span class="pill ok">Bright Horizons AutoPay ${gbp(r.autopay)}</span> <span class="muted">(Payments › AutoPay)</span></div>`] : []),
+    ...(r.payments.length || r.direct.length || r.credit || r.autopay ? [] : [`<span class="muted">${esc(r.order.payment_title || 'No payment found')}</span>`]),
   ].join('');
   const statusPill = r => { const note = r.link ? r.link.text : r.override?.note; return `<span class="pill ${STATUS[r.status].cls}">${STATUS[r.status].label}</span>${r.link ? '<div class="small muted">🔗 bank linked by hand</div>' : ''}${note ? `<div class="small muted">${esc(note)}</div>` : ''}`; };
   const usedBy = new Map();   // bank credit → the bookings it paid
@@ -475,7 +482,16 @@ function render(view, settings, data, res) {
     ['paid', `Paid (${(counts.paid || 0) + (counts.staff || 0) + (counts.credit || 0)})`], ['manual', `Marked paid (${counts.manual || 0})`], ...(counts.closed ? [['closed', `Closed (${counts.closed})`]] : []), ['all', `All (${res.rows.length})`]];
 
   const viewTabs = `<div class="subtabs" style="margin-bottom:.6rem"><button data-pv="orders" class="${filter.view === 'orders' ? 'active' : ''}">Orders</button>
-      <button data-pv="credits" class="${filter.view === 'credits' ? 'active' : ''}">Credits${toCheck ? ` <span class="pill warn">${toCheck} to check</span>` : ''}</button></div>`;
+      <button data-pv="credits" class="${filter.view === 'credits' ? 'active' : ''}">Credits${toCheck ? ` <span class="pill warn">${toCheck} to check</span>` : ''}</button>
+      <button data-pv="autopay" class="${filter.view === 'autopay' ? 'active' : ''}">AutoPay</button></div>`;
+  if (filter.view === 'autopay') {
+    view.innerHTML = `<div class="card"><h2>Payments</h2>${viewTabs}<h3 style="margin-top:0">Bright Horizons AutoPay reports</h3>
+      ${data.autopayError ? `<div class="msg warn">${/autopay_lines|schema cache/i.test(data.autopayError.message) ? 'AutoPay reports aren’t set up in the database yet: run <code>supabase/035_autopay_reports.sql</code> in Supabase.' : esc(data.autopayError.message)}</div>` : '<div id="pmAutopay"></div>'}</div>`;
+    view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
+    const box = view.querySelector('#pmAutopay');
+    if (box) autopayCard({ box, dlg: ctxRef.dlg, lines: data.autopayLines, bank: data.bank, sites: SITES, again: () => tabPayments(ctxRef) });
+    return;
+  }
   if (filter.view === 'credits') {
     view.innerHTML = `<div class="card"><h2>Payments</h2>${viewTabs}<h3 style="margin-top:0">Credit given to parents</h3>
       ${data.creditsError ? `<div class="msg warn">${/parent_credits|schema cache/i.test(data.creditsError.message) ? 'Credits aren’t set up in the database yet: run <code>supabase/030_parent_credits.sql</code> in Supabase.' : esc(data.creditsError.message)}</div>` : '<div id="pmCredits"></div>'}</div>`;
