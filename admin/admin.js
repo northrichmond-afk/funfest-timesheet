@@ -52,7 +52,7 @@ const addDays = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t
 const mondayOf = d => { const t = new Date(d + 'T12:00:00Z'); return addDays(d, -((t.getUTCDay() + 6) % 7)); };
 const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const rangeTs = (from, to) => [londonDateTime(from, '00:00').toISOString(), londonDateTime(addDays(to, 1), '00:00').toISOString()];
-const staffName = id => state.staff.find(s => s.id === id)?.name || '—';
+const staffName = id => (state.allStaff || state.staff).find(s => s.id === id)?.name || '—';
 const siteName = id => state.sites.find(s => s.id === id)?.name || '—';
 const siteOptions = (sel, blank = false) =>
   (blank ? '<option value="">All venues</option>' : '') +
@@ -409,10 +409,12 @@ async function tabRota() {
   // Active staff (not admins) ticked for this venue, plus anyone already on this week's rota here
   const plannedHere = s => (plans || []).some(p => p.staff_id === s.id && p.site_id === rotaSite);
   const worksHere = s => (s.site_ids || []).includes(rotaSite);
-  const team = state.staff.filter(s => s.status === 'active' && s.role !== 'admin');
+  // every active member of staff in the franchisee, not only the club picked in the header, so someone from
+  // another club (or not ticked for any of this club's venues) can still be put on this rota
+  const team = state.allStaff.filter(s => s.status === 'active' && s.role !== 'admin');
   // Grid rows: everyone who could work here. Those with no shift here this week start off the rota and are
   // listed at the bottom (venue's staff first, then other active staff); picking one brings their row up.
-  const people = state.staff.filter(s => plannedHere(s) || team.includes(s))
+  const people = state.allStaff.filter(s => plannedHere(s) || team.includes(s))
     .sort((a, b) => (plannedHere(b) - plannedHere(a)) || (worksHere(b) - worksHere(a)) || a.name.localeCompare(b.name));
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
@@ -552,7 +554,7 @@ async function tabRota() {
     if (error) return { error: error.message };
     const here = (existing || []).filter(p => p.site_id === rotaSite);
     const elsewhere = new Set((existing || []).filter(p => p.site_id !== rotaSite).map(p => p.staff_id));
-    const ok = new Set(state.staff.filter(s => (s.status === 'active' && s.role !== 'admin' && (s.site_ids || []).includes(rotaSite))
+    const ok = new Set(state.allStaff.filter(s => (s.status === 'active' && s.role !== 'admin' && (s.site_ids || []).includes(rotaSite))
       || here.some(p => p.staff_id === s.id)).map(s => s.id));
     const rows = [], missingHere = [];
     for (const p of shifts) {
