@@ -100,7 +100,12 @@ function renderClubPicker() {
   setSelectedClub(cur);
   el.innerHTML = `Admin · <select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
     `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
-  el.querySelector('#clubPick').onchange = e => { setSelectedClub(e.target.value); applyClub(); go(state.tab); };
+  el.querySelector('#clubPick').onchange = e => {
+    setSelectedClub(e.target.value); applyClub();
+    rotaWeek = null; shiftDay = null;   // the rota and Staff shifts start again on the new club's next booking day
+    try { sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
+    go(state.tab);
+  };
 }
 
 // ── Boot ──────────────────────────────────────────────────────
@@ -211,8 +216,18 @@ async function tabToday() {
   return attendancePane(pane, ctx);
 }
 
+/** The club's next day with bookings, today or later (today when nothing is booked ahead). */
+async function nextBookingDay() {
+  const c = curClub();
+  return (c && await nextBookedDay(c, addDays(today(), -1)).catch(() => null)) || today();
+}
+
+// Staff shifts: the day shown (starts on the club's next booking day; the date picker changes it)
+let shiftDay = null;
+
 async function todayShifts() {
-  const d = today();
+  if (!shiftDay) shiftDay = await nextBookingDay();
+  const d = shiftDay, isToday = d === today(), past = d < today();
   const [from, to] = rangeTs(d, d);
   const [open, plans, done] = (await Promise.all([
     sb.from('time_entries').select('*').is('actual_end', null).order('actual_start'),
@@ -238,28 +253,51 @@ async function todayShifts() {
       </form>
       <div id="qResults"></div>
     </div>
-    <div class="stats">
-      <div class="stat"><div class="v">${open?.length || 0}</div><div class="k">On shift now</div></div>
-      <div class="stat"><div class="v">${plans?.length || 0}</div><div class="k">Planned today</div></div>
-      <div class="stat"><div class="v">${notIn.filter(p => p.expected_start.slice(0,5) < nowLocal).length}</div><div class="k">Late / not in yet</div></div>
+    <div class="card">
+      <div class="toolbar">
+        <label>Day<span class="daynav"><button type="button" id="shPrev" title="Previous day" aria-label="Previous day">‹</button><input type="date" id="shDay" value="${d}"><button type="button" id="shNext" title="Next day" aria-label="Next day">›</button></span></label>
+        <button type="button" id="shBooked" title="The next day with bookings at ${esc(clubLabel(curClub()))}">Next booking day</button>
+        ${isToday ? '' : '<button type="button" id="shToday">Today</button>'}
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="v">${plans.length}</div><div class="k">On the rota ${isToday ? 'today' : dayLabel(d)}</div></div>
+        <div class="stat"><div class="v">${open.length}</div><div class="k">On shift now</div></div>
+        ${isToday || past ? `<div class="stat"><div class="v">${notIn.filter(p => past || p.expected_start.slice(0,5) < nowLocal).length}</div><div class="k">${past ? 'Didn’t clock in' : 'Late / not in yet'}</div></div>` : ''}
+      </div>
+      <h2>On the rota · ${isToday ? 'today, ' : ''}${dayLabel(d)}</h2>
+      ${plans.length ? `<div class="table-wrap"><table><tr><th>Staff</th><th>Venue</th><th>Expected</th><th>${past ? 'Worked' : isToday ? 'Now' : ''}</th></tr>
+        ${plans.map(p => {
+          const on = open.find(e => e.staff_id === p.staff_id && localDate(e.actual_start) === d);
+          const worked = done.filter(e => e.staff_id === p.staff_id && e.actual_end);
+          const status = on ? `<span class="pill info">On shift</span> <span class="small">since ${localTime(on.actual_start)}</span>`
+            : worked.length ? `<span class="pill ok">Worked</span> <span class="small">${worked.map(e => `${localTime(e.actual_start)}–${localTime(e.actual_end)}`).join(', ')}</span>`
+            : past ? '<span class="pill bad">Didn’t clock in</span>'
+            : isToday && p.expected_start.slice(0,5) < nowLocal ? '<span class="pill bad">Late</span>' : '';
+          return `<tr><td>${esc(staffName(p.staff_id))}</td><td>${esc(siteName(p.site_id))}</td>
+            <td>${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}</td><td>${status}</td></tr>`;
+        }).join('')}</table></div>`
+        : `<p class="muted">Nobody is on the rota at ${esc(clubLabel(curClub()))} on ${dayLabel(d)}. Add shifts on <b>Admin › Rota</b>.</p>`}
     </div>
     <div class="card"><h2>On shift now</h2>
-      ${open?.length ? `<table><tr><th>Staff</th><th>Venue</th><th>Started</th><th class="num">So far</th><th></th></tr>
+      ${open.length ? `<table><tr><th>Staff</th><th>Venue</th><th>Started</th><th class="num">So far</th><th></th></tr>
         ${open.map(e => `<tr><td>${esc(staffName(e.staff_id))}</td><td>${esc(siteName(e.site_id))}</td>
-          <td>${localDate(e.actual_start) === d ? '' : dayLabel(localDate(e.actual_start)) + ' '}${localTime(e.actual_start)}</td>
+          <td>${localDate(e.actual_start) === today() ? '' : dayLabel(localDate(e.actual_start)) + ' '}${localTime(e.actual_start)}</td>
           <td class="num">${fmtHours(Math.round((Date.now() - new Date(e.actual_start)) / 60000))}</td>
           <td><div class="actions"><button data-edit="${e.id}">End / edit</button></div></td></tr>`).join('')}</table>`
         : '<p class="muted">Nobody is on shift.</p>'}
-    </div>
-    <div class="card"><h2>Planned but not started</h2>
-      ${notIn.length ? `<table><tr><th>Staff</th><th>Venue</th><th>Expected</th><th></th></tr>
-        ${notIn.map(p => `<tr><td>${esc(staffName(p.staff_id))}</td><td>${esc(siteName(p.site_id))}</td>
-          <td>${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}</td>
-          <td>${p.expected_start.slice(0,5) < nowLocal ? '<span class="pill bad">Late</span>' : ''}</td></tr>`).join('')}</table>`
-        : '<p class="muted">Everyone planned today has started.</p>'}
     </div>`;
   wireTodayTabs();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(open.find(e => e.id === b.dataset.edit), tabToday));
+  const showDay = day => { shiftDay = day || today(); todayShifts(); };
+  document.getElementById('shDay').onchange = e => showDay(e.target.value);
+  document.getElementById('shPrev').onclick = () => showDay(addDays(d, -1));
+  document.getElementById('shNext').onclick = () => showDay(addDays(d, 1));
+  document.getElementById('shToday')?.addEventListener('click', () => showDay(today()));
+  document.getElementById('shBooked').onclick = async () => {
+    const c = curClub(), next = c && await nextBookedDay(c, d).catch(() => null);
+    if (!next) return toast('No later bookings found.');
+    showDay(next);
+  };
 
   // ── Staff search: details plus where each person is today ──
   const todayStatus = id => {
@@ -269,7 +307,7 @@ async function todayShifts() {
     if (w.length) return `<span class="pill ok">Worked</span> <span class="small">${w.map(e => `${localTime(e.actual_start)}–${localTime(e.actual_end)}`).join(', ')}</span>`;
     const p = (plans || []).find(x => x.staff_id === id);
     if (p) return `${p.expected_start.slice(0,5) < nowLocal ? '<span class="pill bad">Late</span>' : '<span class="pill warn">Due</span>'} <span class="small">${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)} · ${esc(siteName(p.site_id))}</span>`;
-    return '<span class="small muted">Not working today</span>';
+    return `<span class="small muted">Not working ${isToday ? 'today' : 'that day'}</span>`;
   };
   const results = document.getElementById('qResults');
   const runSearch = () => {
@@ -282,7 +320,7 @@ async function todayShifts() {
     results.innerHTML = `
       <p class="small muted">Found ${found.length} of ${state.staff.length} staff</p>
       ${found.length ? `<div class="table-wrap"><table>
-        <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Venue</th><th>Status</th><th>Today</th><th></th></tr>
+        <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Venue</th><th>Status</th><th>${isToday ? 'Today' : esc(dayLabel(d))}</th><th></th></tr>
         ${found.map(s => `<tr>
           <td><strong>${esc(s.name)}</strong>${s.role === 'admin' ? ' <span class="pill info">Admin</span>' : ''}</td>
           <td class="small">${esc(s.email)}</td>
@@ -311,15 +349,17 @@ async function todayShifts() {
 
 // ── Rota (expected shift times) ──────────────────────────────
 
-// The week shown on the rota survives a refresh of this tab (a new tab or window starts at this week)
+// The week shown on the rota survives a refresh of this tab; a new tab or window starts at the week of the
+// club's next booking day (today or later), or this week when there are no bookings ahead
 const ROTA_WEEK_KEY = 'ff-rota-week';
-let rotaWeek = (() => { try { const w = sessionStorage.getItem(ROTA_WEEK_KEY); return /^\d{4}-\d{2}-\d{2}$/.test(w || '') ? mondayOf(w) : null; } catch { return null; } })() || mondayOf(today());
+let rotaWeek = (() => { try { const w = sessionStorage.getItem(ROTA_WEEK_KEY); return /^\d{4}-\d{2}-\d{2}$/.test(w || '') ? mondayOf(w) : null; } catch { return null; } })();
 // The venue picked on the rota is remembered in this browser, so a refresh comes back to it
 const ROTA_SITE_KEY = 'ff-rota-site';
 let rotaSite = (() => { try { return localStorage.getItem(ROTA_SITE_KEY); } catch { return null; } })();
 const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); } catch { /* storage off: just not remembered */ } };
 
 async function tabRota() {
+  if (!rotaWeek) rotaWeek = mondayOf(await nextBookingDay());
   try { sessionStorage.setItem(ROTA_WEEK_KEY, rotaWeek); } catch { /* storage off: just not remembered */ }
   if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › + Add venue under the club.</div>`; return; }
   if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
