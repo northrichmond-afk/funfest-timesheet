@@ -9,6 +9,7 @@ import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
+import { defaultClub } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
@@ -420,8 +421,24 @@ export async function tabPayments(ctx) {
   }
 }
 
+/** The reconcile() totals for one club's orders (the same sums as shared/recon.js). */
+export function clubTotals(rows, site) {
+  const pounds = n => Math.round(n * 100) / 100;
+  const sum = (list, f) => pounds(list.reduce((a, x) => a + f(x), 0));
+  const due = rows.filter(r => (!site || r.order.site === site) && !['refunded', 'notdue', 'staff', 'closed'].includes(r.status));
+  const owed = due.filter(r => r.status === 'missing' || r.status === 'part');
+  return { orders: due.length, expected: sum(due, r => r.due), received: sum(due, r => Math.min(r.received, r.due)), transit: sum(due, r => r.transit),
+    fees: sum(due, r => r.fees), missing: owed.length, missingAmount: sum(owed, r => r.due - r.received - r.credit - r.transit), credit: sum(due, r => r.credit),
+    pending: due.filter(r => r.status === 'pending').length };
+}
+
 function render(view, settings, data, res) {
-  const t = res.totals;
+  // Only the club picked in the header (the bank account and PonchoPay are shared, so matching still uses every club)
+  filter.site = defaultClub(Object.keys(SITES));
+  const site = filter.site;
+  const ONE = site ? { [site]: SITES[site] } : SITES;
+  res = { ...res, rows: res.rows.filter(r => !site || r.order.site === site), unmatchedPayments: res.unmatchedPayments.filter(p => !site || p.site === site) };
+  const t = clubTotals(res.rows, site);
   const c = conn();
   const counts = {}; for (const r of res.rows) counts[r.status] = (counts[r.status] || 0) + 1;
   const problems = r => ['missing', 'part'].includes(r.status);
@@ -489,7 +506,7 @@ function render(view, settings, data, res) {
       ${data.autopayError ? `<div class="msg warn">${/autopay_lines|schema cache/i.test(data.autopayError.message) ? 'AutoPay reports aren’t set up in the database yet: run <code>supabase/035_autopay_reports.sql</code> in Supabase.' : esc(data.autopayError.message)}</div>` : '<div id="pmAutopay"></div>'}</div>`;
     view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
     const box = view.querySelector('#pmAutopay');
-    if (box) autopayCard({ box, dlg: ctxRef.dlg, lines: data.autopayLines, bank: data.bank, sites: SITES, again: () => tabPayments(ctxRef) });
+    if (box) autopayCard({ box, dlg: ctxRef.dlg, lines: (data.autopayLines || []).filter(l => !site || l.site === site), bank: data.bank, sites: ONE, again: () => tabPayments(ctxRef) });
     return;
   }
   if (filter.view === 'credits') {
@@ -497,7 +514,7 @@ function render(view, settings, data, res) {
       ${data.creditsError ? `<div class="msg warn">${/parent_credits|schema cache/i.test(data.creditsError.message) ? 'Credits aren’t set up in the database yet: run <code>supabase/030_parent_credits.sql</code> in Supabase.' : esc(data.creditsError.message)}</div>` : '<div id="pmCredits"></div>'}</div>`;
     view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
     const box = view.querySelector('#pmCredits');
-    if (box) creditsCard({ box, dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, orders: data.orders, settings, sites: SITES, again: () => tabPayments(ctxRef) });
+    if (box) creditsCard({ box, dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, orders: data.orders, settings, sites: ONE, again: () => tabPayments(ctxRef) });
     return;
   }
 
@@ -514,9 +531,8 @@ function render(view, settings, data, res) {
       </div>
       <div class="toolbar">
         <label>From<input type="date" id="pmFrom" value="${esc(settings.start_date)}"></label>
-        <label title="Orders up to and including this number are closed: they don't count in the totals">Reset up to #<span class="daynav">${Object.entries(SITES).map(([k, l]) => `<input type="number" class="pmClosed" data-site="${k}" value="${esc(String(closedUpTo(data.overrides)[k] || ''))}" placeholder="${esc(l)}" title="${esc(l)}" style="width:6.5em">`).join('')}</span></label>
-        <label>Club<select id="pmSite"><option value="">Both</option>${Object.entries(SITES).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label title="Put an older order (before the start date or the reset) back on the list as unpaid, then use 🔗 Link bank for any part payments">Flag unpaid #<span class="daynav"><select id="pmOldSite">${Object.entries(SITES).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="number" id="pmOldNo" placeholder="order" style="width:6.5em"><button id="pmOld" class="small">Flag</button></span></label>
+        <label title="Orders up to and including this number are closed: they don't count in the totals">Reset up to #<span class="daynav">${Object.entries(ONE).map(([k, l]) => `<input type="number" class="pmClosed" data-site="${k}" value="${esc(String(closedUpTo(data.overrides)[k] || ''))}" placeholder="${esc(l)}" title="${esc(l)}" style="width:6.5em">`).join('')}</span></label>
+        <label title="Put an older order (before the start date or the reset) back on the list as unpaid, then use 🔗 Link bank for any part payments">Flag unpaid #<span class="daynav"><select id="pmOldSite" hidden>${Object.entries(ONE).map(([k, l]) => `<option value="${k}" ${filter.site === k ? 'selected' : ''}>${l}</option>`).join('')}</select><input type="number" id="pmOldNo" placeholder="order" style="width:6.5em"><button id="pmOld" class="small">Flag</button></span></label>
         <label>Search<input id="pmQ" value="${esc(filter.q)}" placeholder="order, PP- ref, parent, child"></label>
         <button id="pmCsv">⬇️ CSV</button>
         <button id="pmExp" title="Upload a PonchoPay payments export to see which of its payments aren’t in the bank">📄 Check PonchoPay export</button>
@@ -555,6 +571,7 @@ function render(view, settings, data, res) {
 
     <div class="card">
       <h2>Bank transactions</h2>
+      <p class="small muted">The bank statements are shared by all your clubs, so every transaction is listed here.</p>
       <div class="toolbar">
         <label>Search<input id="pmBankQ" value="${esc(filter.bank)}" placeholder="e.g. WIG, SWIG*, NATIONAL*HUT, 40.00"></label>
       </div>
@@ -591,7 +608,6 @@ function render(view, settings, data, res) {
   view.querySelectorAll('[data-usecredit]').forEach(b => b.onclick = () => useCreditDialog({ dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, settings, sites: SITES, again: () => tabPayments(ctxRef) }, rowOf(b.dataset.usecredit)));
   view.querySelectorAll('[data-uncredit]').forEach(b => b.onclick = () => undoCredit(rowOf(b.dataset.uncredit), () => tabPayments(ctxRef)));
   if (data.send?.size) bindSendButtons(view, ctxRef.dlg, data.send, () => tabPayments(ctxRef));
-  $('pmSite').onchange = () => { filter.site = $('pmSite').value; render(view, settings, data, res); };
   $('pmOld').onclick = async () => {
     const site = $('pmOldSite').value, num = $('pmOldNo').value.trim();
     if (!num) return;

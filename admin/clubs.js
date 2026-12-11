@@ -33,12 +33,12 @@ export async function tabClubs(ctx) {
   ctx.onStatus?.({ org, clubs, wpSaved: !!wpSaved, venues: sites.some(s => s.club_slug), staff: staff.length });
   const od = org?.details || {};
   const missing = [!od.companyNo && 'company number', !od.phone && 'phone', !od.address && 'registered address', !od.sendFrom && 'send-from Gmail'].filter(Boolean);
-  const defClub = clubs.find(c => c.slug === od.defaultClub) || clubs[0];
+  const defClub = clubs.find(c => c.active !== false) || clubs[0];   // the club the header picker starts on
   view.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(org?.name || 'Your business')}</h2><button id="orgEdit">Edit</button></div>
       <p class="small">${esc(org?.brand || 'Fun Fest')}${od.companyNo ? ` · Company no. ${esc(od.companyNo)}` : ''}${od.phone ? ` · ${esc(od.phone)}` : ''}${od.address ? `<br>${esc(od.address)}` : ''}
-        ${od.sendFrom ? `<br>Emails sent from ${esc(od.sendFrom)}` : ''}${defClub ? `<br>Pages open on <b>${esc(defClub.label || defClub.name)}</b>` : ''}</p>
+        ${od.sendFrom ? `<br>Emails sent from ${esc(od.sendFrom)}` : ''}${defClub && clubs.length > 1 ? `<br>Admin pages open on <b>${esc(defClub.label || defClub.name)}</b> (the first club below); switch club at the top of the page` : ''}</p>
       ${missing.length ? `<div class="msg warn small">Still to fill in: ${esc(missing.join(', '))}.</div>` : ''}
     </div>
 
@@ -108,7 +108,6 @@ function editOrg(ctx, org, clubs, after) {
       <label>Phone<input name="phone" value="${esc(d.phone || '')}"></label></div>
     <label>Registered address<input name="address" value="${esc(d.address || '')}"></label>
     <label>Send emails from (Gmail address)<input name="sendFrom" type="email" value="${esc(d.sendFrom || '')}" placeholder="the Google account you send invites and reminders from"></label>
-    ${clubs.length > 1 ? `<label>Default club (pages such as Attending children open on it)<select name="defaultClub">${clubs.map(c => `<option value="${esc(c.slug)}" ${c.slug === (d.defaultClub || clubs[0].slug) ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select></label>` : ''}
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
   dlg.showModal();
@@ -117,8 +116,7 @@ function editOrg(ctx, org, clubs, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const { error } = await sb.from('orgs').update({ name: f.name.trim(), brand: f.brand.trim() || 'Fun Fest',
-      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim(), sendFrom: f.sendFrom.trim(),
-        ...(f.defaultClub ? { defaultClub: f.defaultClub } : {}) } }).eq('id', org.id);
+      details: { ...d, companyNo: f.companyNo.trim(), phone: f.phone.trim(), address: f.address.trim(), sendFrom: f.sendFrom.trim() } }).eq('id', org.id);
     toast(error ? error.message : 'Business details saved');
     if (!error) await loadOrg(sb);
     after();

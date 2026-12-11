@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLinks, linksText, setupSteps } from '../admin/setup.js';
-import { org, defaultClub, orgLinks } from '../shared/org.js';
+import { org, defaultClub, setSelectedClub, orgLinks } from '../shared/org.js';
 
 test('setup: Info links are read one per line, "Title | link"', () => {
   const l = parseLinks('Rosary school: term dates | https://example.sch.uk/term-dates\n\nhttps://other.example/dates\nnot a link');
@@ -23,11 +23,15 @@ test('setup: the checklist ticks off each part of a new club', () => {
   assert.equal(all.filter(s => s[1]).length, all.length);
 });
 
-test('org: default club and the franchisee’s links', () => {
-  org.details = { defaultClub: 'hounslow', links: [{ title: 'A', url: 'https://a.example' }, { title: 'no url' }] };
+test('org: the club picked in the header (first club until one is picked) and the franchisee’s links', () => {
+  org.details = { links: [{ title: 'A', url: 'https://a.example' }, { title: 'no url' }] };
+  setSelectedClub('');
+  assert.equal(defaultClub(['northrichmond', 'hounslow']), 'northrichmond');
+  setSelectedClub('hounslow');
   assert.equal(defaultClub(['northrichmond', 'hounslow']), 'hounslow');
-  assert.equal(defaultClub(['kingston']), 'kingston');
+  assert.equal(defaultClub(['kingston']), 'kingston');   // a club that isn't there: back to the first
   assert.equal(defaultClub([]), '');
+  setSelectedClub('');
   assert.equal(orgLinks().length, 1);
   org.details = {};
 });

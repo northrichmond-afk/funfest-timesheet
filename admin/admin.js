@@ -5,7 +5,7 @@ import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
-import { loadClubs } from '../shared/clubs.js';
+import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
@@ -25,7 +25,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultRadius } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -41,7 +41,8 @@ const APP_URL = new URL('../app/', location.href).href;
 // (e.g. https://funfesthub.co.uk/app/ or a franchisee's subdomain)
 const INVITE_URL = APP_URL;
 
-const state = { me: null, staff: [], sites: [], settings: {}, tab: 'today' };
+// allStaff / allSites: the whole franchisee. staff / sites: only the club picked in the header (see applyClub).
+const state = { me: null, allStaff: [], allSites: [], staff: [], sites: [], settings: {}, tab: 'today' };
 // Staff search on the Today page (kept when the page re-renders)
 const staffSearch = { q: '', status: 'current' };
 
@@ -68,6 +69,39 @@ function statusPill(e) {
 }
 
 function check(error) { if (error) { toast(error.message, 6000); throw error; } }
+
+// ── The club picked in the header ──────────────────────────────
+// Admin · <club ▾>: every page shows that club only (its venues, the staff who work there, their shifts, its
+// children, orders and invoices), and emails are signed with its details (shared/templates.js signatureVars).
+// It starts on the first club in Setup's list.
+const clubKeys = () => clubsLoaded.map(c => c.slug);
+const curClub = () => selectedClub(clubKeys());
+let clubSiteIds = new Set();
+/** Staff who belong to the club: admins, anyone with one of its venues, and people with no venue yet (e.g. applicants). */
+const inClub = s => {
+  if (s.role === 'admin') return true;
+  const ids = [...(s.site_ids || []), s.default_site_id].filter(Boolean);
+  return !ids.length || ids.some(id => clubSiteIds.has(id));
+};
+/** Shifts and time entries at the club's venues (an entry with no venue goes with its person). */
+const forClub = rows => (rows || []).filter(r => (r.site_id ? clubSiteIds.has(r.site_id) : state.staff.some(s => s.id === r.staff_id)));
+function applyClub() {
+  const c = curClub();
+  if (!clubKeys().length) { state.sites = state.allSites; state.staff = state.allStaff; clubSiteIds = new Set(state.sites.map(s => s.id)); return; }
+  state.sites = state.allSites.filter(s => s.club_slug === c);
+  clubSiteIds = new Set(state.sites.map(s => s.id));
+  state.staff = state.allStaff.filter(inClub);
+}
+function renderClubPicker() {
+  const el = document.getElementById('roleTitle');
+  const clubs = clubsLoaded;
+  if (!el || !clubs.length) return;
+  const cur = curClub();
+  setSelectedClub(cur);
+  el.innerHTML = `Admin · <select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
+    `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
+  el.querySelector('#clubPick').onchange = e => { setSelectedClub(e.target.value); applyClub(); go(state.tab); };
+}
 
 // ── Boot ──────────────────────────────────────────────────────
 
@@ -114,6 +148,7 @@ async function boot() {
   document.addEventListener('click', e => { if (!menus.some(m => m.contains(e.target))) closeAdminMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
   await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb), loadOrg(sb)]);
+  applyClub();
   setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
@@ -132,7 +167,8 @@ async function loadRef() {
     sb.from('settings').select('*').single(),
     sb.from('correction_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
   ]);
-  state.staff = st.data || []; state.sites = si.data || []; state.settings = se.data || {};
+  state.allStaff = st.data || []; state.allSites = si.data || []; state.settings = se.data || {};
+  applyClub();
   const rc = document.getElementById('reqCount');
   rc.textContent = rq.count || ''; rc.classList.toggle('hidden', !rq.count);
   const dot = document.getElementById('reqDot');   // the same count on the Admin menu, so it shows when the menu is closed
@@ -150,6 +186,7 @@ function go(tab) {
   document.getElementById('statusBtn')?.classList.toggle('active', tab === 'status');
   document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
+  renderClubPicker();   // Setup may have added, renamed or removed a club
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), admin: () => go('invoices') }[tab] || tabToday)();
 }
@@ -177,11 +214,11 @@ async function tabToday() {
 async function todayShifts() {
   const d = today();
   const [from, to] = rangeTs(d, d);
-  const [{ data: open }, { data: plans }, { data: done }] = await Promise.all([
+  const [open, plans, done] = (await Promise.all([
     sb.from('time_entries').select('*').is('actual_end', null).order('actual_start'),
     sb.from('planned_shifts').select('*').eq('shift_date', d).order('expected_start'),
     sb.from('time_entries').select('*').gte('actual_start', from).lt('actual_start', to),
-  ]);
+  ])).map(r => forClub(r.data));
   const startedIds = new Set((done || []).map(e => e.staff_id));
   const nowLocal = localTime(new Date());
   const notIn = (plans || []).filter(p => !startedIds.has(p.staff_id));
@@ -284,7 +321,7 @@ const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); 
 
 async function tabRota() {
   try { sessionStorage.setItem(ROTA_WEEK_KEY, rotaWeek); } catch { /* storage off: just not remembered */ }
-  if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">Add a venue first (Clubs tab › + Add venue).</div>`; return; }
+  if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › + Add venue under the club.</div>`; return; }
   if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
   const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
   const club = state.sites.find(s => s.id === rotaSite)?.club_slug;
@@ -591,7 +628,7 @@ async function fetchEntries(f) {
   if (f.site) q = q.eq('site_id', f.site);
   if (f.status) q = q.eq('status', f.status);
   const { data, error } = await q; check(error);
-  return data || [];
+  return forClub(data);
 }
 
 async function tabEntries() {
@@ -738,8 +775,9 @@ async function history(entryId) {
 async function tabRequests() {
   const { data } = await sb.from('correction_requests')
     .select('*, time_entries(*)').order('created_at', { ascending: false }).limit(200);
-  const pending = (data || []).filter(r => r.status === 'pending');
-  const done = (data || []).filter(r => r.status !== 'pending').slice(0, 30);
+  const mine = (data || []).filter(r => (r.time_entries?.site_id ? clubSiteIds.has(r.time_entries.site_id) : state.staff.some(s => s.id === r.staff_id)));
+  const pending = mine.filter(r => r.status === 'pending');
+  const done = mine.filter(r => r.status !== 'pending').slice(0, 30);
   const row = r => `<tr>
     <td>${esc(staffName(r.staff_id))}</td>
     <td>${r.time_entries ? dayLabel(localDate(r.time_entries.actual_start)) : ''}</td>
@@ -919,7 +957,7 @@ async function reportCritical() {
 async function reportTimesheets() {
   const f = repFilter;
   const entries = await fetchEntries(f);
-  const { data: plans } = await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to);
+  const plans = forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data);
   const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
   const isLocked = (locks || []).some(l => l.period_start <= f.from && l.period_end >= f.to);
 
@@ -1277,13 +1315,14 @@ function editStaff(s, after = tabStaff) {
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" value="${s.hourly_rate ?? ''}"></label>
       </div>
       <div class="row">
-        <label>Default venue<select name="default_site_id"><option value="">—</option>${siteOptions(s.default_site_id)}</select></label>
+        <label>Default venue<select name="default_site_id"><option value="">—</option>${siteOptions(s.default_site_id)}${s.default_site_id && !clubSiteIds.has(s.default_site_id)
+          ? `<option value="${s.default_site_id}" selected>${esc(state.allSites.find(v => v.id === s.default_site_id)?.name || 'Another club’s venue')}</option>` : ''}</select></label>
         <label>Role<select name="role" ${s.id === state.me.id ? 'disabled' : ''}>
           <option value="staff" ${s.role === 'staff' ? 'selected' : ''}>Staff</option><option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Admin</option></select></label>
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
           ${['pending', 'invited', 'active', 'left', 'archived'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${{ pending: 'Pending (applying, no sign-in)', invited: 'Invited', active: 'Active', left: 'Left (block sign-in)', archived: 'Archived (no sign-in)' }[x]}</option>`).join('')}</select></label>
       </div>
-      <fieldset class="venues"><legend>Works at (shown on these venues' rotas)</legend>
+      <fieldset class="venues"><legend>Works at ${esc(clubLabel(curClub()))} (shown on these venues' rotas)</legend>
         ${state.sites.filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
       </fieldset>
       <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
@@ -1293,7 +1332,8 @@ function editStaff(s, after = tabStaff) {
     if (ev.submitter?.value !== 'ok') return;
     const fd = new FormData(ev.target);
     const f = Object.fromEntries(fd);
-    f.site_ids = fd.getAll('site_ids');
+    // venues at other clubs aren't shown here (only the club picked in the header): keep them
+    f.site_ids = [...fd.getAll('site_ids'), ...(s.site_ids || []).filter(id => !clubSiteIds.has(id))];
     if (f.default_site_id && !f.site_ids.includes(f.default_site_id)) f.site_ids.push(f.default_site_id);   // they work at their default venue
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
@@ -1441,6 +1481,7 @@ async function locksCard(box) {
 // Admin › Setup (admin/setup.js): business, clubs, venues, connections, payments, staff rules, SEND emails, links, locks
 function tabSetupPage() {
   return tabSetup({ sb, view, dlg,
-    clubsTab: (box, onStatus) => tabClubs({ sb, view: box, dlg, state, loadRef, editSite, onStatus }),
+    // Setup covers every club, so it gets all the venues and staff, not just the picked club's
+    clubsTab: (box, onStatus) => tabClubs({ sb, view: box, dlg, state: { get sites() { return state.allSites; }, get staff() { return state.allStaff; } }, loadRef, editSite, onStatus }),
     rulesCard, locksCard });
 }

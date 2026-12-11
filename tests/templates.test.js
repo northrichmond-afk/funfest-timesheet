@@ -70,3 +70,20 @@ test('signature: from the club on Setup, empty lines left out, at the end of eve
   assert.match(signatureText({ name: 'Fun Fest Hounslow', base: 'https://fun-fest.co.uk/hounslow', signName: 'Pat', phone: '0100' }), /Pat\nFun Fest Hounslow\nPhone - 0100\nhttps:\/\/fun-fest\.co\.uk\/hounslow\/$/);
   clubsLoaded.splice(clubsLoaded.indexOf(club), 1);
 });
+
+test('signature: emails are signed with the club picked in the admin header', async () => {
+  const { clubsLoaded } = await import('../shared/clubs.js');
+  const { signatureText } = await import('../shared/templates.js');
+  const { setSelectedClub } = await import('../shared/org.js');
+  const a = { slug: 'northrichmond', name: 'Fun Fest North Richmond', website: 'https://fun-fest.co.uk/northrichmond', details: { signName: 'Sugitha' } };
+  const b = { slug: 'hounslow', name: 'Fun Fest Hounslow', website: 'https://fun-fest.co.uk/hounslow', details: { signName: 'Sugitha' } };
+  clubsLoaded.push(a, b);
+  org.details = {};
+  setSelectedClub('');
+  assert.match(signatureText(), /Fun Fest North Richmond\nhttps:\/\/fun-fest\.co\.uk\/northrichmond\/$/);   // first club until one is picked
+  setSelectedClub('hounslow');
+  assert.match(signatureText(), /Fun Fest Hounslow\nhttps:\/\/fun-fest\.co\.uk\/hounslow\/$/);
+  assert.match(renderTemplate('invite', { first_name: 'Jo', app_link: 'https://x/app/', email: 'jo@x.co' }).text, /Fun Fest Hounslow/);
+  setSelectedClub('');
+  clubsLoaded.splice(clubsLoaded.indexOf(a), 2);
+});
