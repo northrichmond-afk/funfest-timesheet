@@ -2,9 +2,10 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { brand, defaultSender } from '../shared/org.js';
+import { renderTemplate } from '../shared/templates.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { CLUBS } from './invoice.js';
-import { appViewHTML, refViewHTML, refTicks, refConcerns, FORM_PRINT_CSS, REFERENCES_NEEDED } from '../shared/recruitment.js';
+import { appViewHTML, refViewHTML, refTicks, refConcerns, FORM_PRINT_CSS, recText } from '../shared/recruitment.js';
 
 export const refereeLink = token => new URL(`../referee/?t=${encodeURIComponent(token)}`, location.href).href;
 const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -62,18 +63,8 @@ export function printForm(title, html) {
 const clubName = () => (/holiday club/i.test(brand()) ? brand() : `${brand()} Holiday Club`);
 
 export function requestText(s, r, post) {
-  return `Dear ${r.referee?.name || 'Sir or Madam'},
-
-${s.name} has applied to work with ${clubName()}${post ? ` as ${post}` : ''} and has given your name as a referee.
-
-As the role involves working with children, we'd be very grateful if you could complete a short reference using this secure link (about 10 minutes):
-${refereeLink(r.token)}
-
-Your reference is confidential and only seen by the club's managers.
-
-Thank you for your help.
-
-${brand()}`;
+  return renderTemplate('reference', { referee_name: r.referee?.name || 'Sir or Madam', applicant: s.name, club_name: clubName(),
+    as_post: post ? ` as ${post}` : '', link: refereeLink(r.token) });
 }
 
 /** The panel. back() returns to wherever it was opened from. */
@@ -98,7 +89,7 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
         ${app ? '<div class="row"><button type="button" id="rcApp">👁 View</button><button type="button" id="rcAppPrint">🖨 Print / save as PDF</button></div>' : ''}
       </div>
       <div class="card stack"><h3 style="margin:0">References <span class="pill ${t.complete ? 'ok' : 'warn'}">${t.label}</span></h3>
-        <p class="small muted">${REFERENCES_NEEDED} references are needed. Each referee gets their own private link and can send their reference once.</p>
+        <p class="small muted">${recText().refsNeeded} reference${recText().refsNeeded === 1 ? ' is' : 's are'} needed. Each referee gets their own private link and can send their reference once.</p>
         ${refs?.length ? `<div class="table-wrap"><table>
           <tr><th>Referee</th><th>Status</th><th></th></tr>
           ${refs.map(r => `<tr><td><b>${esc(r.referee?.name || '')}</b><div class="small">${esc([r.referee?.job, r.referee?.organisation].filter(Boolean).join(', '))}</div>
@@ -145,8 +136,8 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     box.innerHTML = `<div class="card stack" id="rcPreview">
       <h3 style="margin:0">Preview: reference request to ${esc(r.referee?.name || 'the referee')}</h3>
       <p class="small" style="margin:0">To: <b>${esc(to || 'no email address')}</b> · From: ${esc(from || 'the Google account you choose')}</p>
-      <label>Subject<input name="rcSubject" value="${esc(`Reference request: ${s.name}`)}"></label>
-      <label>Message<textarea name="rcText" rows="16">${esc(requestText(s, r, post))}</textarea></label>
+      <label>Subject<input name="rcSubject" value="${esc(requestText(s, r, post).subject)}"></label>
+      <label>Message<textarea name="rcText" rows="16">${esc(requestText(s, r, post).text)}</textarea></label>
       <p class="small muted" style="margin:0">The link in the message is the referee's private form; in the email it shows as “Complete the reference”. You can change the wording before sending.</p>
       <div class="row"><button type="button" class="primary" id="rcSendNow">📧 Send</button><button type="button" id="rcSendCancel">Cancel</button></div>
     </div>`;

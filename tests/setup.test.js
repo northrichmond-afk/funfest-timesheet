@@ -16,7 +16,7 @@ test('setup: the checklist ticks off each part of a new club', () => {
   const none = setupSteps({});
   assert.equal(none.filter(s => s[1]).length, 0);
   const all = setupSteps({
-    org: { details: { companyNo: '1', phone: '2', address: '3', sendFrom: 'a@b.co' } },
+    org: { details: { companyNo: '1', phone: '2', address: '3', sendFrom: 'a@b.co', recruitment: { safeguardingPhone: '020' } } },
     clubs: [{ ofsted: '9', premises: 'Hall', details: { signName: 'Sam' } }],
     venues: true, wpSaved: true, ppKey: true, startDate: '2026-01-01', staff: 3,
   });

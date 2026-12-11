@@ -3,21 +3,27 @@
 //    payments, clock-in venues
 //  2 Connections (admin/connections.js): data sources, WordPress login, PonchoPay
 //  3 Payments: start date, days before an order counts as missing, £ per day of credit (recon_settings)
-//  4 Staff rules (admin.js rulesCard): hours rules, staff ratios
-//  5 SEND emails (admin/send.js)
-//  6 Info links: the franchisee's own links on the Info page (orgs.details.links)
-//  7 Locked pay periods (admin.js locksCard)
+//  4 Staff rules (admin.js rulesCard): hours rules, age groups and ratios, rota sessions, venue radius
+//  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
+//  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js)
+//  7 SEND emails (admin/send.js)
+//  8 Info links: the franchisee's own links on the Info page (orgs.details.links)
+//  9 Locked pay periods (admin.js locksCard)
 import { esc, toast } from '../shared/ui.js';
 import { org, loadOrg } from '../shared/org.js';
+import { TEMPLATES, templateText } from '../shared/templates.js';
+import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED } from '../shared/recruitment.js';
 
 export const SECTIONS = [
   ['business', '1. Business and clubs'],
   ['connections', '2. Connections'],
   ['payments', '3. Payments'],
   ['rules', '4. Staff rules'],
-  ['send', '5. SEND emails'],
-  ['links', '6. Info links'],
-  ['locks', '7. Locked pay periods'],
+  ['recruitment', '5. Recruitment'],
+  ['templates', '6. Email templates'],
+  ['send', '7. SEND emails'],
+  ['links', '8. Info links'],
+  ['locks', '9. Locked pay periods'],
 ];
 
 /** The checklist at the top: [title, done, section, how]. */
@@ -31,6 +37,7 @@ export function setupSteps(s) {
     ['Website connection', !!s.wpSaved, 'connections', 'Save the WordPress login, then “🔌 Test connection” on each club.'],
     ['PonchoPay', !!s.ppKey, 'connections', 'Save the PonchoPay integration key and paste the webhook addresses into PonchoPay.'],
     ['Payments start date', !!s.startDate, 'payments', 'The date the payment checks start from.'],
+    ['Safeguarding phone number', !!d.recruitment?.safeguardingPhone, 'recruitment', 'Your local council’s safeguarding number, shown on the job application form.'],
     ['Invite your staff', (s.staff || 0) > 1, null, 'Staff tab › “+ Add staff” (they get an invite email).'],
   ];
 }
@@ -87,13 +94,16 @@ export async function tabSetup(ctx) {
   paymentsCard(ctx, body('payments'), rs, s => { Object.assign(status, s); drawTop(); });
   // 4 Staff rules
   ctx.rulesCard(body('rules'));
-  // 5 SEND emails
+  // 5 Recruitment, 6 Email templates
+  recruitmentCard(ctx, body('recruitment'), () => { status.org = { ...(status.org || {}), details: org.details }; drawTop(); });
+  templatesCard(ctx, body('templates'));
+  // 7 SEND emails
   body('send').innerHTML = '<div class="card" id="sendCard"><p class="muted">Loading…</p></div>';
   import('./send.js').then(m => m.sendCard(body('send').querySelector('#sendCard'), ctx.dlg))
     .catch(e => { body('send').innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; });
-  // 6 Info links
+  // 8 Info links
   linksCard(ctx, body('links'));
-  // 7 Locked pay periods
+  // 9 Locked pay periods
   ctx.locksCard(body('locks'));
 }
 
@@ -137,4 +147,77 @@ function linksCard({ sb }, box) {
     toast(error ? error.message : `Saved ${links.length} link${links.length === 1 ? '' : 's'}`);
     if (!error) { await loadOrg(sb); form.links.value = linksText(org.details?.links); count(); }
   };
+}
+
+/** Save part of orgs.details (merged with the rest), then reload the business record. */
+async function saveDetails(sb, patch) {
+  if (!org.id) return { message: 'Your business isn’t loaded yet: refresh the page.' };
+  const { error } = await sb.from('orgs').update({ details: { ...(org.details || {}), ...patch } }).eq('id', org.id);
+  if (!error) await loadOrg(sb);
+  return error;
+}
+
+function recruitmentCard({ sb }, box, onSaved) {
+  const R = recText();
+  box.innerHTML = `<div class="card">
+    <p class="small muted">The job application form applicants fill in, and the references you collect. Empty boxes use the standard Fun Fest wording.</p>
+    <form class="stack">
+      <div class="row"><label>References needed<input name="refsNeeded" type="number" min="1" max="5" value="${R.refsNeeded}"></label>
+        <label>Safeguarding phone number (your local council)<input name="safeguardingPhone" value="${esc(R.safeguardingPhone)}" placeholder="e.g. the council’s children’s services line"></label></div>
+      <label>Safeguarding statement<textarea name="safeguarding" rows="4">${esc(R.safeguarding)}</textarea></label>
+      <label>Rehabilitation of Offenders statement<textarea name="rehab" rows="4">${esc(R.rehab)}</textarea></label>
+      <label>Data protection statements the applicant ticks (one per line)<textarea name="consents" rows="4">${esc(R.consents.join('\n'))}</textarea></label>
+      <label>Declaration<textarea name="declaration" rows="4">${esc(R.declaration)}</textarea></label>
+      <div class="row"><button class="primary">Save</button><button type="button" id="recReset">Use the standard wording</button></div>
+    </form></div>`;
+  const form = box.querySelector('form');
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const same = (v, d) => String(v || '').trim() === String(d).trim();
+    const consents = String(f.consents || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    const recruitment = {
+      ...(+f.refsNeeded && +f.refsNeeded !== REFERENCES_NEEDED ? { refsNeeded: Math.min(5, Math.max(1, Math.round(+f.refsNeeded))) } : {}),
+      ...(f.safeguardingPhone.trim() ? { safeguardingPhone: f.safeguardingPhone.trim() } : {}),
+      ...(!same(f.safeguarding, SAFEGUARDING) && f.safeguarding.trim() ? { safeguarding: f.safeguarding.trim() } : {}),
+      ...(!same(f.rehab, REHAB) && f.rehab.trim() ? { rehab: f.rehab.trim() } : {}),
+      ...(consents.length && consents.join('\n') !== CONSENTS.join('\n') ? { consents } : {}),
+      ...(!same(f.declaration, DECLARATION) && f.declaration.trim() ? { declaration: f.declaration.trim() } : {}),
+    };
+    const error = await saveDetails(sb, { recruitment });
+    toast(error ? error.message : 'Saved'); if (!error) { onSaved(); recruitmentCard({ sb }, box, onSaved); }
+  };
+  box.querySelector('#recReset').onclick = async () => {
+    const keep = org.details?.recruitment?.safeguardingPhone ? { safeguardingPhone: org.details.recruitment.safeguardingPhone } : {};
+    const error = await saveDetails(sb, { recruitment: keep });
+    toast(error ? error.message : 'Standard wording restored (your safeguarding phone is kept)'); if (!error) { onSaved(); recruitmentCard({ sb }, box, onSaved); }
+  };
+}
+
+function templatesCard({ sb }, box) {
+  box.innerHTML = `<div class="card">
+    <p class="small muted">The wording of the emails the app writes. Words in {curly brackets} are filled in for each email; you can still change each email before it is sent where the app shows it first.</p>
+    ${Object.entries(TEMPLATES).map(([k, t]) => { const cur = templateText(k); return `<details class="tpl" data-k="${k}">
+      <summary><b>${esc(t.title)}</b> <span class="small muted">${esc(t.when)}</span>${cur.custom ? ' <span class="pill info">your wording</span>' : ''}</summary>
+      <div class="stack" style="margin-top:.6rem">
+        <label>Subject<input name="subject" value="${esc(cur.subject)}"></label>
+        <label>Message<textarea name="body" rows="12" style="font-family:inherit">${esc(cur.body)}</textarea></label>
+        <p class="small muted" style="margin:0">${Object.entries({ brand: 'your brand', ...t.vars }).map(([v, d]) => `<code>{${v}}</code> ${esc(d)}`).join(' · ')}</p>
+        <div class="row"><button type="button" class="primary" data-save="${k}">Save</button><button type="button" data-reset="${k}">Back to the standard wording</button></div>
+      </div></details>`; }).join('')}
+  </div>`;
+  const saveTpl = async (k, val) => {
+    const all = { ...(org.details?.templates || {}) };
+    if (val) all[k] = val; else delete all[k];
+    const error = await saveDetails(sb, { templates: all });
+    toast(error ? error.message : val ? 'Saved' : 'Standard wording restored');
+    if (!error) { const open = k; templatesCard({ sb }, box); box.querySelector(`details[data-k="${open}"]`)?.setAttribute('open', ''); }
+  };
+  box.querySelectorAll('[data-save]').forEach(b => b.onclick = () => {
+    const d = b.closest('details'), k = b.dataset.save, t = TEMPLATES[k];
+    const subject = d.querySelector('[name=subject]').value, body = d.querySelector('[name=body]').value;
+    const custom = subject.trim() !== t.subject.trim() || body.trim() !== t.body.trim();
+    saveTpl(k, custom ? { subject, body } : null);
+  });
+  box.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => saveTpl(b.dataset.reset, null));
 }

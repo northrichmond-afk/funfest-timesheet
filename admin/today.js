@@ -58,7 +58,7 @@ export async function accidentsPane(box, ctx) {
       <h2>Signed in the last 30 days</h2>
       <p class="small muted">${!canPick() ? '⚠️ Filing PDFs in iCloud needs Chrome or Edge on the Mac.'
         : root ? `Signed PDFs are filed in <b>${esc(root.name)}</b> (a folder per month). ${toFile ? `<b>${toFile}</b> to file.` : 'All filed.'}`
-        : 'Choose <b>iCloud Drive › FunFest</b> (or an <b>Accidents</b> folder inside it) once, to file signed PDFs automatically.'}
+        : 'Choose your club’s folder (or an <b>Accidents</b> folder inside it) once, to file signed PDFs automatically.'}
         ${canPick() ? `<button id="accFolder" class="small">${root ? 'Change folder…' : 'Choose folder…'}</button> ${root && toFile ? '<button id="accFile" class="small primary">File now</button>' : ''}` : ''}</p>
       ${(signed || []).length ? `<div class="table-wrap"><table>
         <tr><th>Child</th><th>Club</th><th>When</th><th>Injury</th><th>Recorded by</th><th>Signed by</th><th>iCloud</th><th></th></tr>

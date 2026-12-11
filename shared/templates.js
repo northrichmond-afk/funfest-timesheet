@@ -1,0 +1,121 @@
+// Email wording the app uses, editable per franchisee on Admin › Setup › Email templates (orgs.details.templates).
+// Each template has a subject and a body with {placeholders}; fillTemplate() puts the values in.
+// The defaults below are used until a franchisee changes them. Pure functions, tested in tests/templates.test.js.
+import { org, brand } from './org.js';
+
+const INVITE_BODY = `Hi {first_name},
+
+You've been added to the {brand} Hub app, which we use to record your shift times.
+
+1. On your phone, open: {app_link}
+2. Sign in, either:
+   • Tap "Sign in with Google" and choose {email}, or
+   • No Google account? Tap "Create one" under the password box, enter {email} and choose a password, then tap the link in the confirmation email we send you
+3. Read the location notice and tap Continue (allow location when asked)
+4. Add the app to your home screen (instructions are on the page)
+
+At work, tap Start shift when you arrive at the venue and End shift when you leave. Your location is only checked at those two moments.
+
+Any problems, just let me know.
+
+{brand}`;
+
+const APPLICATION_BODY = `Hi {first_name},
+
+Thank you for your interest in working with {brand}.
+
+Please fill in our application form online:
+1. On your phone or computer, open: {app_link}
+2. Sign in, either:
+   • Tap "Sign in with Google" and choose {email}, or
+   • No Google account? Tap "Create one" under the password box, enter {email} and choose a password, then tap the link in the confirmation email we send you
+3. Fill in the Application for Employment. You can save it and come back, then sign and send it.
+
+We'll be in touch once we've received it.
+
+{brand}`;
+
+const REFERENCE_BODY = `Dear {referee_name},
+
+{applicant} has applied to work with {club_name}{as_post} and has given your name as a referee.
+
+As the role involves working with children, we'd be very grateful if you could complete a short reference using this secure link (about 10 minutes):
+{link}
+
+Your reference is confidential and only seen by the club's managers.
+
+Thank you for your help.
+
+{brand}`;
+
+const DBS_BODY = `Hi {first_name},
+
+Please could you let us know when your DBS Update Service subscription is due for renewal (its expiry date)?
+
+You can find it by signing in to your Update Service account at https://www.gov.uk/dbs-update-service. Then add it in the {brand} Hub app under My details › DBS:
+{app_link}
+
+If your subscription has lapsed, please renew it, or tell us so we can arrange a new DBS check.
+
+Thank you,
+{brand}`;
+
+const REMINDER_BODY = `Hi {first_name},
+
+Please could you update the following in the {brand} Hub app:
+
+{items}
+
+Open the app here: {app_link}
+(My details and Forms tabs.)
+
+Thank you,
+{brand}`;
+
+const INVOICE_BODY = `Dear {first_name},
+
+Please find attached your invoice / payment receipt {orders} from {club}{for_children}{care_dates}.
+
+Total paid: {total}
+
+If you need anything else, just reply to this email.
+
+Kind regards,
+
+{signed_by}
+{signer_role}
+{club}
+{club_phone}`;
+
+const V = { brand: 'your brand, e.g. Fun Fest', first_name: 'their first name', app_link: 'the staff app link', email: 'the email they sign in with' };
+/** key → { title, when, subject, body, vars: { name: description } } */
+export const TEMPLATES = {
+  invite: { title: 'Staff invite', when: 'Staff › Invite', subject: 'Your {brand} Hub app', body: INVITE_BODY, vars: V },
+  application: { title: 'Application form', when: 'Staff › Pending › Send application form', subject: '{brand}: application form', body: APPLICATION_BODY, vars: V },
+  reference: { title: 'Reference request', when: 'Staff › Application & references › Request', subject: 'Reference request: {applicant}', body: REFERENCE_BODY,
+    vars: { brand: V.brand, referee_name: 'the referee’s name (or “Sir or Madam”)', applicant: 'the applicant’s name', club_name: 'e.g. Fun Fest Holiday Club',
+      as_post: '“ as <job>” when the post is known, else empty', link: 'the referee’s private form link' } },
+  dbs_renewal: { title: 'DBS renewal date request', when: 'Staff › Details & files › Request renewal date', subject: '{brand}: your DBS Update Service renewal date', body: DBS_BODY, vars: { brand: V.brand, first_name: V.first_name, app_link: V.app_link } },
+  details_reminder: { title: 'Details reminder', when: 'Reports › Missing info › Email reminders', subject: '{brand}: please update your staff details', body: REMINDER_BODY,
+    vars: { brand: V.brand, first_name: V.first_name, app_link: V.app_link, items: 'the list of things to update' } },
+  invoice: { title: 'Invoice email', when: 'Invoices › Email to parent', subject: 'Invoice / payment receipt {orders} – {club}', body: INVOICE_BODY,
+    vars: { first_name: 'the parent’s first name (or “Parent”)', orders: 'e.g. #2930', club: 'the club’s full name', for_children: '“ for Sam and Ann” (empty if no names)',
+      care_dates: '“ (21st – 22nd December)” (empty if no dates)', total: 'e.g. £80.00', signed_by: 'Signed by (club’s invoice details)', signer_role: 'Signer’s role', club_phone: 'the club’s phone' } },
+};
+
+/** Replace {name} with vars.name; unknown placeholders are left as they are. */
+export function fillTemplate(text, vars = {}) {
+  return String(text ?? '').replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(vars[k]) : m));
+}
+
+/** The franchisee's own wording for a template (Setup › Email templates), else the default. */
+export function templateText(key) {
+  const t = TEMPLATES[key], own = org.details?.templates?.[key] || {};
+  return { subject: own.subject?.trim() ? own.subject : t.subject, body: own.body?.trim() ? own.body : t.body, custom: !!(own.subject?.trim() || own.body?.trim()) };
+}
+
+/** { subject, text } for a template, with the values filled in ({brand} is always available). */
+export function renderTemplate(key, vars = {}) {
+  const t = templateText(key), all = { brand: brand(), ...vars };
+  return { subject: fillTemplate(t.subject, all), text: fillTemplate(t.body, all) };
+}

@@ -19,7 +19,7 @@ import { autopayUses } from '../shared/autopay.js';
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
 const DB = 'ff-folders', STORE = 'handles', KEY = 'bankRoot';
-const BANK_HINT = 'iCloud Drive › FunFest › Accounts › Business Bank Account';
+const BANK_HINT = 'the folder where you keep your bank statement CSV files';
 const canPick = () => typeof window.showDirectoryPicker === 'function';
 const fmtD = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 const fmtWhen = ts => (ts ? new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never');
