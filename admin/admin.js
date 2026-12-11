@@ -57,6 +57,14 @@ const siteName = id => state.sites.find(s => s.id === id)?.name || '—';
 const siteOptions = (sel, blank = false) =>
   (blank ? '<option value="">All venues</option>' : '') +
   state.sites.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}${s.active ? '' : ' (inactive)'}</option>`).join('');
+/** Every venue of every club (for a person's own details, which aren't limited to the club picked in the header). */
+const venueLabel = v => {
+  const club = clubsLoaded.length > 1 ? clubLabel(v.club_slug) || 'No club' : '';
+  return club && club.toLowerCase() !== String(v.name).toLowerCase() ? `${club} · ${v.name}` : v.name;   // "North Richmond · Habitat"
+};
+const allVenues = () => [...state.allSites].sort((a, b) => venueLabel(a).localeCompare(venueLabel(b)));
+const allSiteOptions = sel => allVenues().filter(v => v.active || v.id === sel)
+  .map(v => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(venueLabel(v))}${v.active ? '' : ' (inactive)'}</option>`).join('');
 const staffOptions = (sel, blank = false) =>
   (blank ? '<option value="">All staff</option>' : '') +
   state.staff.filter(s => isCurrent(s) || s.id === sel)
@@ -1155,7 +1163,7 @@ async function tabStaff() {
         <label>Name<input name="name" required></label>
         <label>Login email<input name="email" type="email" required></label>
         <label>Phone<input name="phone"></label>
-        <label>Default venue<select name="default_site_id"><option value="">—</option>${siteOptions(null)}</select></label>
+        <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(null)}</select></label>
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" min="0"></label>
         <label>Role<select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></label>
         <div><button class="primary">Add</button></div>
@@ -1382,15 +1390,14 @@ function editStaff(s, after = tabStaff) {
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" value="${s.hourly_rate ?? ''}"></label>
       </div>
       <div class="row">
-        <label>Default venue<select name="default_site_id"><option value="">—</option>${siteOptions(s.default_site_id)}${s.default_site_id && !clubSiteIds.has(s.default_site_id)
-          ? `<option value="${s.default_site_id}" selected>${esc(state.allSites.find(v => v.id === s.default_site_id)?.name || 'Another club’s venue')}</option>` : ''}</select></label>
+        <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
         <label>Role<select name="role" ${s.id === state.me.id ? 'disabled' : ''}>
           <option value="staff" ${s.role === 'staff' ? 'selected' : ''}>Staff</option><option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Admin</option></select></label>
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
           ${['pending', 'invited', 'active', 'left', 'archived'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${{ pending: 'Pending (applying, no sign-in)', invited: 'Invited', active: 'Active', left: 'Left (block sign-in)', archived: 'Archived (no sign-in)' }[x]}</option>`).join('')}</select></label>
       </div>
-      <fieldset class="venues"><legend>Works at ${esc(clubLabel(curClub()))} (shown on these venues' rotas)</legend>
-        ${state.sites.filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(v.name)}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
+      <fieldset class="venues"><legend>Works at (shown on these venues' rotas)</legend>
+        ${allVenues().filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(venueLabel(v))}${v.active ? '' : ' (inactive)'}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
       </fieldset>
       <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
     </form>`;
@@ -1399,8 +1406,8 @@ function editStaff(s, after = tabStaff) {
     if (ev.submitter?.value !== 'ok') return;
     const fd = new FormData(ev.target);
     const f = Object.fromEntries(fd);
-    // venues at other clubs aren't shown here (only the club picked in the header): keep them
-    f.site_ids = [...fd.getAll('site_ids'), ...(s.site_ids || []).filter(id => !clubSiteIds.has(id))];
+    // every club's venues are shown here, so the ticks are the whole list (an inactive venue unticked is dropped)
+    f.site_ids = [...fd.getAll('site_ids'), ...(s.site_ids || []).filter(id => !state.allSites.some(v => v.id === id))];
     if (f.default_site_id && !f.site_ids.includes(f.default_site_id)) f.site_ids.push(f.default_site_id);   // they work at their default venue
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
