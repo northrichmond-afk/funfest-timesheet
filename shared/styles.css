@@ -169,3 +169,7 @@ details.setup-section[open] > summary::before { transform: rotate(90deg); }
 details.setup-section > summary .setup-h { margin: 0; }
 details.setup-section[open] > .su-body { padding-bottom: .8rem; }
 details.setup-section .su-body > .card { box-shadow: none; border: 1px solid var(--line); }
+
+/* School emails: one row per address (tick box first); no line between a school's own addresses */
+table.contacts tr:has(+ tr.cont) > td:not([rowspan]) { border-bottom-color: transparent; }
+table.contacts td input[type=checkbox] { margin: 0; }
