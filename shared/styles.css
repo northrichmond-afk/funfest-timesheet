@@ -173,3 +173,4 @@ details.setup-section .su-body > .card { box-shadow: none; border: 1px solid var
 /* School emails: one row per address (tick box first); no line between a school's own addresses */
 table.contacts tr:has(+ tr.cont) > td:not([rowspan]) { border-bottom-color: transparent; }
 table.contacts td input[type=checkbox] { margin: 0; }
+input.missing, select.missing, textarea.missing { border-color: var(--warn); background: var(--warn-bg); }
