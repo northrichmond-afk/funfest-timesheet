@@ -9,6 +9,7 @@ import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
+import { renderChildren } from './children.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
 
 const view = document.getElementById('view');
@@ -129,6 +130,7 @@ async function render() {
     ${me?.role === 'admin' ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
     <div class="tabs">
       <button data-t="today" class="${tab === 'today' ? 'active' : ''}">Today</button>
+      <button data-t="children" class="${tab === 'children' ? 'active' : ''}">Children</button>
       <button data-t="hours" class="${tab === 'hours' ? 'active' : ''}">My hours</button>
       <button data-t="details" class="${tab === 'details' ? 'active' : ''}">My details</button>
       ${isActive() ? `<button data-t="forms" class="${tab === 'forms' ? 'active' : ''}">Forms</button>` : ''}
@@ -152,6 +154,7 @@ async function render() {
   if (tab === 'today') renderToday();
   else if (tab === 'details') renderDetails(document.getElementById('pane'), me);
   else if (tab === 'forms') renderForms(document.getElementById('pane'), me);
+  else if (tab === 'children') renderChildren(document.getElementById('pane'), me, dlg);
   else renderHours();
 }
 
