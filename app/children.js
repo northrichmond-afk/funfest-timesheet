@@ -1,14 +1,15 @@
 // Staff app › Children: today's totals for the staff member's club and a 📷 Scan button to check children in and
 // out with their QR code (migration 047). Staff never see the list of children: only the child whose code they scan.
+// A code is one per family: the scan pops up that family's children booked today, to sign in or out (one or all).
 // Signing in / out asks the same things as the admin register: who dropped off / is collecting, and a signature.
 import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
 import { parseScan } from '../shared/checkin.js';
 import { signaturePad } from '../shared/signature.js';
+import { familyDialog } from '../shared/familydialog.js';
 
 let club = '';
-const hm = ts => (ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
 /** The clubs this person can check children in at: their venues' clubs (admins: every club). */
 export async function staffClubs(me) {
@@ -49,25 +50,31 @@ export async function renderChildren(pane, me, dlg) {
 
 async function scan(dlg, after) {
   let found = null;
-  dlg.addEventListener('close', () => { if (found) markDialog(dlg, found, after); }, { once: true });
+  dlg.addEventListener('close', () => {
+    if (!found) return;
+    const { r, code } = found, list = r.children;
+    familyDialog(dlg, {
+      title: list.length > 1 ? `${r.parent || 'Family'}: ${list.length} children` : list[0].name,
+      children: list,
+      onAction: (action, keys) => markDialog(dlg, { code, parent: r.parent, action, kids: list.filter(c => keys.includes(c.key)) }, after),
+    });
+  }, { once: true });
   await openScanner(dlg, async text => {
     const code = parseScan(text);
     if (!code) return { msg: 'That isn’t a Fun Fest check-in code.', warn: true };
     const r = await rpc('staff_scan_lookup', { p_club: club, p_code: code });
     if (r.status === 'unknown') return { msg: 'Code not recognised for this club.', warn: true };
-    if (r.status === 'not_booked') return { msg: `${r.name} isn’t booked today.`, warn: true };
-    if (r.departed_at) return { msg: `${r.name} already went home at ${hm(r.departed_at)}.`, warn: true };
-    found = { ...r, code }; return { done: true };
+    if (r.status === 'not_booked') return { msg: `${r.name}: no children booked today.`, warn: true };
+    found = { r, code }; return { done: true };
   }).catch(e => toast(e.message, 7000));
 }
 
-function markDialog(dlg, k, after) {
-  const arrive = !k.arrived_at;
+function markDialog(dlg, { code, parent, action, kids }, after) {
+  const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
   dlg.innerHTML = `<form class="stack">
-    <h2>${esc(k.name)} ${arrive ? 'has arrived' : 'is going home'}</h2>
-    ${arrive ? '' : `<p class="small">Arrived at ${esc(hm(k.arrived_at))}.</p>`}
-    <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(k.parent || '') : ''}" autocomplete="off"></label>
-    ${arrive ? '' : '<p class="small muted">Check the person collecting is allowed to collect this child. If you’re not sure, ask your manager before they leave.</p>'}
+    <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
+    <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(parent || '') : ''}" autocomplete="off"></label>
+    ${arrive ? '' : '<p class="small muted">Check the person collecting is allowed to collect. If you’re not sure, ask your manager before they leave.</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
       <canvas id="sgPad" class="sigpad"></canvas><button type="button" id="sgClear" class="small">Clear</button></div>
     <div class="msgs"></div>
@@ -80,8 +87,8 @@ function markDialog(dlg, k, after) {
   const who = () => dlg.querySelector('[name=who]').value.trim();
   const save = async sig => {
     try {
-      await rpc('staff_scan_mark', { p_club: club, p_code: k.code, p_action: arrive ? 'arrive' : 'depart', p_who: who(), p_signature: sig });
-      dlg.close(); toast(`${k.name} ${arrive ? 'signed in' : 'signed out'}`); after();
+      await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig });
+      dlg.close(); toast(`${names} signed ${arrive ? 'in' : 'out'}`); after();
     } catch (e) { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   };
   dlg.querySelector('#sgClear').onclick = () => pad.clear();

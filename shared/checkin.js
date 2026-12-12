@@ -14,3 +14,26 @@ export function parseScan(text) {
   return m ? m[1].toUpperCase() : null;
 }
 
+
+/** The family a booked child belongs to: the parent's booking email (lower case), else "order:<number>". */
+export const familyKey = k => {
+  const e = String(k?.parent?.email || '').trim().toLowerCase();
+  return e || `order:${(k?.orders || [])[0] ?? ''}`;
+};
+/** The children (of those booked) that a code covers; old per-child codes have family_key "child:<key>" (pure, tested). */
+export function familyChildren(kids, rec) {
+  const fk = String(rec?.family_key || '');
+  return fk.startsWith('child:') ? kids.filter(k => k.key === fk.slice(6)) : kids.filter(k => familyKey(k) === fk);
+}
+/** Group booked children into families: [{ key, email, parentName, kids }] (pure, tested). */
+export function families(kids) {
+  const m = new Map();
+  for (const k of kids) {
+    const key = familyKey(k);
+    const f = m.get(key) || { key, email: String(k.parent?.email || '').trim(), parentName: k.parent?.name || '', kids: [] };
+    f.kids.push(k); m.set(key, f);
+  }
+  return [...m.values()];
+}
+/** Next step for a child from their register row: 'arrive', 'depart', or null (gone home). */
+export const nextStep = r => (r?.departed_at ? null : r?.arrived_at ? 'depart' : 'arrive');

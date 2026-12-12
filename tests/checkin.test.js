@@ -11,3 +11,15 @@ test('check-in codes: random 12 characters, read back from a scan', () => {
   assert.equal(parseScan('FFH:SHORT'), null);
   assert.notEqual(newCode(), newCode());
 });
+
+import { familyKey, familyChildren, families, nextStep } from '../shared/checkin.js';
+test('check-in codes: one per family (parent email), old per-child codes still work', () => {
+  const a = { key: 'c1', name: 'Amy Lee', parent: { email: 'Mum@X.com', name: 'Jo Lee' }, orders: ['101'] };
+  const b = { key: 'c2', name: 'Ben Lee', parent: { email: 'mum@x.com ', name: 'Jo Lee' }, orders: ['101'] };
+  const c = { key: 'c3', name: 'Cat Day', parent: { email: '' }, orders: ['205'] };
+  assert.equal(familyKey(a), 'mum@x.com'); assert.equal(familyKey(c), 'order:205');
+  assert.deepEqual(families([a, b, c]).map(f => [f.key, f.kids.length]), [['mum@x.com', 2], ['order:205', 1]]);
+  assert.deepEqual(familyChildren([a, b, c], { family_key: 'mum@x.com' }).map(k => k.key), ['c1', 'c2']);
+  assert.deepEqual(familyChildren([a, b, c], { family_key: 'child:c3' }).map(k => k.key), ['c3']);
+  assert.equal(nextStep({}), 'arrive'); assert.equal(nextStep({ arrived_at: 'x' }), 'depart'); assert.equal(nextStep({ arrived_at: 'x', departed_at: 'y' }), null);
+});
