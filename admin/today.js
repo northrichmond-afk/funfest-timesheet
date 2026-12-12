@@ -1,5 +1,5 @@
 // Admin › Forms › "Accident forms" (parent signs at collection, signed PDF filed in iCloud)
-// and Admin › Today › "Attending children" (register from the website bookings, arrival / departure,
+// and Admin › Dashboard › "Attending children" (register from the website bookings, arrival / departure,
 // parent details).
 
 import { sb } from '../shared/supabase.js';

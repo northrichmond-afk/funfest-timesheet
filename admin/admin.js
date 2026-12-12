@@ -13,6 +13,7 @@ import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
 import { tabHistory } from './history.js';
+import { activitiesPane, resetActivitiesWeek } from './activities.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
@@ -111,7 +112,7 @@ function renderClubPicker() {
     `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
   el.querySelector('#clubPick').onchange = e => {
     setSelectedClub(e.target.value); applyClub();
-    rotaWeek = null; shiftDay = null;   // the rota and Staff shifts start again on the new club's next booking day
+    rotaWeek = null; shiftDay = null; resetActivitiesWeek();   // the rota, Staff shifts and Activities start again on the new club's next booking day
     try { sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
     go(state.tab);
   };
@@ -169,7 +170,7 @@ async function boot() {
     listenForPonchoPay(() => go('payments'));
     return go('payments');
   }
-  // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Today › Attending children
+  // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Dashboard › Attending children
   const page = decodeURIComponent(location.hash.slice(1));
   go(PAGES.includes(page) ? page : 'today');
 }
@@ -205,10 +206,10 @@ function go(tab) {
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
-// ── Today ────────────────────────────────────────────────────
+// ── Dashboard (was Today) ───────────────────────────────────
 
 // ── Today (sub-tabs: Staff shifts, Attending children; accident forms are under Forms) ──
-const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children']];
+const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['activities', 'Activities']];
 let todayTab = 'children';   // Attending children opens first
 function todayTabsHTML() {
   return `<div class="subtabs">${TODAY_TABS.map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -218,6 +219,11 @@ function wireTodayTabs() {
 }
 async function tabToday() {
   if (todayTab === 'shifts') return todayShifts();
+  if (todayTab === 'activities') {
+    view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
+    wireTodayTabs();
+    return activitiesPane(document.getElementById('todayPane'), { sb, club: curClub(), clubLabel, nextDay: nextBookingDay });
+  }
   view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
   wireTodayTabs();
   const ctx = { dlg, me: state.me, staffName };
