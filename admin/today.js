@@ -10,6 +10,7 @@ import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { defaultClub } from '../shared/org.js';
 import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
+import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -361,7 +362,9 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
     </div>
-    <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label></div>
+    <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
+      <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
+      <button type="button" id="attCodes" title="Email check-in codes to parents of children booked on this day who haven’t had one">✉ Email check-in codes</button></div>
     ${groups.map(([g, list], i) => `<section data-group="${g}">
       <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
@@ -375,7 +378,7 @@ export async function attendancePane(box, ctx, force = false) {
             : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
-          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button></div></td></tr>`; }).join('')}
+          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-qr="${esc(k.key)}" title="Check-in code">🔳 Code</button></div></td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
@@ -409,6 +412,19 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+  // QR check-in (admin/checkin.js): a scan presses the same Arrived / Departed button as tapping the child
+  body.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => codeDialog(ctx, reg.club, kid(b.dataset.qr)));
+  body.querySelector('#attCodes')?.addEventListener('click', () => emailCodes(ctx, reg.club, kids));
+  body.querySelector('#attScan')?.addEventListener('click', () => {
+    if (reg.day !== isoDay() && !window.confirm(`You’re looking at ${reg.day}, not today. Scan children in for that day?`)) return; // eslint-disable-line no-alert
+    scanDialog(ctx, reg.club, kids, k => {
+      const r = A[k.key] || {}, btn = sel => body.querySelector(`[${sel}="${CSS.escape(k.key)}"]`);
+      if (r.departed_at) return toast(`${k.name} was already collected at ${hm(r.departed_at)}`, 5000);
+      if (r.arrived_at) return btn('data-dep')?.click();
+      if (r.absent_at) return toast(`${k.name} is marked absent: tap 🚫 Absent to undo it, then scan again`, 6000);
+      btn('data-arr')?.click();
+    });
+  });
   if (send.size) bindSendButtons(body, ctx.dlg, send, () => attendancePane(box, ctx));
   // ↩ Undo: marked arrived or absent by mistake → back to the list still to come
   body.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {

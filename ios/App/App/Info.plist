@@ -37,6 +37,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Fun Fest uses the camera to scan children's check-in codes at drop-off and pick-up.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Fun Fest checks your location when you start or end a shift, to confirm you're at the venue. It also shows which venue you're at when you open the app.</string>
 	<key>UIApplicationSceneManifest</key>
