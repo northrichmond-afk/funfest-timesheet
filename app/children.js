@@ -1,5 +1,6 @@
-// Staff app › Children: today's totals for the staff member's club and a 📷 Scan button to check children in and
-// out with their QR code (migration 047). Staff never see the list of children: only the child whose code they scan.
+// Staff app › Children: today's totals for the staff member's club, a 📷 Scan button to check children in and out
+// with their QR code (migration 047), and the day's register (migration 051): every child booked, their status, a
+// SEND / allergy highlight, and Sign in / Sign out by tapping. Only for roles with the Children permission.
 // A code is one per family: the scan pops up that family's children booked today, to sign in or out (one or all).
 // Signing in / out asks the same things as the admin register: who dropped off / is collecting, and a signature.
 import { sb, rpc } from '../shared/supabase.js';
@@ -10,6 +11,7 @@ import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { org, loadOrg } from '../shared/org.js';
 
+const hm = ts => (ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 let club = '';
 let day = '';   // '' = today; another day only while Setup's testing switch is on (or for admins)
 const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
@@ -42,8 +44,11 @@ export async function renderChildren(pane, me, dlg) {
     <p><b>${esc(today)}</b></p>
     <div id="chStats" class="muted">Loading…</div>
     <button class="primary big" id="chScan" style="width:100%;margin-top:1rem">📷 Scan a child’s code</button>
-    <p class="small muted">Scan the code the parent shows you at drop-off and pick-up. You’ll then confirm who dropped off or is collecting and get a signature.</p>
-  </div>`;
+    <p class="small muted">Scan the code the parent shows you at drop-off and pick-up, or find the child below. You’ll then confirm who dropped off or is collecting and get a signature.</p>
+  </div>
+  <div class="card"><h2>Register</h2>
+    <input type="search" id="chQ" placeholder="Search by first name or surname" style="margin-bottom:.6rem">
+    <div id="chList" class="muted">Loading…</div></div>`;
   pane.querySelector('#chDay')?.addEventListener('change', e => { day = e.target.value; renderChildren(pane, me, dlg); });
   pane.querySelector('#chClub')?.addEventListener('change', e => { club = e.target.value; renderChildren(pane, me, dlg); });
   const stats = pane.querySelector('#chStats');
@@ -55,8 +60,34 @@ export async function renderChildren(pane, me, dlg) {
         .map(([k, v]) => `<div class="kstat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')}</div>`;
     } catch (e) { stats.innerHTML = `<div class="msg bad">${esc(/function|schema cache/i.test(e.message) ? 'Children check-in isn’t switched on yet. Ask your manager.' : e.message)}</div>`; }
   };
-  loadStats();
-  pane.querySelector('#chScan').onclick = () => scan(dlg, loadStats);
+  const list = pane.querySelector('#chList'), q = pane.querySelector('#chQ');
+  let kids = [];
+  const drawList = () => {
+    const term = q.value.trim().toLowerCase();
+    const shownKids = kids.filter(k => !term || k.name.toLowerCase().split(/\s+/).some(w => w.startsWith(term)) || k.name.toLowerCase().includes(term));
+    const groups = [['Still to arrive', k => !k.arrived_at && !k.absent], ['Here now', k => k.arrived_at && !k.departed_at], ['Gone home', k => k.departed_at], ['Absent', k => k.absent]];
+    list.className = '';
+    list.innerHTML = !kids.length ? '<p class="muted">No children booked on this day.</p>' : !shownKids.length ? '<p class="muted">No child matches that name.</p>'
+      : groups.map(([title, test]) => { const g = shownKids.filter(test); return g.length ? `<h3>${title} <span class="small muted">(${g.length})</span></h3>
+        ${g.map(k => `<div class="kid${k.needs ? ' needs' : ''}">
+          <div><b>${esc(k.name)}</b> <span class="small muted">${esc([k.age_group, k.session].filter(Boolean).join(' · '))}</span>
+            ${k.needs ? `<div class="needs-note">⚠ ${esc(k.needs_note || 'SEND booking: ask your manager about this child’s needs')}</div>` : ''}
+            ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Out ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}</div>
+          ${k.departed_at || k.absent ? '' : `<button class="${k.arrived_at ? '' : 'primary'} small" data-mark="${esc(k.key)}">${k.arrived_at ? 'Sign out' : 'Sign in'}</button>`}
+        </div>`).join('')}` : ''; }).join('');
+    list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => {
+      const k = kids.find(x => x.key === b.dataset.mark);
+      markDialog(dlg, { key: k.key, action: k.arrived_at ? 'depart' : 'arrive', kids: [k] }, refresh);
+    });
+  };
+  const loadList = async () => {
+    try { kids = (await rpc('staff_register_list', { p_club: club, p_day: pDay() })).children || []; drawList(); }
+    catch (e) { list.innerHTML = `<div class="msg bad">${esc(/function|schema cache/i.test(e.message) ? 'The register isn’t switched on yet. Ask your manager.' : e.message)}</div>`; }
+  };
+  const refresh = () => { loadStats(); loadList(); };
+  q.oninput = drawList;
+  refresh();
+  pane.querySelector('#chScan').onclick = () => scan(dlg, refresh);
 }
 
 async function scan(dlg, after) {
@@ -80,7 +111,7 @@ async function scan(dlg, after) {
   }).catch(e => toast(e.message, 7000));
 }
 
-function markDialog(dlg, { code, parent, action, kids }, after) {
+function markDialog(dlg, { code, key, parent, action, kids }, after) {
   const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
   dlg.innerHTML = `<form class="stack">
     <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
@@ -98,7 +129,8 @@ function markDialog(dlg, { code, parent, action, kids }, after) {
   const who = () => dlg.querySelector('[name=who]').value.trim();
   const save = async sig => {
     try {
-      await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });
+      if (code) await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });
+      else await rpc('staff_mark_child', { p_club: club, p_key: key, p_action: action, p_who: who(), p_signature: sig, p_day: pDay() });
       dlg.close(); toast(`${names} signed ${arrive ? 'in' : 'out'}`); after();
     } catch (e) { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   };

@@ -40,3 +40,7 @@ main { max-width: 520px; }
 .kstat { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .5rem .6rem; text-align: center; }
 .kstat .v { font-size: 1.6rem; font-weight: 800; color: var(--purple); }
 .kstat .k { font-size: .75rem; color: var(--muted); }
+/* Children › Register */
+.kid { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: .4rem; background: #fff; }
+.kid.needs { background: #fff4e0; box-shadow: inset 4px 0 0 #e8590c; }
+.kid .needs-note { margin-top: .2rem; font-size: .8rem; font-weight: 600; color: #b8430a; }
