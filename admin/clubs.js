@@ -87,6 +87,7 @@ export async function tabClubs(ctx) {
   view.querySelector('#addClub').onclick = () => editClub(ctx, null, clubs, reload);
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editClub(ctx, clubs.find(c => c.slug === b.dataset.edit), clubs, reload));
   view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: defaultRadius(), active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
+  view.querySelectorAll('[data-delv]').forEach(b => b.onclick = () => deleteVenue(ctx, sites.find(s => s.id === b.dataset.delv), () => tabClubs(ctx)));
   view.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => ctx.editSite(sites.find(s => s.id === b.dataset.ed), () => tabClubs(ctx)));
   view.querySelectorAll('[data-delclub]').forEach(b => b.onclick = () => deleteClub(ctx, clubs.find(c => c.slug === b.dataset.delclub)));
   view.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
@@ -135,11 +136,45 @@ async function deleteClub(ctx, c) {
   };
 }
 
+/** Why a venue can't be deleted, from how much uses it (pure, tested). '' when nothing does. */
+export function venueInUse(n) {
+  const parts = [n.entries && `${n.entries} timesheet entr${n.entries === 1 ? 'y' : 'ies'}`, n.shifts && `${n.shifts} rota shift${n.shifts === 1 ? '' : 's'}`,
+    n.staff && `${n.staff} staff member${n.staff === 1 ? '' : 's'}`, n.accidents && `${n.accidents} accident form${n.accidents === 1 ? '' : 's'}`].filter(Boolean);
+  return parts.length ? `It’s still used by ${parts.join(', ')}.` : '';
+}
+
+/** Delete a venue that nothing uses; otherwise say what uses it and suggest making it inactive. */
+async function deleteVenue(ctx, v, after) {
+  const { sb, dlg } = ctx;
+  const count = q => q.then(r => r.count || 0);
+  const [entries, shifts, staff, accidents] = await Promise.all([
+    count(sb.from('time_entries').select('id', { count: 'exact', head: true }).eq('site_id', v.id)),
+    count(sb.from('planned_shifts').select('id', { count: 'exact', head: true }).eq('site_id', v.id)),
+    count(sb.from('staff').select('id', { count: 'exact', head: true }).or(`default_site_id.eq.${v.id},site_ids.cs.{${v.id}}`)),
+    count(sb.from('accident_reports').select('id', { count: 'exact', head: true }).eq('site_id', v.id)),
+  ]);
+  const used = venueInUse({ entries, shifts, staff, accidents });
+  dlg.innerHTML = `<form method="dialog" class="stack">
+    <h2>Delete ${esc(v.name)}?</h2>
+    ${used ? `<div class="msg warn">${esc(used)} It can’t be deleted, so its history stays correct.
+      ${v.active ? 'Make it <b>inactive</b> instead (Edit › Active): staff then can’t clock in there.' : 'It’s already inactive, so staff can’t clock in there.'}</div>`
+      : `<p>Nothing uses this venue. It will be removed from the list permanently.</p>`}
+    <div class="row"><button value="cancel" formnovalidate>${used ? 'Close' : 'Cancel'}</button>${used ? '' : '<button class="danger" value="ok">Delete venue</button>'}</div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector('form').onsubmit = async ev => {
+    if (ev.submitter?.value !== 'ok') return;
+    const { data, error } = await sb.from('sites').delete().eq('id', v.id).select('id');
+    toast(error ? error.message : data?.length ? `${v.name} deleted` : 'Couldn’t delete the venue');
+    after();
+  };
+}
+
 function venueRow(s) {
   return `<tr><td>${esc(s.name)}</td><td class="small">${esc(s.address || '')}</td>
     <td class="small"><a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener">${Number(s.lat).toFixed(5)}, ${Number(s.lng).toFixed(5)}</a></td>
     <td class="num">${s.geofence_radius_m} m</td><td>${s.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Inactive</span>'}</td>
-    <td><button data-ed="${s.id}">Edit</button></td></tr>`;
+    <td class="actions"><button data-ed="${s.id}">Edit</button><button class="danger" data-delv="${s.id}" title="Delete this venue">🗑</button></td></tr>`;
 }
 
 function editOrg(ctx, org, clubs, after) {
