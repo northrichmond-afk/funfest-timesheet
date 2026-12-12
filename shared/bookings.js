@@ -126,7 +126,7 @@ export const staffNeeded = (children, ratio) => (children > 0 ? Math.ceil(childr
 /** Booking lines of live orders for a club on these days (for childrenByGroup). */
 export async function liveLines(db, club, days) {
   if (!days.length) return [];
-  const { data: lines, error } = await db.from('booking_lines').select('day,line_id,order_id,child,child_id,slot,timetable')
+  const { data: lines, error } = await db.from('booking_lines').select('day,line_id,order_id,child,child_id,slot,timetable,activity')
     .eq('site', club).in('day', days).eq('refunded', false).limit(5000);
   if (error) throw new Error(error.message);
   if (!lines?.length) return [];
