@@ -24,3 +24,8 @@ test('history and Setup: club deletions listed with what was deleted', async () 
   const { countsText } = await import('../admin/clubs.js');
   assert.equal(countsText({ venues: 2, 'rota shifts': 0, 'timesheet entries': 5 }), '2 venues, 5 timesheet entries');
 });
+
+test('history: staff account deletions are labelled', () => {
+  const rows = historyRows({ deletions: [{ at: '2026-12-12T11:00:00Z', kind: 'staff', target_name: 'Arch Person', by_name: 'Admin One', counts: { files: 2 } }] });
+  assert.deepEqual([rows[0].what, rows[0].who, rows[0].detail], ['Staff account deleted', 'Arch Person', '2 files']);
+});
