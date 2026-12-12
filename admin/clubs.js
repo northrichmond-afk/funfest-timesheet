@@ -12,6 +12,14 @@ const DETAIL_FIELDS = [
   ['settingRef', 'Childcare setting reference'], ['company', 'Company name'], ['companyNo', 'Company number'],
   ['signName', 'Signed by'], ['signRole', 'Signer’s role'],
 ];
+// Fields every club needs for its invoices and emails (sendFrom is optional: the business's send-from Gmail is used).
+const REQUIRED = [['premises', 'premises'], ['ofsted', 'Ofsted number'], ['settingRef', 'childcare setting reference'], ['phone', 'phone'],
+  ['email', 'email'], ['company', 'company name'], ['companyNo', 'company number'], ['signName', 'who signs invoices']];
+/** What a club still needs (labels), from the club row (pure, tested). */
+export function clubMissing(c) {
+  const d = c?.details || {};
+  return REQUIRED.filter(([k]) => !String((k === 'premises' || k === 'ofsted' ? c?.[k] : d[k]) || '').trim()).map(([, l]) => l);
+}
 // Payments for this club that someone else receives and passes on in bulk (e.g. a previous owner): the text in
 // their bank line. Used by the payment checks (shared/recon.js FORWARDERS).
 const FORWARDER_LABEL = 'Forwarded payments from (text in the bank line, e.g. “MRYJ”)';
@@ -54,9 +62,10 @@ export async function tabClubs(ctx) {
           Website: <a href="${esc(c.website)}" target="_blank" rel="noopener">${esc(c.website)}</a> ·
           <a href="${esc(ordersPage(c.website))}" target="_blank" rel="noopener">Orders page ↗</a>
           ${c.ofsted ? ` · Ofsted ${esc(c.ofsted)}` : ''}${c.premises ? `<br>${esc(c.premises)}` : ''}
-          ${c.details?.signName ? `<br>Invoices signed by ${esc(c.details.signName)}${c.details.signRole ? `, ${esc(c.details.signRole)}` : ''}` : '<br><span class="muted">Invoice details not filled in yet (Edit).</span>'}
+          ${c.details?.signName ? `<br>Invoices signed by ${esc(c.details.signName)}${c.details.signRole ? `, ${esc(c.details.signRole)}` : ''}` : ''}
           ${c.details?.forwarder ? `<br>Forwarded payments from “${esc(c.details.forwarder)}”` : ''}
         </div>
+        ${clubMissing(c).length ? `<div class="msg warn small">Still to fill in (Edit): ${esc(clubMissing(c).join(', '))}.</div>` : ''}
         <div id="test-${esc(c.slug)}" class="small"></div>
         <h3>Clock-in venues</h3>
         <div class="table-wrap"><table>
@@ -208,6 +217,10 @@ function editClub(ctx, c, clubs, after) {
   const isNew = !c;
   c = c || { active: true, details: {}, sort: (clubs.at(-1)?.sort || 0) + 1 };
   const d = c.details || {};
+  const needed = new Set(REQUIRED.map(([k]) => k));
+  // empty required fields are outlined until filled in
+  const miss = k => (needed.has(k) && !isNew && !String((k === 'premises' || k === 'ofsted' ? c[k] : d[k]) || '').trim()
+    ? ' class="missing" placeholder="still to fill in"' : '');
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
   dlg.innerHTML = `<form method="dialog" class="stack">
     <h2>${isNew ? 'Add club' : `Edit ${esc(c.label)}`}</h2>
@@ -216,11 +229,11 @@ function editClub(ctx, c, clubs, after) {
     <label>Booking website<input name="website" value="${esc(c.website || '')}" required placeholder="https://fun-fest.co.uk/kingston">
       <span class="small muted">The club’s WordPress site. Pasting the orders page link (…/wp-admin/admin.php?page=wc-orders) is fine too.</span></label>
     ${isNew ? `<label>Club code<input name="slug" value="" pattern="[a-z0-9-]+" placeholder="filled in from the short name"><span class="small muted">Lower-case letters and numbers; can’t be changed later.</span></label>` : ''}
-    <label>Premises (address on invoices)<input name="premises" value="${esc(c.premises || '')}"></label>
-    <div class="row"><label>Ofsted number<input name="ofsted" value="${esc(c.ofsted || '')}"></label>
+    <label>Premises (address on invoices)<input name="premises" value="${esc(c.premises || '')}"${miss('premises')}></label>
+    <div class="row"><label>Ofsted number<input name="ofsted" value="${esc(c.ofsted || '')}"${miss('ofsted')}></label>
       <label>Status<select name="active"><option value="true" ${c.active ? 'selected' : ''}>Active</option><option value="false" ${!c.active ? 'selected' : ''}>Inactive</option></select></label></div>
     <details ${isNew ? '' : 'open'}><summary>Invoice details</summary>
-      <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}</div>
+      <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>
     </details>
     <details ${d.forwarder ? 'open' : ''}><summary>Payments</summary>
       <label>${esc(FORWARDER_LABEL)}<input name="d_forwarder" value="${esc(d.forwarder || '')}" placeholder="leave empty if all payments come to you">

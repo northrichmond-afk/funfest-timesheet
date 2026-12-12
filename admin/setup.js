@@ -15,6 +15,7 @@ import { esc, toast } from '../shared/ui.js';
 import { org, loadOrg } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
+import { clubMissing } from './clubs.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
@@ -36,7 +37,8 @@ export function setupSteps(s) {
   return [
     ['Business details', !!(d.companyNo && d.phone && d.address && d.sendFrom), 'business', 'Edit your business: company number, phone, registered address and the Gmail address emails are sent from.'],
     ['Add your club(s)', (s.clubs?.length || 0) > 0, 'business', '“+ Add club” and paste the club’s booking website.'],
-    ['Invoice details for each club', (s.clubs || []).length > 0 && s.clubs.every(c => c.details?.signName && c.ofsted && c.premises), 'business', 'Edit each club: premises, Ofsted number and who signs invoices.'],
+    ['Invoice details for each club', (s.clubs || []).length > 0 && s.clubs.every(c => !clubMissing(c).length), 'business',
+      (s.clubs || []).filter(c => clubMissing(c).length).map(c => `Edit ${c.label}: ${clubMissing(c).join(', ')}.`).join(' ') || 'Edit each club: premises, Ofsted number, setting reference and invoice details.'],
     ['Clock-in venues', !!s.venues, 'business', 'Under each club: “+ Add venue”, at the school or hall.'],
     ['Website connection', !!s.wpSaved, 'connections', 'Save the WordPress login, then “🔌 Test connection” on each club.'],
     ['PonchoPay', !!s.ppKey, 'connections', 'Save the PonchoPay integration key and paste the webhook addresses into PonchoPay.'],
