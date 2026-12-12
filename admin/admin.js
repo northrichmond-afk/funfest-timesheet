@@ -1557,6 +1557,8 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
 
         <h3 style="margin:.6rem 0 0">Clock-in venues</h3>
         <label>New venues start with a radius of (m)<input name="defaultRadius" type="number" min="20" max="2000" value="${esc(defaultRadius())}"></label>
+        <h3 style="margin:.6rem 0 0">Staff app</h3>
+        <label class="row" style="align-items:center;gap:.5rem"><input type="checkbox" name="staffScanAnyDay" value="true" style="width:auto" ${org.details?.staffScanAnyDay ? 'checked' : ''}> Let staff pick another day on the Children tab (for testing only; turn off for normal use)</label>
         <div><button class="primary">Save</button></div>
       </form>
       <p class="small muted">Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a></p>
@@ -1584,7 +1586,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     if (error) return toast(error.message);
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
-      defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)) };
+      defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
     const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
     if (e2) return toast(e2.message);
     await loadOrg(sb); setAgeGroups(org.details?.ageGroups); toast('Saved'); rulesCard(box);
