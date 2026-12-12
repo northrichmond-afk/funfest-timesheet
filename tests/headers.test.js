@@ -10,3 +10,9 @@ test('security headers: every recommended header is set for the whole site', () 
   // clocking in needs the location, scanning children needs the camera
   assert.match(h, /geolocation=\(self\)/); assert.match(h, /camera=\(self\)/);
 });
+
+test('Cloudflare publishes only the _site folder, not the whole repo', () => {
+  const w = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  assert.match(w, /"directory":\s*"_site"/);
+  assert.match(w, /"name":\s*"funfest-timesheet"/);
+});
