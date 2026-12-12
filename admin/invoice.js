@@ -106,7 +106,6 @@ export function tabAdmin(view, dlg) {
   dialog = dlg;
   const picked = defaultClub(Object.keys(CLUBS));   // invoices are for the club picked in the header
   if (picked !== clubId) { clubId = picked; current = null; queue = []; }
-  const c = conn();
   const cl = club();
   view.innerHTML = `
     <div class="card">
@@ -114,7 +113,7 @@ export function tabAdmin(view, dlg) {
       <p class="small muted">Enter a ${esc(cl.label || '')} booking (order) number, or paste the order's link from WordPress (to invoice another club, pick it at the top of the page).
         The details are fetched from <a href="${esc(cl.base)}/wp-admin/admin.php?page=wc-orders" target="_blank" rel="noopener">the ${esc(cl.label)} WordPress admin</a>,
         you check them, and the PDF is saved to <b>${FOLDER_HINT}</b>.</p>
-      ${c.user && c.pass ? '' : `<div class="msg warn">First connect to WordPress: <b>Setup › Connections › Website connection</b>.</div>`}
+
       <form id="invFind" class="toolbar">
         <label>Invoice / order number(s)<input name="num" required placeholder="e.g. 2930 or 2930, 2926" autocomplete="off" style="width:260px"></label>
         <label>Several numbers<select name="mode">
@@ -185,6 +184,13 @@ export async function wc(path, base = club().base, retried = false) {
 }
 
 async function getOrder(num) {
+  // The database fetches the order with the saved website login (migration 052), so the login never has to be in
+  // this browser: Managers / Deputies ticked for Invoices use this too. Falls back to the browser login for admins
+  // until the migration is run.
+  const { sb } = await import('../shared/supabase.js');
+  const { data, error } = await sb.rpc('invoice_get_order', { p_site: clubId, p_num: String(num) });
+  if (!error) return data;
+  if (!/invoice_get_order|schema cache|does not exist/i.test(error.message)) throw new Error(error.message);
   try { return await wc(`/wp-json/wc/v3/orders/${num}`); }
   catch (e) {
     // Sequential-order-number plugins: the visible number can differ from the internal ID

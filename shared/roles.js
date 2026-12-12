@@ -22,3 +22,19 @@ export function canUse(s, area, permissions) {
   const list = permissions?.[r];
   return !Array.isArray(list) || list.includes(area);
 }
+
+// Admin pages other roles can be given (Setup › Roles and permissions, migration 052). Unlike the staff app tabs,
+// these need an explicit tick. Reports shows hours only; everything is limited to the clubs of their venues.
+export const ADMIN_AREAS = [
+  ['reports', 'Reports (hours only)'],
+  ['invoices', 'Invoices'],
+  ['payments', 'Payments'],
+  ['info', 'Info'],
+];
+/** Can this person open an admin page? Admin / Tester: all. Others: only if ticked. */
+export function canAdmin(s, area, permissions) {
+  const r = jobRole(s);
+  if (FULL_ACCESS.includes(r) || s?.role === 'admin') return true;
+  const list = permissions?.[r];
+  return Array.isArray(list) && list.includes(area);
+}

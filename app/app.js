@@ -5,7 +5,7 @@ import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } fr
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { loadOrg, org } from '../shared/org.js';
-import { canUse } from '../shared/roles.js';
+import { canUse, canAdmin, ADMIN_AREAS } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
@@ -132,7 +132,7 @@ async function render() {
   const tabs = [['today', 'Today'], ['children', 'Children'], ['hours', 'My hours'], ['details', 'My details'], ...(isActive() ? [['forms', 'Forms']] : [])].filter(([t]) => can(t));
   if (!tabs.some(([t]) => t === tab)) tab = tabs[0]?.[0] || 'none';
   view.innerHTML = `
-    ${me?.role === 'admin' ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
+    ${me?.role === 'admin' || ADMIN_AREAS.some(([x]) => canAdmin(me, x, org.details?.permissions)) ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
     <div class="tabs">
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>

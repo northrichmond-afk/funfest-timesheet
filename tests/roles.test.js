@@ -22,3 +22,11 @@ test('roles: the title at the top shows the role', async () => {
   setRoleTitle({ name: 'Sam', role: 'admin' });
   assert.equal(document.getElementById('roleTitle').textContent, 'Admin · Sam');
 });
+
+test('roles: admin pages need an explicit tick (unlike staff app tabs)', async () => {
+  const { canAdmin } = await import('../shared/roles.js');
+  assert.equal(canAdmin({ job_role: 'manager' }, 'payments', undefined), false);
+  assert.equal(canAdmin({ job_role: 'manager' }, 'payments', { manager: ['today', 'payments'] }), true);
+  assert.equal(canAdmin({ job_role: 'deputy' }, 'invoices', { manager: ['invoices'] }), false);
+  assert.equal(canAdmin({ job_role: 'tester' }, 'info', {}), true);
+});
