@@ -63,3 +63,9 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .topbar .club-pick option { color: #1f2933; background: #fff; }
 table.activities tr.act-group td { border-top: none; padding-top: .15rem; padding-bottom: .15rem; }
 table.activities tr.act-row td { border-top: 1px solid var(--line, #e5e7eb); }
+/* Attending children: children with SEND / allergy needs */
+tr.needs > td { background: #fff4e0; }
+tr.needs > td:first-child { box-shadow: inset 4px 0 0 #e8590c; }
+.needs-note { margin-top: .25rem; font-size: .8rem; font-weight: 600; color: #b8430a; }
+.stat.needs { border-color: #e8590c; background: #fff4e0; }
+.stat.needs .v { color: #e8590c; }

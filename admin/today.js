@@ -362,6 +362,7 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat"><div class="v">${kids.length - arrived - absent}</div><div class="k">Not arrived</div></div>
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
+      ${kids.some(k => sendFor(k)) ? `<div class="stat needs"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
       <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
@@ -370,8 +371,8 @@ export async function attendancePane(box, ctx, force = false) {
       <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Departed</th><th></th></tr>
-        ${list.map(k => { const r = A[k.key] || {}; return `<tr data-name="${esc(k.name.toLowerCase())}">
-          <td><strong>${esc(k.name)}</strong> ${sendButton(sendFor(k))}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g === 'Done' && sessionOf[k.session] ? ` <span class="pill">${sessionOf[k.session]}</span>` : ''}</td>
+        ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : ''}>
+          <td><strong>${esc(k.name)}</strong> ${sendButton(sr)}${needsNote(sr)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g === 'Done' && sessionOf[k.session] ? ` <span class="pill">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
           <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>`
@@ -448,6 +449,13 @@ export async function attendancePane(box, ctx, force = false) {
 
 // Mark a booked child absent (or change the note, or undo). done(note) — note null means "not absent"
 export const ABSENT_NOTE = 'Called parent to confirm';
+
+/** Under a highlighted child: the needs / allergies typed in on their SEND record (first line), or that details are awaited. */
+export function needsNote(sr) {
+  if (!sr) return '';
+  const d = String(sr.details || '').trim().split(/\n+/)[0];
+  return `<div class="needs-note">⚠ ${d ? esc(d.length > 90 ? `${d.slice(0, 90)}…` : d) : 'SEND booking: details not received yet'}</div>`;
+}
 function absentDialog(ctx, k, r = {}, done) {
   const dlg = ctx.dlg;
   dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(420px,100%)">
