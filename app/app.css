@@ -36,3 +36,7 @@ main { max-width: 520px; }
 .notif ul { margin: .3rem 0 0; padding-left: 1.1rem; display: grid; gap: .45rem; }
 .notif li.lvl-bad::marker { color: #be123c; }
 .notif li button { margin-top: .25rem; }
+.kids-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: .5rem; }
+.kstat { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .5rem .6rem; text-align: center; }
+.kstat .v { font-size: 1.6rem; font-weight: 800; color: var(--purple); }
+.kstat .k { font-size: .75rem; color: var(--muted); }

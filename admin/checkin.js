@@ -12,15 +12,7 @@ import { signatureText } from '../shared/templates.js';
 import { defaultSender, brand } from '../shared/org.js';
 import { CLUBS } from './invoice.js';
 import { newCode, qrPayload, parseScan } from '../shared/checkin.js';
-
-const loaded = {};
-function loadScript(src) {
-  return loaded[src] ||= new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = new URL(src, import.meta.url).href; s.onload = ok; s.onerror = () => fail(new Error(`Couldn’t load ${src}`));
-    document.head.appendChild(s);
-  });
-}
+import { openScanner, loadVendor } from '../shared/scanner.js';
 
 /** The child's code at this club, made the first time it's needed. */
 export async function codeFor(club, k) {
@@ -35,7 +27,7 @@ export async function codeFor(club, k) {
 
 /** A canvas with the QR drawn on it (white border included). */
 async function qrCanvas(text, px = 8) {
-  await loadScript('../shared/vendor/qrcode.js');
+  await loadVendor('qrcode.js');
   const qr = window.qrcode(0, 'M'); qr.addData(text); qr.make();
   const n = qr.getModuleCount(), quiet = 4, size = (n + quiet * 2) * px;
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -110,58 +102,18 @@ export async function emailCodes(ctx, club, kids) {
   toast(`${sent} code${sent === 1 ? '' : 's'} emailed${failed.length ? `; not sent: ${failed.join(', ')}` : ''}`, failed.length ? 10000 : 4000);
 }
 
-/** 📷 Scan: read QR codes with the camera; onChild(k) gets each booked child found. Keeps scanning until closed. */
+/** 📷 Scan: read QR codes with the camera; onChild(k) gets the booked child found. */
 export async function scanDialog(ctx, club, kids, onChild) {
   const { data: codes, error } = await sb.from('child_codes').select('code,child_key,child_name').eq('club', club);
   if (error) return toast(/child_codes|schema cache/i.test(error.message) ? 'Run supabase/046_child_codes.sql in Supabase first.' : error.message, 7000);
   const byCode = new Map((codes || []).map(r => [r.code, r]));
-  if (!navigator.mediaDevices?.getUserMedia) return toast('This browser can’t use the camera. Open the site in Chrome or Safari.', 7000);
-  ctx.dlg.innerHTML = `<form method="dialog" class="stack" style="text-align:center">
-    <h2>📷 Scan check-in code</h2>
-    <video id="scVid" playsinline muted style="width:100%;max-width:420px;border-radius:12px;background:#000"></video>
-    <p id="scMsg" class="small">Point the camera at the child’s code.</p>
-    <div class="row" style="justify-content:center"><button value="cancel">Close</button></div></form>`;
-  ctx.dlg.showModal();
-  const video = ctx.dlg.querySelector('#scVid'), msg = ctx.dlg.querySelector('#scMsg');
-  let stream, stopped = false, pause = 0;
-  const stop = () => { stopped = true; stream?.getTracks().forEach(t => t.stop()); };
-  ctx.dlg.addEventListener('close', stop, { once: true });
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    video.srcObject = stream; await video.play();
-  } catch (e) {
-    msg.innerHTML = `<span class="msg bad">Camera not available: ${esc(e.message)}. Allow the camera for this site and try again.</span>`;
-    return;
-  }
-  // Android Chrome has a built-in reader; otherwise (iPhone) use jsQR on camera frames
-  let detect;
-  if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats?.().catch(() => []))?.includes('qr_code')) {
-    const bd = new window.BarcodeDetector({ formats: ['qr_code'] });
-    detect = async () => (await bd.detect(video))[0]?.rawValue;
-  } else {
-    await loadScript('../shared/vendor/jsQR.js');
-    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
-    detect = async () => {
-      const w = video.videoWidth, h = video.videoHeight; if (!w) return null;
-      const s = Math.min(1, 640 / Math.max(w, h)); c.width = Math.round(w * s); c.height = Math.round(h * s);
-      g.drawImage(video, 0, 0, c.width, c.height);
-      return window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' })?.data;
-    };
-  }
-  const say = (html, cls = '') => { msg.className = `small ${cls}`; msg.innerHTML = html; };
-  const tick = async () => {
-    if (stopped) return;
-    if (Date.now() > pause) {
-      const text = await detect().catch(() => null);
-      if (text) {
-        const code = parseScan(text), rec = code && byCode.get(code), k = rec && kids.find(x => x.key === rec.child_key);
-        if (!code) { say('That isn’t a Fun Fest check-in code.', 'msg warn'); pause = Date.now() + 1500; }
-        else if (!rec) { say('Code not recognised for this club.', 'msg warn'); pause = Date.now() + 1500; }
-        else if (!k) { say(`${esc(rec.child_name)} isn’t booked on this day.`, 'msg warn'); pause = Date.now() + 2500; }
-        else { stop(); ctx.dlg.close(); onChild(k); return; }
-      }
-    }
-    setTimeout(tick, 200);
-  };
-  tick();
+  let found = null;
+  ctx.dlg.addEventListener('close', () => { if (found) onChild(found); }, { once: true });
+  await openScanner(ctx.dlg, text => {
+    const code = parseScan(text), rec = code && byCode.get(code), k = rec && kids.find(x => x.key === rec.child_key);
+    if (!code) return { msg: 'That isn’t a Fun Fest check-in code.', warn: true };
+    if (!rec) return { msg: 'Code not recognised for this club.', warn: true };
+    if (!k) return { msg: `${rec.child_name} isn’t booked on this day.`, warn: true };
+    found = k; return { done: true };
+  }).catch(e => toast(e.message, 7000));
 }
