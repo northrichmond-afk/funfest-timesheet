@@ -9,6 +9,7 @@ import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
+import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel } from '../shared/roles.js';
 import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
@@ -364,7 +365,7 @@ async function todayShifts() {
       ${found.length ? `<div class="table-wrap"><table>
         <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Venue</th><th>Status</th><th>${isToday ? 'Today' : esc(dayLabel(d))}</th><th></th></tr>
         ${found.map(s => `<tr>
-          <td><strong>${esc(s.name)}</strong>${s.role === 'admin' ? ' <span class="pill info">Admin</span>' : ''}</td>
+          <td><strong>${esc(s.name)}</strong>${jobRole(s) !== 'staff' ? ` <span class="pill info">${roleLabel(jobRole(s))}</span>` : ''}</td>
           <td class="small">${esc(s.email)}</td>
           <td class="small">${s.phone ? `<a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a>` : ''}</td>
           <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td>
@@ -1181,7 +1182,7 @@ async function tabStaff() {
         <label>Phone<input name="phone"></label>
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(null)}</select></label>
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" min="0"></label>
-        <label>Role<select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></label>
+        <label>Role<select name="job_role">${JOB_ROLES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
         <div><button class="primary">Add</button></div>
       </form>
       <details><summary class="small">Bulk import (paste CSV)</summary>
@@ -1245,7 +1246,7 @@ function renderStaffList() {
       <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
       ${list.map(s => `<tr data-id="${s.id}">
         <td>${esc(s.name)}</td><td class="small">${esc(s.email)}</td><td class="small">${esc(s.phone || '')}</td>
-        <td>${s.role === 'admin' ? '<span class="pill info">Admin</span>' : 'Staff'}</td>
+        <td>${FULL_ACCESS.includes(jobRole(s)) ? `<span class="pill info">${roleLabel(jobRole(s))}</span>` : esc(roleLabel(jobRole(s)))}</td>
         <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td><td class="num">${s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : ''}</td>
         <td>${pill(s)}</td>
         ${showRecruit ? `<td>${s.status === 'pending' ? pendingStatus(s, recruitment.get(s.id)) : recruitTicks(recruitment.get(s.id))}</td>` : `<td class="small">${s.consent_location_at ? '✓ ' + localDate(s.consent_location_at) : '—'}</td>
@@ -1446,8 +1447,8 @@ function editStaff(s, after = tabStaff) {
       </div>
       <div class="row">
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
-        <label>Role<select name="role" ${s.id === state.me.id ? 'disabled' : ''}>
-          <option value="staff" ${s.role === 'staff' ? 'selected' : ''}>Staff</option><option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Admin</option></select></label>
+        <label>Role<select name="job_role" ${s.id === state.me.id ? 'disabled title="You can’t change your own role"' : ''}>
+          ${JOB_ROLES.map(([k, l]) => `<option value="${k}" ${jobRole(s) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
           ${['pending', 'invited', 'active', 'left', 'archived'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${{ pending: 'Pending (applying, no sign-in)', invited: 'Invited', active: 'Active', left: 'Left (block sign-in)', archived: 'Archived (no sign-in)' }[x]}</option>`).join('')}</select></label>
       </div>
