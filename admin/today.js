@@ -11,6 +11,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { defaultClub } from '../shared/org.js';
 import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
+import { familyDialog } from '../shared/familydialog.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -412,18 +413,29 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
-  // QR check-in (admin/checkin.js): a scan presses the same Arrived / Departed button as tapping the child
-  body.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => codeDialog(ctx, reg.club, kid(b.dataset.qr)));
+  // QR check-in (admin/checkin.js): one code per family. A scan pops up the family's children booked that day; signing
+  // them in or out uses the same signature step and saves the same way as tapping Arrived / Departed.
+  body.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => codeDialog(ctx, reg.club, kid(b.dataset.qr), kids));
   body.querySelector('#attCodes')?.addEventListener('click', () => emailCodes(ctx, reg.club, kids));
   body.querySelector('#attScan')?.addEventListener('click', () => {
     if (reg.day !== isoDay() && !window.confirm(`You’re looking at ${reg.day}, not today. Scan children in for that day?`)) return; // eslint-disable-line no-alert
-    scanDialog(ctx, reg.club, kids, k => {
-      const r = A[k.key] || {}, btn = sel => body.querySelector(`[${sel}="${CSS.escape(k.key)}"]`);
-      if (r.departed_at) return toast(`${k.name} was already collected at ${hm(r.departed_at)}`, 5000);
-      if (r.arrived_at) return btn('data-dep')?.click();
-      if (r.absent_at) return toast(`${k.name} is marked absent: tap 🚫 Absent to undo it, then scan again`, 6000);
-      btn('data-arr')?.click();
-    });
+    scanDialog(ctx, reg.club, kids, (list, parent) => familyDialog(ctx.dlg, {
+      title: list.length > 1 ? `${parent || 'Family'}: ${list.length} children` : list[0].name,
+      children: list.map(k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) })),
+      onAction: (action, keys) => {
+        const chosen = list.filter(k => keys.includes(k.key)), arrive = action === 'arrive';
+        const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
+        signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig) => {
+          const now = new Date().toISOString();
+          const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
+            ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
+              : { departed_at: now, collected_by: by || null, departure_signature: sig }) }));
+          const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
+          if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
+          attendancePane(box, ctx);
+        });
+      },
+    }));
   });
   if (send.size) bindSendButtons(body, ctx.dlg, send, () => attendancePane(box, ctx));
   // ↩ Undo: marked arrived or absent by mistake → back to the list still to come
