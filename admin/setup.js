@@ -6,6 +6,7 @@
 //  3 Connections (admin/connections.js): data sources, WordPress login, PonchoPay
 //  3 Payments: start date, days before an order counts as missing, £ per day of credit (recon_settings)
 //  4 Staff rules (admin.js rulesCard): hours rules, age groups and ratios, rota sessions, venue radius
+//  6 Roles and permissions: staff app tabs per role (orgs.details.permissions, shared/roles.js, migration 050)
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
 //  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js)
 //  7 SEND emails (admin/send.js)
@@ -16,6 +17,7 @@ import { org, loadOrg } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
 import { clubMissing } from './clubs.js';
+import { JOB_ROLES, FULL_ACCESS, PERMISSION_ROLES, STAFF_APP_AREAS, canUse } from '../shared/roles.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
@@ -24,11 +26,12 @@ export const SECTIONS = [
   ['connections', '3. Connections'],
   ['payments', '4. Payments'],
   ['rules', '5. Staff rules'],
-  ['recruitment', '6. Recruitment'],
-  ['templates', '7. Email templates'],
-  ['send', '8. SEND emails'],
-  ['links', '9. Useful links'],
-  ['locks', '10. Locked pay periods'],
+  ['permissions', '6. Roles and permissions'],
+  ['recruitment', '7. Recruitment'],
+  ['templates', '8. Email templates'],
+  ['send', '9. SEND emails'],
+  ['links', '10. Useful links'],
+  ['locks', '11. Locked pay periods'],
 ];
 
 /** The checklist at the top: [title, done, section, how]. */
@@ -104,6 +107,7 @@ export async function tabSetup(ctx) {
   paymentsCard(ctx, body('payments'), rs, s => { Object.assign(status, s); drawTop(); });
   // 4 Staff rules
   ctx.rulesCard(body('rules'));
+  permissionsCard(ctx, body('permissions'));
   // 5 Recruitment, 6 Email templates
   recruitmentCard(ctx, body('recruitment'), () => { status.org = { ...(status.org || {}), details: org.details }; drawTop(); });
   templatesCard(ctx, body('templates'));
@@ -115,6 +119,32 @@ export async function tabSetup(ctx) {
   linksCard(ctx, body('links'));
   // 9 Locked pay periods
   ctx.locksCard(body('locks'));
+}
+
+/** 6 Roles and permissions: which staff app tabs each role can use. Admin and Tester have everything. */
+function permissionsCard({ sb }, box) {
+  const perms = org.details?.permissions || {};
+  box.innerHTML = `<div class="card">
+    <p class="small muted">Set each person’s role on Staff › <b>Admin</b>. <b>Admin</b> and <b>Tester</b> have full access, including these admin pages. The other roles use the staff app: tick what each can see there. The Children tab (scanning children in and out) is also checked by the database.</p>
+    <form><div class="table-wrap"><table>
+      <tr><th>Staff app</th>${JOB_ROLES.map(([, l]) => `<th class="center">${esc(l)}</th>`).join('')}</tr>
+      ${STAFF_APP_AREAS.map(([a, label]) => `<tr><td>${esc(label)}</td>${JOB_ROLES.map(([k]) => FULL_ACCESS.includes(k)
+        ? '<td class="center" title="Full access">✅</td>'
+        : `<td class="center"><input type="checkbox" name="${k}" value="${a}" style="width:auto" ${canUse({ job_role: k }, a, perms) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
+      <tr><td>Admin pages (everything)</td>${JOB_ROLES.map(([k]) => `<td class="center">${FULL_ACCESS.includes(k) ? '✅' : '—'}</td>`).join('')}</tr>
+    </table></div>
+    <p><button class="primary">Save</button></p></form></div>`;
+  const form = box.querySelector('form');
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const permissions = Object.fromEntries(PERMISSION_ROLES.map(([k]) => [k, fd.getAll(k)]));
+    if (PERMISSION_ROLES.some(([k]) => !permissions[k].includes('today'))
+      && !window.confirm('A role without “Today” can’t clock in or out. Save anyway?')) return; // eslint-disable-line no-alert
+    const { error } = await sb.from('orgs').update({ details: { ...(org.details || {}), permissions } }).eq('id', org.id);
+    if (error) return toast(error.message);
+    await loadOrg(sb); toast('Permissions saved'); permissionsCard({ sb }, box);
+  };
 }
 
 function paymentsCard({ sb }, box, rs, onStatus) {

@@ -4,7 +4,8 @@ import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
-import { loadOrg } from '../shared/org.js';
+import { loadOrg, org } from '../shared/org.js';
+import { canUse } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
@@ -50,7 +51,7 @@ async function boot() {
   }
   document.getElementById('signout').classList.remove('hidden');
   setRoleTitle(me);
-  if (me) loadOrg(sb).then(o => setHelpContact({ name: o.name, phone: o.details?.phone, email: o.details?.sendFrom })).catch(() => {});
+  if (me) await loadOrg(sb).then(o => setHelpContact({ name: o.name, phone: o.details?.phone, email: o.details?.sendFrom })).catch(() => {});
   if (!me) {
     // Pending staff (applicants) can only fill in their application
     const { data: applicant } = await sb.rpc('applicant_me');
@@ -126,14 +127,14 @@ const isActive = () => me?.status === 'active';
 async function render() {
   clearInterval(timer);
   if (tab === 'forms' && !isActive()) tab = 'today';
+  // Setup › Roles and permissions: the tabs this person's role can use
+  const can = a => canUse(me, a, org.details?.permissions);
+  const tabs = [['today', 'Today'], ['children', 'Children'], ['hours', 'My hours'], ['details', 'My details'], ...(isActive() ? [['forms', 'Forms']] : [])].filter(([t]) => can(t));
+  if (!tabs.some(([t]) => t === tab)) tab = tabs[0]?.[0] || 'none';
   view.innerHTML = `
     ${me?.role === 'admin' ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
     <div class="tabs">
-      <button data-t="today" class="${tab === 'today' ? 'active' : ''}">Today</button>
-      <button data-t="children" class="${tab === 'children' ? 'active' : ''}">Children</button>
-      <button data-t="hours" class="${tab === 'hours' ? 'active' : ''}">My hours</button>
-      <button data-t="details" class="${tab === 'details' ? 'active' : ''}">My details</button>
-      ${isActive() ? `<button data-t="forms" class="${tab === 'forms' ? 'active' : ''}">Forms</button>` : ''}
+      ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>
     <div id="notice"></div>
     <div id="pane"><p class="center muted">Loading…</p></div>
@@ -155,7 +156,8 @@ async function render() {
   else if (tab === 'details') renderDetails(document.getElementById('pane'), me);
   else if (tab === 'forms') renderForms(document.getElementById('pane'), me);
   else if (tab === 'children') renderChildren(document.getElementById('pane'), me, dlg);
-  else renderHours();
+  else if (tab === 'hours') renderHours();
+  else document.getElementById('pane').innerHTML = '<div class="card msg warn">Nothing is switched on for your role yet. Ask your manager.</div>';
 }
 
 async function renderToday() {
