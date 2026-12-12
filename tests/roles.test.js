@@ -12,3 +12,13 @@ test('roles: Admin and Tester can use everything; others follow the ticks (none 
   assert.equal(canUse({ job_role: 'staff' }, 'details', undefined), true);
   assert.equal(jobRole({ role: 'staff' }), 'staff'); assert.equal(roleLabel('deputy'), 'Deputy Manager');
 });
+
+test('roles: the title at the top shows the role', async () => {
+  const el = { textContent: '', title: '' };
+  globalThis.document = { getElementById: () => el };
+  const { setRoleTitle } = await import('../shared/ui.js');
+  setRoleTitle({ name: 'Karuna Mukunthan', role: 'staff', job_role: 'manager' });
+  assert.equal(document.getElementById('roleTitle').textContent, 'Manager · Karuna');
+  setRoleTitle({ name: 'Sam', role: 'admin' });
+  assert.equal(document.getElementById('roleTitle').textContent, 'Admin · Sam');
+});
