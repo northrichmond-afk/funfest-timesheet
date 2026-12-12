@@ -61,3 +61,5 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .topbar .club-pick { font: inherit; color: #fff; background: rgba(255,255,255,.16); border: 0; border-radius: 6px; padding: .2rem .5rem; margin-left: .2rem; cursor: pointer; max-width: 60vw; }
 .topbar .club-pick:hover { background: rgba(255,255,255,.28); }
 .topbar .club-pick option { color: #1f2933; background: #fff; }
+table.activities tr.act-group td { border-top: none; padding-top: .15rem; padding-bottom: .15rem; }
+table.activities tr.act-row td { border-top: 1px solid var(--line, #e5e7eb); }

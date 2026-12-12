@@ -9,6 +9,8 @@ export const weekStart = d => { const t = new Date(d + 'T12:00:00Z'); return add
 const dayHead = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const sessionOf = slot => (/^pm|afternoon/i.test(String(slot || '')) ? 'PM' : /^am|morning/i.test(String(slot || '')) ? 'AM' : 'All day');
 const SESSION_ORDER = { AM: 0, PM: 1, 'All day': 2 };
+// one colour per age group, in Setup's order (blue, green, orange, purple, …)
+const GROUP_COLOURS = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#db2777', '#0891b2'];
 
 /**
  * Rows of the week's grid from booking lines [{ day, activity, slot, timetable, child, child_id }] (pure, tested):
@@ -60,15 +62,23 @@ export async function activitiesPane(box, ctx) {
   const open = days.filter(d => rows.some(r => r.days[d]));
   const body = box.querySelector('#awBody');
   if (!rows.length) { body.innerHTML = `<p class="muted">No bookings at ${esc(ctx.clubLabel(ctx.club) || 'this club')} this week.</p>`; return; }
-  const cell = d => d ? `<b>${d.total}</b><div class="small muted">${AGE_GROUPS.filter(g => d.groups[g]).map(g => `${esc(g)}: ${d.groups[g]}`).join(' · ')}</div>` : '<span class="muted">–</span>';
+  const groups = AGE_GROUPS;
+  const colour = g => GROUP_COLOURS[groups.indexOf(g) % GROUP_COLOURS.length];
+  const num = (n, style = '') => n ? `<span style="${style}">${n}</span>` : '<span class="muted">–</span>';
   let last = '';
-  body.innerHTML = `<p class="small muted">Children booked on each activity at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, by age group. Places available will show here once the app can read each activity’s places from the booking system.</p>
-    <div class="table-wrap"><table>
+  body.innerHTML = `<p class="small muted">Children booked on each activity at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, by age group:
+      ${groups.map(g => `<span class="pill" style="background:${colour(g)}1a;color:${colour(g)}">${esc(g)}</span>`).join(' ')}.
+      Places available will show here once the app can read each activity’s places from the booking system.</p>
+    <div class="table-wrap"><table class="activities">
       <tr><th>Activity</th>${open.map(d => `<th class="num">${esc(dayHead(d))}</th>`).join('')}<th class="num">Week</th></tr>
       ${rows.map(r => {
         const head = r.session !== last ? `<tr><td colspan="${open.length + 2}"><span class="pill info">${esc(r.session)}</span></td></tr>` : '';
         last = r.session;
-        return `${head}<tr><td>${esc(r.activity)}</td>${open.map(d => `<td class="num">${cell(r.days[d])}</td>`).join('')}<td class="num"><b>${r.total}</b></td></tr>`;
+        const byGroup = g => open.reduce((n, d) => n + (r.days[d]?.groups[g] || 0), 0);
+        return `${head}<tr class="act-row"><td><b>${esc(r.activity)}</b></td>${open.map(d => `<td class="num"><b>${num(r.days[d]?.total)}</b></td>`).join('')}<td class="num"><b>${r.total}</b></td></tr>
+          ${groups.map(g => `<tr class="act-group small"><td style="padding-left:1.4rem;color:${colour(g)}">${esc(g)}</td>
+            ${open.map(d => `<td class="num">${num(r.days[d]?.groups[g], `color:${colour(g)};font-weight:600`)}</td>`).join('')}
+            <td class="num">${num(byGroup(g), `color:${colour(g)};font-weight:600`)}</td></tr>`).join('')}`;
       }).join('')}
     </table></div>`;
 }
