@@ -221,6 +221,62 @@ function editClub(ctx, c, clubs, after) {
 
 // ── Franchisees (platform owner) ───────────────────────────────
 
+/** What a franchisee still has to do, from platform_onboarding_report() (pure, tested).
+ *  [{ label, ok, how, optional }] — optional items don't count towards "ready". */
+export function onboardingItems(r) {
+  const k = r.checks || {}, list = a => (a || []).join(', ');
+  const biz = [!k.companyNo && 'company number', !k.phone && 'phone', !k.address && 'registered address', !k.sendFrom && 'send-from Gmail'].filter(Boolean);
+  const fetched = k.ordersFetched ? new Date(k.ordersFetched).toLocaleDateString('en-GB') : '';
+  return [
+    { label: 'Owner has signed in', ok: !!r.owner_signed_in, how: `${r.owner_email || 'The owner'} hasn’t signed in yet: resend the invitation.` },
+    { label: 'Business details', ok: !biz.length, how: `Setup › Business and clubs › Edit: ${biz.join(', ')}.` },
+    { label: 'Clubs added', ok: k.clubs > 0, how: 'Setup › Business and clubs › “+ Add club” with the booking website.' },
+    { label: 'Invoice details for each club', ok: k.clubs > 0 && !(k.clubsNoInvoice || []).length, how: `Edit ${list(k.clubsNoInvoice) || 'each club'}: premises, Ofsted number and who signs invoices.` },
+    { label: 'Clock-in venues', ok: k.clubs > 0 && !(k.clubsNoVenue || []).length, how: `“+ Add venue” under ${list(k.clubsNoVenue) || 'each club'}.` },
+    { label: 'WordPress login saved', ok: !!k.wpLogin, how: 'Setup › Connections: save the WordPress login, then “🔌 Test connection” on each club.' },
+    { label: 'Website orders fetched', ok: k.orders > 0 && !k.fetchError,
+      how: k.fetchError ? `The last order fetch failed: ${k.fetchError}` : k.wpLogin ? 'No orders yet: “🔌 Test connection”, or wait for the 5am fetch.' : 'Needs the WordPress login first.',
+      note: fetched && `${k.orders} orders, last fetched ${fetched}` },
+    { label: 'Safeguarding phone number', ok: !!k.safeguardingPhone, how: 'Setup › Recruitment: the local council’s safeguarding number.' },
+    { label: 'Staff invited', ok: k.staff > 0, how: 'Staff tab › “+ Add staff”.', note: k.staff > 0 && `${k.staff} staff, ${k.staffSignedIn} signed in` },
+    { label: 'PonchoPay key', ok: !!k.ppKey, optional: true, how: 'If they take card payments through PonchoPay: Setup › Connections, then paste the webhook addresses into PonchoPay.' },
+    { label: 'Own logo', ok: !!k.logo, optional: true, how: 'Setup › Logo (otherwise the standard Fun Fest logo is used).' },
+    { label: 'Rota started', ok: k.rota > 0, optional: true, how: 'Rota tab: add shifts for the first booking week.' },
+  ];
+}
+
+/** The report as plain text, to copy or email to the owner. */
+export function onboardingText(r) {
+  const todo = onboardingItems(r).filter(i => !i.ok);
+  return todo.length ? `Still to do for ${r.name}:\n` + todo.map(i => `• ${i.label}${i.optional ? ' (optional)' : ''}: ${i.how}`).join('\n')
+    : `${r.name} is fully set up.`;
+}
+
+async function onboardingCard(ctx, box) {
+  const { sb } = ctx;
+  const { data, error } = await sb.rpc('platform_onboarding_report');
+  if (error) {
+    box.innerHTML = `<div class="msg ${/function|schema cache/i.test(error.message) ? 'warn">Run <code>supabase/044_onboarding_report.sql</code> in Supabase to see the onboarding report.' : `bad">${esc(error.message)}`}</div>`;
+    return;
+  }
+  box.innerHTML = `<h2>Onboarding report</h2>
+    <p class="small muted">What each franchisee still has to set up. Only yes/no answers and counts: none of their staff, parent or child details.</p>
+    ${data.map((r, i) => {
+      const items = onboardingItems(r), need = items.filter(x => !x.optional), done = need.filter(x => x.ok).length;
+      return `<details class="setup-section card"${done < need.length ? ' open' : ''}>
+        <summary><b>${esc(r.name)}</b> <span class="pill ${done === need.length ? 'ok' : 'warn'}">${done} of ${need.length} done</span>
+          <span class="small muted">· set up ${new Date(r.created_at).toLocaleDateString('en-GB')}</span></summary>
+        <div class="table-wrap"><table>
+          ${items.map(x => `<tr><td>${x.ok ? '✅' : x.optional ? '◻️' : '❌'}</td><td><b>${esc(x.label)}</b>${x.optional ? ' <span class="small muted">(optional)</span>' : ''}</td>
+            <td class="small">${x.ok ? esc(x.note || '') : esc(x.how)}</td></tr>`).join('')}
+        </table></div>
+        <p class="actions"><button data-copy="${i}">Copy what’s missing</button>
+          ${r.owner_email ? `<a class="btn" href="mailto:${encodeURIComponent(r.owner_email)}?subject=${encodeURIComponent(`Setting up ${r.brand || 'Fun Fest'} Hub`)}&body=${encodeURIComponent(`Hi,\n\n${onboardingText(r)}\n\nAny questions, just reply to this email.`)}">✉️ Email the owner</a>` : ''}</p>
+      </details>`;
+    }).join('')}`;
+  box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(onboardingText(data[+b.dataset.copy])).then(() => toast('Copied')));
+}
+
 export async function tabFranchisees(ctx) {
   const { sb, view } = ctx;
   const { data, error } = await sb.rpc('platform_orgs');
@@ -237,6 +293,7 @@ export async function tabFranchisees(ctx) {
           <td class="small">${new Date(o.created_at).toLocaleDateString('en-GB')}</td></tr>`).join('')}
       </table></div>
     </div>
+    <div class="card" id="onbReport"><p class="muted">Loading the onboarding report…</p></div>
     <div class="card">
       <h2>Set up a new franchisee</h2>
       <form id="nf" class="stack" style="max-width:520px">
@@ -248,6 +305,7 @@ export async function tabFranchisees(ctx) {
       </form>
       <div id="nfDone"></div>
     </div>`;
+  onboardingCard(ctx, view.querySelector('#onbReport'));
   const form = view.querySelector('#nf');
   form.onsubmit = async ev => {
     ev.preventDefault();
