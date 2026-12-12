@@ -12,7 +12,7 @@
 import { esc, toast } from '../shared/ui.js';
 import { gmailConfigured, gmailToken, sendGmail, isEmail } from './gmail.js';
 import { extractInvoice, mergeInvoices, parseOrderList, invoiceFileName, longDate, gbp } from '../shared/invoice.js';
-import { defaultClub } from '../shared/org.js';
+import { defaultClub, defaultSender } from '../shared/org.js';
 import { renderTemplate } from '../shared/templates.js';
 
 const LS_CONN = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
@@ -550,15 +550,20 @@ export function emailText(v, c) {
     care_dates: v.careDates ? ` (${v.careDates})` : '', total: gbp(v.total) }, c);   // c: this club, for the signature
 }
 
+/** Who invoices for a club are emailed from: the club's own sender, else the business's (pure, tested). */
+export const invoiceSender = (club, orgSender = '') => (club?.sendFrom || '').trim() || (orgSender || '').trim();
+
 function emailDialog(view, doc, name, cl) {
   if (!gmailConfigured()) return toast('Email isn’t set up yet (Google client ID missing).', 7000);
-  if (!cl.sendFrom) return toast(`Set “Email invoices from” for ${cl.label} under Invoice letterhead details first.`, 7000);
+  // the club's own invoice sender, else the business's send-from Gmail (Setup › Business and clubs)
+  const from = invoiceSender(cl, defaultSender());
+  if (!from) return toast(`Set the Gmail address to send from first: Setup › Business and clubs › Edit (business details), or Edit ${cl.label} › “Send invoices from”.`, 9000);
   const v = current;
   const t = emailText(v, cl);
   dialog.innerHTML = `
     <form method="dialog" class="stack" style="min-width:min(560px,100%)">
       <h2>Email invoice to parent</h2>
-      <p class="small muted">Sent from <b>${esc(cl.sendFrom)}</b> through Gmail, with <b>${esc(name)}</b> attached. The PDF is also saved to your Invoice folder.</p>
+      <p class="small muted">Sent from <b>${esc(from)}</b> through Gmail, with <b>${esc(name)}</b> attached. The PDF is also saved to your Invoice folder.</p>
       <label>To<input name="to" type="email" value="${esc(v.email)}" required></label>
       <label>Subject<input name="subject" value="${esc(t.subject)}" required></label>
       <label>Message<textarea name="text" rows="14">${esc(t.text)}</textarea></label>
@@ -582,9 +587,9 @@ function emailDialog(view, doc, name, cl) {
     btn.disabled = true;
     try {
       status.textContent = 'Signing in to Google…';
-      const { token } = await gmailToken(cl.sendFrom);    // first, while the click still counts (Google pop-up)
+      const { token } = await gmailToken(from);    // first, while the click still counts (Google pop-up)
       status.textContent = 'Sending…';
-      await sendGmail({ token, from: cl.sendFrom, fromName: cl.name, to: f.to.trim(), subject: f.subject.trim(), text: f.text,
+      await sendGmail({ token, from, fromName: cl.name, to: f.to.trim(), subject: f.subject.trim(), text: f.text,
         pdfBytes: new Uint8Array(doc.output('arraybuffer')), filename: name });
       status.textContent = 'Sent. Saving a copy…';
       let where = '';
