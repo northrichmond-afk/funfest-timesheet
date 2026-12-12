@@ -17,7 +17,7 @@ import { org, loadOrg } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
 import { clubMissing } from './clubs.js';
-import { JOB_ROLES, FULL_ACCESS, PERMISSION_ROLES, STAFF_APP_AREAS, canUse } from '../shared/roles.js';
+import { JOB_ROLES, FULL_ACCESS, PERMISSION_ROLES, STAFF_APP_AREAS, ADMIN_AREAS, canUse, canAdmin } from '../shared/roles.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
@@ -125,13 +125,17 @@ export async function tabSetup(ctx) {
 function permissionsCard({ sb }, box) {
   const perms = org.details?.permissions || {};
   box.innerHTML = `<div class="card">
-    <p class="small muted">Set each person’s role on Staff › <b>Admin</b>. <b>Admin</b> and <b>Tester</b> have full access, including these admin pages. The other roles use the staff app: tick what each can see there. The Children tab (scanning children in and out) is also checked by the database.</p>
+    <p class="small muted">Set each person’s role on Staff › <b>Admin</b>. <b>Admin</b> and <b>Tester</b> have full access. For the other roles, tick what each can use. Admin pages given to them show only the club(s) of their venues, and the database checks every tick. Reports shows hours only (no pay); invoices are fetched by the database, so the website login is never shown.</p>
     <form><div class="table-wrap"><table>
       <tr><th>Staff app</th>${JOB_ROLES.map(([, l]) => `<th class="center">${esc(l)}</th>`).join('')}</tr>
       ${STAFF_APP_AREAS.map(([a, label]) => `<tr><td>${esc(label)}</td>${JOB_ROLES.map(([k]) => FULL_ACCESS.includes(k)
         ? '<td class="center" title="Full access">✅</td>'
         : `<td class="center"><input type="checkbox" name="${k}" value="${a}" style="width:auto" ${canUse({ job_role: k }, a, perms) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
-      <tr><td>Admin pages (everything)</td>${JOB_ROLES.map(([k]) => `<td class="center">${FULL_ACCESS.includes(k) ? '✅' : '—'}</td>`).join('')}</tr>
+      <tr><th colspan="${JOB_ROLES.length + 1}">Admin pages</th></tr>
+      ${ADMIN_AREAS.map(([a, label]) => `<tr><td>${esc(label)}</td>${JOB_ROLES.map(([k]) => FULL_ACCESS.includes(k)
+        ? '<td class="center" title="Full access">✅</td>'
+        : `<td class="center"><input type="checkbox" name="${k}" value="${a}" style="width:auto" ${canAdmin({ job_role: k }, a, perms) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
+      <tr><td>Everything else (Dashboard, Staff, Rota, Timesheets, Setup…)</td>${JOB_ROLES.map(([k]) => `<td class="center">${FULL_ACCESS.includes(k) ? '✅' : '—'}</td>`).join('')}</tr>
     </table></div>
     <p><button class="primary">Save</button></p></form></div>`;
   const form = box.querySelector('form');

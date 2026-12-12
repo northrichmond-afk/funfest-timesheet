@@ -8,12 +8,12 @@ import { CLUB_OPTIONS } from './accidents.js';
 export let clubsLoaded = [];
 
 /** Read clubs from the database and update the shared lists. extra(club) lets a page add its own fields. */
-export async function loadClubs(sb, extra) {
+export async function loadClubs(sb, extra, only = null) {   // only: club slugs this person may see (Manager / Deputy)
   let rows;
   try {
     const { data, error } = await sb.from('clubs').select('*').eq('active', true).order('sort').order('name');
     if (error) return clubsLoaded;   // table not there yet: keep the built-in clubs
-    rows = data || [];               // a new franchisee may have none yet
+    rows = (data || []).filter(c => !only || only.includes(c.slug));   // a new franchisee may have none yet
   } catch { return clubsLoaded; }
   for (const k of Object.keys(SITES)) delete SITES[k];
   for (const k of Object.keys(SITE_URLS)) delete SITE_URLS[k];

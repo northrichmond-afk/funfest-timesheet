@@ -9,7 +9,7 @@ import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
-import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel } from '../shared/roles.js';
+import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel, ADMIN_AREAS, canAdmin } from '../shared/roles.js';
 import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
 import { tabInfo } from './info.js';
@@ -138,15 +138,25 @@ async function boot() {
   document.getElementById('signout').onclick = signOut;
   state.me = await registerLogin();
   setRoleTitle(state.me);
-  if (!state.me || state.me.role !== 'admin') {
+  // Managers / Deputies (or Staff) ticked for some admin pages get just those pages, for their own clubs (migration 052)
+  if (state.me && state.me.role !== 'admin') {
+    await loadOrg(sb).catch(() => {});
+    state.areas = ADMIN_AREAS.map(([a]) => a).filter(a => canAdmin(state.me, a, org.details?.permissions));
+    state.limited = state.areas.length > 0;
+  }
+  if (!state.me || (state.me.role !== 'admin' && !state.limited)) {
     view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a> and use your admin account, or email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> for help.</div>`;
     document.getElementById('so').onclick = (e) => { e.preventDefault(); signOut(); };
     return;
   }
   document.getElementById('who').textContent = state.me.email;
   document.getElementById('nav').classList.remove('hidden');
+  if (state.limited) {   // only the pages ticked for this role; no Dashboard, Staff, Admin menu or Status
+    document.querySelectorAll('#nav > button[data-tab]').forEach(b => b.classList.toggle('hidden', !state.areas.includes(b.dataset.tab)));
+    document.getElementById('navAdmin')?.classList.add('hidden');
+  }
   const statusBtn = document.getElementById('statusBtn');   // Status sits next to Sign out, not in the tabs
-  statusBtn.classList.remove('hidden');
+  if (!state.limited) statusBtn.classList.remove('hidden');
   statusBtn.onclick = () => { closeAdminMenu(); statusBtn.blur(); go('status'); };
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => { closeAdminMenu(); b.blur(); go(b.dataset.tab); });
   // Admin and Info menus: open on hover (mouse) or tap (touch)
@@ -163,7 +173,8 @@ async function boot() {
   });
   document.addEventListener('click', e => { if (!menus.some(m => m.contains(e.target))) closeAdminMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
-  await Promise.all([loadRef(), ensureConn(), loadClubs(sb).then(setClubsFromDb), loadOrg(sb)]);
+  const mine = state.limited ? (await sb.rpc('my_club_slugs')).data || [] : null;   // Managers / Deputies: their clubs only
+  await Promise.all([loadRef(), state.limited ? null : ensureConn(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb)]);
   applyClub();
   setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
@@ -175,13 +186,14 @@ async function boot() {
   const page = decodeURIComponent(location.hash.slice(1));
   go(PAGES.includes(page) ? page : 'today');
 }
+const allowed = tab => !state.limited || state.areas.includes(tab);
 
 async function loadRef() {
   const [st, si, se, rq] = await Promise.all([
-    sb.from('staff').select('*').order('name'),
+    sb.from(state.limited ? 'staff_names' : 'staff').select('*').order('name'),   // Managers / Deputies: names only, no pay or contact details
     sb.from('sites').select('*').order('name'),
     sb.from('settings').select('*').single(),
-    sb.from('correction_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    state.limited ? { count: 0 } : sb.from('correction_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
   ]);
   state.allStaff = st.data || []; state.allSites = si.data || []; state.settings = se.data || {};
   applyClub();
@@ -196,6 +208,7 @@ function closeAdminMenu() {   // closes every top-bar menu (Admin, Info)
 }
 
 function go(tab) {
+  if (!allowed(tab)) tab = state.areas[0];   // Managers / Deputies: only the pages ticked for their role
   state.tab = tab;
   location.hash = tab;
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -904,6 +917,7 @@ const repFilter = { from: addDays(mondayOf(today()), -7), to: addDays(mondayOf(t
 const REPORTS = [['timesheets', 'Timesheets'], ['stafflist', 'Staff list'], ['critical', 'Missing info']];
 let reportTab = 'timesheets';
 function reportTabsHTML() {
+  if (state.limited) return '';   // Managers / Deputies: Timesheets (hours) only
   return `<div class="subtabs">${REPORTS.map(([k, l]) => `<button data-rt="${k}" class="${reportTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
 function wireReportTabs() {
@@ -911,6 +925,7 @@ function wireReportTabs() {
 }
 function tabReports() {
   view.innerHTML = '<p class="center muted">Loading…</p>';
+  if (state.limited) reportTab = 'timesheets';
   return reportTab === 'stafflist' ? reportStaffList() : reportTab === 'critical' ? reportCritical() : reportTimesheets();
 }
 
@@ -1126,7 +1141,7 @@ async function reportTimesheets() {
         ${noShows.map(p => `<tr><td>${dayLabel(p.shift_date)}</td><td>${esc(staffName(p.staff_id))}</td><td class="small">Planned ${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)} but never clocked in</td></tr>`).join('')}
       </table></div>` : '<p class="muted">No exceptions.</p>'}
     </div>
-    <div class="card">
+    <div class="card"${state.limited ? ' hidden' : ''}>
       <h2>Lock pay period</h2>
       ${isLocked ? `<p class="msg ok">🔒 ${f.from} to ${f.to} is locked. Times can't be changed.</p>`
         : `<p class="muted">After payroll, lock this period so nobody can change its times or rota.</p>
