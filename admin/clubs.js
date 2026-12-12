@@ -34,7 +34,7 @@ export async function tabClubs(ctx) {
     sb.from('clubs').select('*').order('sort').order('name'),
     sb.from('orgs').select('*').maybeSingle(),
     sb.rpc('recon_wp_login_saved'),
-    sb.from('data_deletions').select('*').order('at', { ascending: false }),
+    sb.from('data_deletions').select('*').eq('kind', 'club').order('at', { ascending: false }),
   ]);
   if (error) { view.innerHTML = `<div class="card msg bad">${esc(error.message)}</div>`; return; }
   const sites = ctx.state.sites;

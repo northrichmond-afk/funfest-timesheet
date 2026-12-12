@@ -1255,7 +1255,7 @@ function renderStaffList() {
           <button data-rec="${s.id}" title="Application form and references">📋 Application &amp; references</button>
           ${isCurrent(s) ? `<button data-inv="${s.id}">Invite</button>` : ''}
           ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
-          ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button>` : ''}
+          ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button> <button class="danger" data-delstaff="${s.id}" title="Delete this account">🗑 Delete</button>` : ''}
           <button data-ed="${s.id}">Admin</button>
           <button data-det="${s.id}">Details &amp; files</button>
         </div></td></tr>`).join('')}
@@ -1281,9 +1281,48 @@ function renderStaffList() {
     if (!window.confirm(`Archive ${s.name}? Their invite is withdrawn and they can't sign in. You can restore them from Archived.`)) return; // eslint-disable-line no-alert
     await setStatus(s, 'archived', `${s.name} archived`, 'invited');
   });
+  box.querySelectorAll('[data-delstaff]').forEach(b => b.onclick = () => deleteStaff(one(b.dataset.delstaff)));
   box.querySelectorAll('[data-unarch]').forEach(b => b.onclick = () => setStatus(one(b.dataset.unarch), 'invited', 'Restored to Invited', 'archived'));
   box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editStaff(state.staff.find(s => s.id === b.dataset.ed)));
   box.querySelectorAll('[data-det]').forEach(b => b.onclick = () => openStaffDetails(dlg, state.staff.find(s => s.id === b.dataset.det), { siteName, me: state.me }));
+}
+
+/** Delete an archived person's account: their details, files, application, references and rota (not timesheets). */
+async function deleteStaff(s) {
+  const { data: c, error } = await sb.rpc('admin_staff_delete_check', { p_staff: s.id });
+  if (error) return toast(/function|schema cache/i.test(error.message) ? 'Run supabase/045_delete_staff.sql in Supabase first' : error.message, 7000);
+  const what = Object.entries(c.counts || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(', ');
+  const why = c.me ? 'You can’t delete your own account.' : c.admin ? 'Admins can’t be deleted: change their role first (Admin button).'
+    : c.status !== 'archived' ? 'Only archived staff can be deleted.'
+    : c.timesheets ? `${s.name} has ${c.timesheets} timesheet entr${c.timesheets === 1 ? 'y' : 'ies'}. These are pay records and must be kept, so the account stays archived (they can’t sign in).` : '';
+  dlg.innerHTML = `<form method="dialog" class="stack">
+    <h2>Delete ${esc(s.name)}?</h2>
+    ${why ? `<div class="msg warn">${esc(why)}</div>` : `<div class="msg bad">This permanently deletes ${esc(s.name)}’s account and can’t be undone.</div>
+      <p class="small"><b>Will be deleted:</b> their account (${esc(s.email)}), ${esc(what || 'no other records')}, and all their uploaded files.</p>
+      <p class="small muted">A record that the account was deleted, with your name and the time, is kept permanently.</p>
+      <label>Type their name to confirm<input name="confirm" autocomplete="off" placeholder="${esc(s.name)}"></label>`}
+    <div class="row"><button value="cancel" formnovalidate>${why ? 'Close' : 'Cancel'}</button>${why ? '' : '<button class="danger" value="ok" id="dsGo" disabled>Delete account</button>'}</div>
+  </form>`;
+  dlg.showModal();
+  const form = dlg.querySelector('form'), go = dlg.querySelector('#dsGo');
+  if (go) form.elements.confirm.oninput = e => { go.disabled = e.target.value.trim().toLowerCase() !== s.name.trim().toLowerCase(); };
+  form.onsubmit = async ev => {
+    if (ev.submitter?.value !== 'ok') return;
+    ev.preventDefault(); go.disabled = true; go.textContent = 'Deleting…';
+    // their files first (stored under their id), while the account still links them to this franchisee
+    const { data: files } = await sb.storage.from('staff-docs').list(s.id, { limit: 1000 });
+    if (files?.length) {
+      const { error: fe } = await sb.storage.from('staff-docs').remove(files.map(f => `${s.id}/${f.name}`));
+      if (fe) { go.disabled = false; go.textContent = 'Delete account'; return toast(`Couldn’t delete their files: ${fe.message}`, 7000); }
+    }
+    const { error: e } = await sb.rpc('admin_delete_staff', { p_staff: s.id });
+    if (e) { go.disabled = false; go.textContent = 'Delete account'; return toast(e.message, 7000); }
+    dlg.close();
+    state.staff = state.staff.filter(x => x.id !== s.id);
+    state.allStaff = (state.allStaff || []).filter(x => x.id !== s.id);
+    toast(`${s.name}’s account deleted`);
+    renderStaffList();
+  };
 }
 
 function inviteText(s) {

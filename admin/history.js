@@ -27,7 +27,8 @@ export function historyRows({ attendance = [], adjustments = [], deletions = [] 
       detail: `${j.field_changed === 'created' ? '' : `${fmtVal(j.field_changed, j.old_value)} → `}${fmtVal(j.field_changed, j.new_value)}${j.reason ? ` · ${j.reason}` : ''}`
         + (j.time_entries?.site_id && j.field_changed !== 'venue' ? ` · ${siteName(j.time_entries.site_id)}` : ''),
       by: staffName(j.changed_by) })),
-    ...deletions.map(x => ({ at: x.at, kind: 'Deletions', who: x.target_name || x.target, action: 'deleted', what: 'Club data deleted',
+    ...deletions.map(x => ({ at: x.at, kind: 'Deletions', who: x.target_name || x.target, action: 'deleted',
+      what: x.kind === 'staff' ? 'Staff account deleted' : 'Club data deleted',
       detail: Object.entries(x.counts || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(', '), by: x.by_name || x.by_email || '—' })),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
