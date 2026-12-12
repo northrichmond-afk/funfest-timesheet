@@ -3,9 +3,13 @@
 // without orgs) the Fun Fest defaults apply.
 export const org = { id: null, name: '', brand: 'Fun Fest', details: {} };
 
+// The signed-in person's own franchisee. Pick it by id: the platform owner can also see the other franchisees' rows.
 export async function loadOrg(sb) {
   try {
-    const { data } = await sb.from('orgs').select('id,name,brand,details').maybeSingle();
+    const { data: id } = await sb.rpc('current_org_id');
+    let q = sb.from('orgs').select('id,name,brand,details');
+    if (id) q = q.eq('id', id);
+    const { data } = await q.maybeSingle();
     if (data) Object.assign(org, { ...data, brand: data.brand || 'Fun Fest', details: data.details || {} });
   } catch { /* no orgs table yet */ }
   return org;

@@ -32,7 +32,7 @@ export async function tabClubs(ctx) {
   await ctx.loadRef();
   const [{ data: clubs, error }, { data: org }, { data: wpSaved }, { data: deletions }] = await Promise.all([
     sb.from('clubs').select('*').order('sort').order('name'),
-    sb.from('orgs').select('*').maybeSingle(),
+    sb.rpc('current_org_id').then(({ data: id }) => sb.from('orgs').select('*').eq('id', id).maybeSingle()),
     sb.rpc('recon_wp_login_saved'),
     sb.from('data_deletions').select('*').eq('kind', 'club').order('at', { ascending: false }),
   ]);
