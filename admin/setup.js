@@ -125,7 +125,7 @@ export async function tabSetup(ctx) {
 function permissionsCard({ sb }, box) {
   const perms = org.details?.permissions || {};
   box.innerHTML = `<div class="card">
-    <p class="small muted">Set each person’s role on Staff › <b>Admin</b>. <b>Admin</b> and <b>Tester</b> have full access. For the other roles, tick what each can use. Admin pages given to them show only the club(s) of their venues, and the database checks every tick. Reports shows hours only (no pay); invoices are fetched by the database, so the website login is never shown.</p>
+    <p class="small muted">Set each person’s role on Employees › <b>Admin</b>. <b>Admin</b> and <b>Tester</b> have full access. For the other roles, tick what each can use. Admin pages given to them show only the club(s) of their venues, and the database checks every tick. Reports shows hours only (no pay); invoices are fetched by the database, so the website login is never shown.</p>
     <form><div class="table-wrap"><table>
       <tr><th>Staff app</th>${JOB_ROLES.map(([, l]) => `<th class="center">${esc(l)}</th>`).join('')}</tr>
       ${STAFF_APP_AREAS.map(([a, label]) => `<tr><td>${esc(label)}</td>${JOB_ROLES.map(([k]) => FULL_ACCESS.includes(k)
