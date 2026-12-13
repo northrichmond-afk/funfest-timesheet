@@ -1,4 +1,4 @@
-// SEND bookings: the Google Apps Script that runs in the club's Google account (Admin › Setup › SEND emails
+// SEND bookings: the Google Apps Script that runs in the club's Google account (Admin › Setup › Email › Automatic emails › SEND emails
 // makes it, with the club's key), and the small functions it uses (also tested in tests/send.test.js).
 // See supabase/034_send_bookings.sql for the database side.
 

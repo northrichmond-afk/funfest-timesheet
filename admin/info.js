@@ -1,6 +1,6 @@
 // Info page: the franchisee's useful links (Setup › Useful links: term dates, WordPress and booking pages …), folded
 // until opened. wordpressLinks() makes the WordPress links for Setup's button. External School Emails moved to
-// Setup › Email templates.
+// Setup › Email › Templates.
 import { esc } from '../shared/ui.js';
 import { ordersPage } from '../shared/clubs.js';
 import { orgLinks } from '../shared/org.js';

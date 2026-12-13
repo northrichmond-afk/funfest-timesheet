@@ -1,4 +1,4 @@
-// Email wording the app uses, editable per franchisee on Admin › Setup › Email templates (orgs.details.templates).
+// Email wording the app uses, editable per franchisee on Admin › Setup › Email › Templates (orgs.details.templates).
 // Each template has a subject and a body with {placeholders}; fillTemplate() puts the values in.
 // The defaults below are used until a franchisee changes them. Pure functions, tested in tests/templates.test.js.
 import { org, brand, defaultClub } from './org.js';
@@ -195,7 +195,7 @@ export function fillTemplate(text, vars = {}) {
   return String(text ?? '').replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null ? String(vars[k]) : m));
 }
 
-/** The franchisee's own wording for a template (Setup › Email templates), else the default. */
+/** The franchisee's own wording for a template (Setup › Email › Templates), else the default. */
 export function templateText(key) {
   const t = TEMPLATES[key], own = org.details?.templates?.[key] || {};
   return { subject: own.subject?.trim() ? own.subject : t.subject, body: own.body?.trim() ? own.body : t.body, custom: !!(own.subject?.trim() || own.body?.trim()) };
@@ -224,7 +224,7 @@ export function fillLines(text, vars) {
   }).map(line => fillTemplate(line, vars)).join('\n');
 }
 
-/** The signature text for a club (Setup › Email templates › Signature). */
+/** The signature text for a club (Setup › Email › Templates › Signature). */
 export const signatureText = (club, vars = {}) => fillLines(templateText('signature').body, { brand: brand(), ...signatureVars(club), ...vars }).trim();
 
 /** { subject, text } for a template, with the values filled in ({brand} is always available) and the signature at the end. */

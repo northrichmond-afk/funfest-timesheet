@@ -302,7 +302,7 @@ function requestDbsCheck(dlg, s, p) {
   box.className = 'card'; box.id = 'dbsReqBox';
   box.innerHTML = `<form class="stack">
     <h3 style="margin:0">Request DBS check details from ${esc(s.name)}</h3>
-    <p class="small muted">Emailed${from ? ` from <b>${esc(from)}</b>` : ''} through Gmail. The wording is on Setup › Email templates › DBS check details request.</p>
+    <p class="small muted">Emailed${from ? ` from <b>${esc(from)}</b>` : ''} through Gmail. The wording is on Setup › Email › Templates › DBS check details request.</p>
     <label>To<input name="to" type="email" value="${esc(to)}" required></label>
     <label>Subject<input name="subject" value="${esc(m.subject)}"></label>
     <label>Message<textarea name="text" rows="16">${esc(m.text)}</textarea></label>

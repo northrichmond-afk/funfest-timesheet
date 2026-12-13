@@ -14,7 +14,7 @@ const DETAIL_FIELDS = [
   ['signName', 'Signed by'], ['signRole', 'Signer’s role'],
   ['sortCode', 'Bank sort code (for late collection fees)'], ['accountNo', 'Bank account number (for late collection fees)'],
 ];
-// What parents are told in the "Important information" email (Setup › Email templates), per club
+// What parents are told in the "Important information" email (Setup › Email › Templates), per club
 const PARENT_FIELDS = [
   ['venue', 'Venue for parents (e.g. “Kings C of E Primary School (Cumberland Road, Richmond, TW9 3HJ)”; empty = the premises)'],
   ['hoursPhone', 'Phone during club hours (empty = the invoice phone)'], ['whatsapp', 'WhatsApp channel link'],
@@ -240,8 +240,8 @@ function editClub(ctx, c, clubs, after) {
     </details>
     <details ${PARENT_FIELDS.some(([k]) => d[k]) ? 'open' : ''}><summary>Parent information</summary>
       <div class="stack">${PARENT_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}
-        <label>Welcome email subject for this club<input name="d_welcomeSubject" value="${esc(d.welcomeSubject || '')}" placeholder="empty = the standard subject (Setup › Email templates)"></label>
-        <label>Welcome email wording for this club<textarea name="welcomeBody" rows="8" placeholder="empty = the standard wording (Setup › Email templates › Important information for parents)">${esc(d.welcomeBody || '')}</textarea>
+        <label>Welcome email subject for this club<input name="d_welcomeSubject" value="${esc(d.welcomeSubject || '')}" placeholder="empty = the standard subject (Setup › Email › Templates)"></label>
+        <label>Welcome email wording for this club<textarea name="welcomeBody" rows="8" placeholder="empty = the standard wording (Setup › Email › Templates › Important information for parents)">${esc(d.welcomeBody || '')}</textarea>
           <span class="small muted">Used for this club’s Important information / welcome email. Keep <code>{qr_code}</code> where the family’s QR code goes; <code>{club}</code>, <code>{venue}</code>, <code>{hours_phone}</code>, <code>{club_email}</code>, <code>{club_website}</code>, <code>{whatsapp}</code> are filled in. The signature and logo are added at the end.</span></label>
         <div><button type="button" class="small" id="wbStd">Start from the standard wording</button></div></div>
     </details>

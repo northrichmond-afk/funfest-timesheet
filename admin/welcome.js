@@ -1,4 +1,4 @@
-// Setup › Email templates › Automatic welcome email: per club, switch it on or off and make the Google Apps Script
+// Setup › Email › Automatic emails › Welcome email: per club, switch it on or off and make the Google Apps Script
 // (shared/welcomescript.js) that sends "Fun Fest Important Information" with the family's QR code to each new family.
 // Database side: supabase/056_welcome_email.sql (welcome_keys, welcome_new_key, welcome_pending, welcome_done).
 import { sb } from '../shared/supabase.js';

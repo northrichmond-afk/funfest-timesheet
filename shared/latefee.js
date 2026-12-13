@@ -1,5 +1,5 @@
 // Late collection: how late a child was collected and the values for the "Late collection" email
-// (Setup › Email templates). Pure functions, tested in tests/latefee.test.js.
+// (Setup › Email › Templates). Pure functions, tested in tests/latefee.test.js.
 const TZ = 'Europe/London';
 
 /** Hours and minutes of a time in London. */

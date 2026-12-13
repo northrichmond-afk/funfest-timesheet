@@ -59,18 +59,18 @@ export function sendDialog(dlg, r, done) {
   };
 }
 
-/** Admin › Setup › SEND emails. */
+/** Admin › Setup › Email › Automatic emails › SEND emails. */
 export async function sendCard(box, dlg) {
   const { data: s, error } = await sb.from('settings').select(FIELDS).eq('id', 1).maybeSingle();
   if (error || !s) {
-    box.innerHTML = `<h2>SEND bookings</h2><div class="msg warn">${error && /send_|column/i.test(error.message) ? 'Not set up in the database yet: run <code>supabase/034_send_bookings.sql</code> in Supabase.' : esc(error?.message || 'No settings')}</div>`;
+    box.innerHTML = `<h3 style="margin-top:0">SEND emails</h3><div class="msg warn">${error && /send_|column/i.test(error.message) ? 'Not set up in the database yet: run <code>supabase/034_send_bookings.sql</code> in Supabase.' : esc(error?.message || 'No settings')}</div>`;
     return;
   }
   const reqs = [...(await loadSendRequests()).values()];
   const again = () => sendCard(box, dlg);
   const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: Object.values(SITES)[0] ? `${brand()} ${Object.values(SITES)[0]}` : `${brand()} club`, dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
   box.innerHTML = `
-    <h2>SEND bookings</h2>
+    <h3 style="margin-top:0">SEND emails</h3>
     <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children).</p>
     <form id="sendForm" class="stack" style="max-width:640px">
       <label class="inline"><input type="checkbox" name="on" ${s.send_scan_on ? 'checked' : ''}> Check for SEND bookings every day</label>

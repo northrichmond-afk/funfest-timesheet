@@ -218,7 +218,7 @@ export function dbsCheckBlocker(p = {}) {
 export const renewalRequestOpen = (p = {}, todayIso = new Date().toISOString().slice(0, 10)) =>
   !!p.dbs_renewal_requested_at && (!p.dbs_update_renewal_date || p.dbs_update_renewal_date < todayIso);
 
-/** The "DBS check details request" email (Setup › Email templates) for a new Enhanced DBS check. */
+/** The "DBS check details request" email (Setup › Email › Templates) for a new Enhanced DBS check. */
 export function dbsCheckEmail(name) {
   return renderTemplate('dbs_check', { first_name: String(name || '').split(' ')[0] || 'there' });
 }

@@ -481,7 +481,7 @@ function absentDialog(ctx, k, r = {}, done) {
   };
 }
 
-// 💷 Late fee: the "Late collection" email (Setup › Email templates), filled from the register, Setup › Payments
+// 💷 Late fee: the "Late collection" email (Setup › Email › Templates), filled from the register, Setup › Payments
 // (closing time, £ per minute) and the club's bank details (Setup › Business and clubs › Edit club); checked before sending
 function lateFeeDialog(ctx, club, day, k, r) {
   const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === club) || {};
