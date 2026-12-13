@@ -8,10 +8,14 @@ import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmt
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
-import { defaultClub } from '../shared/org.js';
 import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
+import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
+import { renderTemplate } from '../shared/templates.js';
+import { clubsLoaded } from '../shared/clubs.js';
+import { org, defaultSender, brand, defaultClub } from '../shared/org.js';
+import { gmailToken, sendGmail, isEmail } from './gmail.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -380,7 +384,7 @@ export async function attendancePane(box, ctx, force = false) {
             : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
-          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-qr="${esc(k.key)}" title="Check-in code">🔳 Code</button></div></td></tr>`; }).join('')}
+          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-qr="${esc(k.key)}" title="Check-in code">🔳 Code</button></div></td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
@@ -414,6 +418,7 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
     (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+  body.querySelectorAll('[data-late]').forEach(b => b.onclick = () => lateFeeDialog(ctx, reg.club, reg.day, kid(b.dataset.late), A[b.dataset.late]));
   // QR check-in (admin/checkin.js): one code per family. A scan pops up the family's children booked that day; signing
   // them in or out uses the same signature step and saves the same way as tapping Arrived / Departed.
   body.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => codeDialog(ctx, reg.club, kid(b.dataset.qr), kids));
@@ -473,6 +478,37 @@ function absentDialog(ctx, k, r = {}, done) {
     const v = ev.submitter?.value;
     if (v === 'ok') done(ev.target.note.value.trim());   // an empty note still marks them absent
     else if (v === 'undo') done(null);
+  };
+}
+
+// 💷 Late fee: the "Late collection" email (Setup › Email templates), filled from the register, Setup › Payments
+// (closing time, £ per minute) and the club's bank details (Setup › Business and clubs › Edit club); checked before sending
+function lateFeeDialog(ctx, club, day, k, r) {
+  const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === club) || {};
+  const vars = lateVars({ parent: k.parent?.name, child: k.name, day, departedAt: r.departed_at, rules: lateRules(org.details), club: c });
+  const { subject, text } = renderTemplate('late_collection', vars, club);
+  const missing = bankMissing(c), from = (CLUBS[club]?.sendFrom || '').trim() || defaultSender();
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
+    <h2>Late collection: ${esc(k.name)}</h2>
+    <p class="small muted">Collected at ${esc(vars.time)}, ${esc(vars.minutes)} minute${vars.minutes === '1' ? '' : 's'} after closing (${esc(vars.closing_time)}): ${esc(vars.fee)}. From ${esc(from)}.</p>
+    ${missing.length ? `<div class="msg warn small">Bank details missing for ${esc(c.label || club)}: ${esc(missing.join(', '))}. Add them on Setup › Business and clubs › Edit ${esc(c.label || 'club')} › Invoice details.</div>` : ''}
+    <label>To<input name="to" type="email" value="${esc(k.parent?.email || '')}" required></label>
+    <label>Subject<input name="subject" value="${esc(subject)}" required></label>
+    <label>Message<textarea name="text" rows="18" style="font-family:inherit">${esc(text)}</textarea></label>
+    <div class="row"><button class="primary" ${missing.length ? 'disabled' : ''}>✉ Send</button><button type="button" id="lfX">Cancel</button></div></form>`;
+  dlg.showModal();
+  dlg.querySelector('#lfX').onclick = () => dlg.close();
+  dlg.querySelector('form').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    if (!isEmail(f.to)) return toast('Enter the parent’s email address');
+    const btn = ev.submitter; btn.disabled = true;
+    try {
+      const { token } = await gmailToken(from);
+      await sendGmail({ token, from, fromName: c.name || brand(), to: f.to.trim(), subject: f.subject, text: f.text });
+      toast(`Late collection email sent to ${f.to.trim()}`); dlg.close();
+    } catch (e) { btn.disabled = false; toast(e.message, 7000); }
   };
 }
 
