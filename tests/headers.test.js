@@ -21,3 +21,9 @@ test('Permissions-Policy lists only features browsers still recognise', () => {
   const h = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
   assert.doesNotMatch(h, /interest-cohort/);
 });
+
+test('Content-Security-Policy is enforced, not report-only', () => {
+  const h = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  assert.match(h, /^  Content-Security-Policy: /m);
+  assert.doesNotMatch(h, /Report-Only/);
+});
