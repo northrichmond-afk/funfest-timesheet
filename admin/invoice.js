@@ -72,7 +72,7 @@ const made = [];              // invoices created this session
 // ── Tab ───────────────────────────────────────────────────────
 
 /** Admin › Setup › Connections: the WordPress login used by invoices, Attending children and the daily order fetch. */
-export function connectionCard() {
+export function connectionCard(extra = '') {   // extra: the order loading schedule (connections.js)
   const c = conn();
   return `
     <details class="card" open>
@@ -86,6 +86,7 @@ export function connectionCard() {
           Alternatively WooCommerce › Settings › Advanced › REST API › Add key with <b>Read</b> permission.</p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save &amp; test</button><button type="button" id="connForget">Forget</button></div>
       </form>
+      ${extra}
     </details>`;
 }
 export function bindConnectionCard(root, redraw) {

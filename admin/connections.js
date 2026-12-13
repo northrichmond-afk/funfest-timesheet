@@ -6,6 +6,22 @@ import { esc, toast } from '../shared/ui.js';
 import { org } from '../shared/org.js';
 import { connectionCard, bindConnectionCard } from './invoice.js';
 import { dataSourcesHtml, bindDataSources } from './payments.js';
+import { EVERY_HOURS, DEFAULT_SCHEDULE, scheduleText } from '../shared/woosched.js';
+
+// When orders are loaded from the website (recon_settings, migration 055)
+function scheduleForm(rs) {
+  if (!rs) return '';
+  const every = rs.woo_every_hours ?? DEFAULT_SCHEDULE.every, start = rs.woo_start_hour ?? DEFAULT_SCHEDULE.start;
+  const missing = !('woo_every_hours' in rs);
+  return `<form id="wooSched" class="stack" style="max-width:520px;margin-top:1rem;border-top:1px solid var(--line, #ddd);padding-top:.8rem">
+    <b>Load orders from the website</b>
+    ${missing ? '<div class="msg warn small">Run supabase/055_order_fetch_schedule.sql in Supabase first.</div>' : ''}
+    <div class="row"><label>How often<select name="every">${EVERY_HOURS.map(h => `<option value="${h}" ${h === +every ? 'selected' : ''}>${h === 24 ? 'Once a day' : h === 1 ? 'Every hour' : `Every ${h} hours`}</option>`).join('')}</select></label>
+      <label>Starting at (UK time)<select name="start">${[...Array(24).keys()].map(h => `<option value="${h}" ${h === +start ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select></label></div>
+    <p class="small muted" style="margin:0"><span id="wooSchedText">${esc(scheduleText(every, start))}</span>. Last loaded: ${rs.woo_synced_at ? esc(when(rs.woo_synced_at)) : 'never'}${rs.woo_last_error ? ` · <span class="bad">${esc(rs.woo_last_error)}</span>` : ''}. Payments › Data sources › 🔄 Refresh orders loads them straight away.</p>
+    <div><button class="primary" ${missing ? 'disabled' : ''}>Save schedule</button></div>
+  </form>`;
+}
 
 // PonchoPay's callback boxes, in the order they appear on its API integration page → our event name
 export const PP_EVENTS = [
@@ -16,15 +32,16 @@ export const webhookUrl = (orgId, event) => `${SUPABASE_URL}/functions/v1/poncho
 const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export async function connectionsHtml() {
-  const [{ data: saved }, { data: events }, sources] = await Promise.all([
+  const [{ data: saved }, { data: events }, sources, { data: rs }] = await Promise.all([
     sb.rpc('recon_pp_key_saved'),
     sb.from('pp_events').select('event,reference,received_at').order('received_at', { ascending: false }).limit(5),
     dataSourcesHtml().catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`),
+    sb.from('recon_settings').select('*').maybeSingle(),
   ]);
   return `
     ${sources}
     <h2 style="margin:.2rem 0 .6rem">Connections</h2>
-    ${connectionCard()}
+    ${connectionCard(scheduleForm(rs))}
     <details class="card" open>
       <summary><b>PonchoPay</b> <span class="small muted">${saved ? 'integration key saved' : 'not set up'}</span></summary>
       <div class="stack" style="max-width:720px;margin-top:.8rem">
@@ -54,6 +71,16 @@ export async function connectionsHtml() {
 export function bindConnections(root, redraw) {
   if (root.querySelector('#dataSources')) bindDataSources(redraw);
   bindConnectionCard(root, redraw);
+  const sched = root.querySelector('#wooSched');
+  if (sched) {
+    const show = () => { root.querySelector('#wooSchedText').textContent = scheduleText(+sched.every.value, +sched.start.value); };
+    sched.every.onchange = show; sched.start.onchange = show;
+    sched.onsubmit = async ev => {
+      ev.preventDefault();
+      const { error } = await sb.from('recon_settings').update({ woo_every_hours: +sched.every.value, woo_start_hour: +sched.start.value }).eq('id', 1);
+      toast(error ? error.message : `Saved: ${scheduleText(+sched.every.value, +sched.start.value)}`, 5000);
+    };
+  }
   root.querySelector('#ppTest')?.addEventListener('click', async (ev) => {
     const b = ev.currentTarget, out = root.querySelector('#ppTestMsg');
     b.disabled = true; out.textContent = 'Sending…';
