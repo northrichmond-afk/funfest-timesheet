@@ -1,4 +1,4 @@
-// Admin › Info › School emails: contacts (schools, nurseries …) kept in the database (table useful_contacts,
+// Admin › Setup › Email templates › External School Emails: contacts (schools, nurseries …) kept in the database (table useful_contacts,
 // migrations 029 and 036), never in the code. Tick one or more addresses and write one email: it is sent
 // separately to each school, starting "Dear <contact>," from the Contact field, with any files you choose.
 // One recipient without files can also be opened as a Gmail draft.
