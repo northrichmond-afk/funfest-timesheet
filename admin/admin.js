@@ -17,7 +17,7 @@ import { activitiesPane, resetActivitiesWeek } from './activities.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
-import { attendancePane, nextBookedDay } from './today.js';
+import { attendancePane, accidentsPane, nextBookedDay } from './today.js';
 import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
@@ -221,8 +221,8 @@ function go(tab) {
 
 // ── Dashboard (was Today) ───────────────────────────────────
 
-// ── Today (sub-tabs: Staff shifts, Attending children; accident forms are under Forms) ──
-const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['activities', 'Activities']];
+// ── Dashboard (sub-tabs: Staff shifts, Attending children, Accident forms, Activities) ──
+const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities']];
 let todayTab = 'children';   // Attending children opens first
 function todayTabsHTML() {
   return `<div class="subtabs">${TODAY_TABS.map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -241,7 +241,7 @@ async function tabToday() {
   wireTodayTabs();
   const ctx = { dlg, me: state.me, staffName };
   const pane = document.getElementById('todayPane');
-  return attendancePane(pane, ctx);
+  return todayTab === 'accidents' ? accidentsPane(pane, ctx) : attendancePane(pane, ctx);
 }
 
 /** The club's next day with bookings, today or later (today when nothing is booked ahead). */
