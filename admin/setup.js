@@ -112,11 +112,15 @@ export async function tabSetup(ctx) {
   permissionsCard(ctx, body('permissions'));
   // 5 Recruitment, 6 Email templates
   recruitmentCard(ctx, body('recruitment'), () => { status.org = { ...(status.org || {}), details: org.details }; drawTop(); });
-  // 8 Email templates, then External School Emails (contacts to email; admin/contacts.js, table useful_contacts)
+  // 8 Email templates, then the automatic welcome email (admin/welcome.js) and External School Emails (admin/contacts.js)
   body('templates').innerHTML = `<div id="tplBox"></div>
+    <details class="setup-section card" id="welcomeAuto"><summary><h2 class="setup-h">Automatic welcome email</h2></summary>
+      <div class="su-body" id="welcomeBox"><p class="muted">Loading…</p></div></details>
     <details class="setup-section card" id="schoolEmails"><summary><h2 class="setup-h">External School Emails</h2></summary>
       <div class="su-body" id="contacts"><p class="muted">Loading…</p></div></details>`;
   templatesCard(ctx, body('templates').querySelector('#tplBox'));
+  import('./welcome.js').then(m => m.welcomeCard(body('templates').querySelector('#welcomeBox')))
+    .catch(e => { body('templates').querySelector('#welcomeBox').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
   import('./contacts.js').then(m => m.contactsCard(body('templates').querySelector('#contacts'), ctx.dlg, { heading: false }))
     .catch(e => { body('templates').querySelector('#contacts').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
   // 7 SEND emails
