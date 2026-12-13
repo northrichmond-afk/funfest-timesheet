@@ -14,7 +14,7 @@ import { defaultClub } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
-import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
+import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { loadAutopay, autopayCard } from './autopay.js';
 import { autopayUses } from '../shared/autopay.js';
 
@@ -549,7 +549,7 @@ function render(view, settings, data, res) {
         ${rows.slice(0, 500).map(r => `<tr${hl(r) ? ' class="hl-export" title="In the PonchoPay export, not found in the bank"' : ''}>
           <td><a href="${esc(orderLink(r.order))}" target="_blank" rel="noopener">#${esc(r.order.number)}</a><div class="small muted">${esc(SITES[r.order.site] || r.order.site)}</div></td>
           <td class="small" style="white-space:nowrap">${fmtD(r.order.created_at)}</td>
-          <td class="small">${esc(r.order.parent || '')} ${sendButton(data.send?.get(`${r.order.site}|${r.order.number}`))}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
+          <td class="small">${esc(r.order.parent || '')} ${sendButton(data.send?.get(`${r.order.site}|${r.order.number}`) || (data.send && String(r.order.children || '').split(',').map(c => forChild(data.send.values(), r.order.email, c)).find(Boolean)))}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
             ${owing(r) && hasCredit(r) ? `<div><span class="pill info" title="Credit the parent has with us (Payments › Credits)">Credit: ${esc(creditText(hasCredit(r)))}</span></div>` : ''}</td>
           <td class="small">${r.order.email ? `<a href="mailto:${esc(r.order.email)}">${esc(r.order.email)}</a>` : ''}</td>
           <td>${gbp(r.due)}${r.order.refunded ? `<div class="small muted">refunded ${gbp(r.order.refunded)}</div>` : ''}</td>

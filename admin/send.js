@@ -7,12 +7,15 @@ import { esc, toast } from '../shared/ui.js';
 import { appsScript, fillTemplate, templateVars, TEMPLATE_HELP } from '../shared/sendscript.js';
 import { SITES } from '../shared/recon.js';
 import { brand } from '../shared/org.js';
+import { forChild, sameChildren } from '../shared/sendmatch.js';
+export { forChild };
 
 const FIELDS = 'send_scan_on,send_scan_time,send_subject,send_body,send_key_hash,send_last_run,send_last_result,send_run_now';
 const when = t => (t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const STATUS = { asked: 'Details asked for', received: 'Details received', 'not needed': 'Not needed' };
 
-/** SEND requests, keyed "site|order number" (empty if not set up yet). */
+/** SEND requests, keyed "site|order number" (empty if not set up yet). forChild(map.values(), email, name) finds a
+ *  child's request from another of their orders. */
 export async function loadSendRequests(site) {
   let q = sb.from('send_requests').select('*').order('found_at', { ascending: false }).limit(2000);
   if (site) q = q.eq('site', site);
@@ -25,21 +28,24 @@ export function sendButton(r) {
   if (!r) return '';
   const cls = r.status === 'received' ? 'ok' : r.email_error ? 'bad' : 'warn';
   const tip = r.status === 'received' ? 'Details received' : r.email_error ? `Not emailed: ${r.email_error}` : r.emailed_at ? `Parent asked for details ${when(r.emailed_at)}` : 'SEND booking';
-  return `<button type="button" class="small pill ${cls}" data-send="${esc(r.site)}|${esc(r.order_number)}" title="${esc(tip)}">SEND</button>`;
+  const t = r.same_as && !r.details ? `${tip} (asked on #${r.same_as})` : tip;
+  return `<button type="button" class="small pill ${cls}" data-send="${esc(r.site)}|${esc(r.order_number)}" title="${esc(t)}">SEND</button>`;
 }
 
 /** Wire the SEND buttons inside root to open the details. */
 export function bindSendButtons(root, dlg, reqs, again) {
-  root.querySelectorAll('[data-send]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); sendDialog(dlg, reqs.get(b.dataset.send), again); });
+  root.querySelectorAll('[data-send]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); sendDialog(dlg, reqs.get(b.dataset.send), again, reqs); });
 }
 
 /** What was asked and what the parent told us; the admin types the details in. */
-export function sendDialog(dlg, r, done) {
+export function sendDialog(dlg, r, done, reqs = new Map()) {
   if (!r) return;
+  const same = sameChildren(reqs.values(), r).filter(x => x !== r);
   dlg.innerHTML = `<form method="dialog" class="stack">
     <h3 style="margin:0">SEND booking #${esc(r.order_number)}</h3>
     <p class="small" style="margin:0"><b>${esc(r.children || '')}</b> · ${esc(r.parent_name || '')} · ${r.parent_email ? `<a href="mailto:${esc(r.parent_email)}">${esc(r.parent_email)}</a>` : 'no email'}</p>
-    <p class="small" style="margin:0">${r.emailed_at ? `Parent emailed for details ${esc(when(r.emailed_at))}.` : r.email_error ? `<span class="pill bad">Not emailed</span> ${esc(r.email_error)}` : 'Not emailed yet.'}</p>
+    <p class="small" style="margin:0">${r.emailed_at ? `Parent emailed for details ${esc(when(r.emailed_at))}.` : r.same_as ? `Not emailed again: the parent was asked about ${esc(r.children || 'this child')} on order #${esc(r.same_as)}.` : r.email_error ? `<span class="pill bad">Not emailed</span> ${esc(r.email_error)}` : 'Not emailed yet.'}</p>
+    ${same.length ? `<p class="small muted" style="margin:0">Same child on order${same.length === 1 ? '' : 's'} ${same.map(x => '#' + esc(x.order_number)).join(', ')}: details saved here are saved there too.</p>` : ''}
     ${r.ehcp ? `<p class="small" style="margin:0">EHCP: ${esc(r.ehcp)}</p>` : ''}
     ${r.dates ? `<details><summary class="small">Booked</summary><pre class="small" style="white-space:pre-wrap;margin:.3rem 0">${esc(r.dates)}</pre></details>` : ''}
     <label>Status<select name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -53,7 +59,9 @@ export function sendDialog(dlg, r, done) {
     if (ev.submitter?.value !== 'save') return;
     ev.preventDefault();
     const status = form.status.value === 'asked' && form.details.value.trim() ? 'received' : form.status.value;
-    const { error } = await sb.from('send_requests').update({ status, details: form.details.value.trim() || null, updated_at: new Date().toISOString() }).eq('id', r.id);
+    // the details belong to the child: save them on the child's other orders too
+    const ids = [r.id, ...same.map(x => x.id)];
+    const { error } = await sb.from('send_requests').update({ status, details: form.details.value.trim() || null, updated_at: new Date().toISOString() }).in('id', ids);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     dlg.close(); toast('Saved'); done?.();
   };
@@ -71,7 +79,7 @@ export async function sendCard(box, dlg) {
   const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: Object.values(SITES)[0] ? `${brand()} ${Object.values(SITES)[0]}` : `${brand()} club`, dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
   box.innerHTML = `
     <h3 style="margin-top:0">SEND emails</h3>
-    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children).</p>
+    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children). A parent is asked once per child: when the same child books again, the new order gets the details already given and no email is sent.</p>
     <form id="sendForm" class="stack" style="max-width:640px">
       <label class="inline"><input type="checkbox" name="on" ${s.send_scan_on ? 'checked' : ''}> Check for SEND bookings every day</label>
       <label>At<input type="time" name="time" value="${esc(s.send_scan_time)}" style="max-width:9rem"></label>

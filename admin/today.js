@@ -8,7 +8,7 @@ import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmt
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
-import { loadSendRequests, sendButton, bindSendButtons } from './send.js';
+import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
@@ -342,7 +342,8 @@ export async function attendancePane(box, ctx, force = false) {
   const A = Object.fromEntries((att || []).map(r => [r.child_key, r]));
   // SEND bookings: a SEND button for children on an order flagged by the website (admin/send.js)
   const send = await loadSendRequests(reg.club).catch(() => new Map());
-  const sendFor = k => (k.orders || []).map(n => send.get(`${reg.club}|${String(n).replace(/^#/, '')}`)).find(Boolean);
+  const sendFor = k => (k.orders || []).map(n => send.get(`${reg.club}|${String(n).replace(/^#/, '')}`)).find(Boolean)
+    || forChild(send.values(), k.parent?.email, k.name);   // the child's SEND details from another of their orders
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
   const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
