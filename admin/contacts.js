@@ -1,4 +1,4 @@
-// Admin › Info › School emails: contacts (schools, nurseries …) kept in the database (table useful_contacts,
+// Admin › Setup › Email templates › External School Emails: contacts (schools, nurseries …) kept in the database (table useful_contacts,
 // migrations 029 and 036), never in the code. Tick one or more addresses and write one email: it is sent
 // separately to each school, starting "Dear <contact>," from the Contact field, with any files you choose.
 // One recipient without files can also be opened as a Gmail draft.
@@ -18,7 +18,7 @@ const MAX_FILES_MB = 20;           // Gmail's limit is 25 MB per message, files 
 export async function contactsCard(box, dlg, { heading = true } = {}) {   // heading: false when the page shows its own
   const { data, error } = await sb.from('useful_contacts').select('*').order('name');
   if (error) {
-    box.innerHTML = `${heading ? '<h2>School emails</h2>' : ''}<div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
+    box.innerHTML = `${heading ? '<h2>External School Emails</h2>' : ''}<div class="msg warn">${/useful_contacts|schema cache/i.test(error.message)
       ? 'Not set up in the database yet: run <code>supabase/029_useful_contacts.sql</code> in Supabase.' : esc(error.message)}</div>`;
     return;
   }
@@ -27,7 +27,7 @@ export async function contactsCard(box, dlg, { heading = true } = {}) {   // hea
   const again = () => contactsCard(box, dlg, { heading });
   for (const k of [...picked]) { const [id, em] = k.split('|'); if (!rows.some(r => r.id === id && emailsIn(r.email).includes(em))) picked.delete(k); }
   box.innerHTML = `
-    ${heading ? '<h2>School emails</h2>' : ''}
+    ${heading ? '<h2>External School Emails</h2>' : ''}
     <div class="toolbar">
       <label>Search<input type="search" id="cSearch" value="${esc(contactSearch)}" placeholder="School, contact, notes, email…"></label>
       <button class="primary" id="cWrite" disabled>✉ Email selected</button>

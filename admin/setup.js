@@ -8,7 +8,8 @@
 //  4 Staff rules (admin.js rulesCard): hours rules, age groups and ratios, rota sessions, venue radius
 //  6 Roles and permissions: staff app tabs per role (orgs.details.permissions, shared/roles.js, migration 050)
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
-//  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js)
+//  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js),
+//    then External School Emails (contacts to email, admin/contacts.js)
 //  7 SEND emails (admin/send.js)
 //  9 Useful links: the franchisee's links on the Info page (orgs.details.links), incl. a button for each club's WordPress pages
 //  9 Locked pay periods (admin.js locksCard)
@@ -110,7 +111,13 @@ export async function tabSetup(ctx) {
   permissionsCard(ctx, body('permissions'));
   // 5 Recruitment, 6 Email templates
   recruitmentCard(ctx, body('recruitment'), () => { status.org = { ...(status.org || {}), details: org.details }; drawTop(); });
-  templatesCard(ctx, body('templates'));
+  // 8 Email templates, then External School Emails (contacts to email; admin/contacts.js, table useful_contacts)
+  body('templates').innerHTML = `<div id="tplBox"></div>
+    <details class="setup-section card" id="schoolEmails"><summary><h2 class="setup-h">External School Emails</h2></summary>
+      <div class="su-body" id="contacts"><p class="muted">Loading…</p></div></details>`;
+  templatesCard(ctx, body('templates').querySelector('#tplBox'));
+  import('./contacts.js').then(m => m.contactsCard(body('templates').querySelector('#contacts'), ctx.dlg, { heading: false }))
+    .catch(e => { body('templates').querySelector('#contacts').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
   // 7 SEND emails
   body('send').innerHTML = '<div class="card" id="sendCard"><p class="muted">Loading…</p></div>';
   import('./send.js').then(m => m.sendCard(body('send').querySelector('#sendCard'), ctx.dlg))
