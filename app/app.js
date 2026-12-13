@@ -136,20 +136,15 @@ async function render() {
     <div class="tabs">
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>
-    <div id="notice"></div>
     <div id="pane"><p class="center muted">Loading…</p></div>
     ${installHint()}`;
-  // Notifications: critical information the staff member needs to add or act on
+  // Notifications (critical information the staff member needs to add or act on): the 🔔 at the top right, with a count
   loadNotifications(me).then(items => {
-    if (!items.length) return;
     for (const [t, n] of [['details', items.filter(i => i.go === 'details').length], ['forms', items.filter(i => i.go === 'forms').length]]) {
       const b = view.querySelector(`[data-t=${t}]`);
       if (n && b && !b.querySelector('.dot')) b.insertAdjacentHTML('beforeend', ` <span class="dot" title="${n} to do">${n}</span>`);
     }
-    if (tab !== 'today') return;
-    const box = view.querySelector('#notice');
-    box.innerHTML = notificationsHTML(items);
-    box.querySelectorAll('[data-go]').forEach(x => x.onclick = () => { tab = x.dataset.go; render(); });
+    showBell(items);
   }).catch(() => {});
   view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; render(); });
   if (tab === 'today') renderToday();
@@ -158,6 +153,23 @@ async function render() {
   else if (tab === 'children') renderChildren(document.getElementById('pane'), me, dlg);
   else if (tab === 'hours') renderHours();
   else document.getElementById('pane').innerHTML = '<div class="card msg warn">Nothing is switched on for your role yet. Ask your manager.</div>';
+}
+
+// 🔔 top right (all roles): the count, and the list in a pop-up with buttons to the right tab
+function showBell(items) {
+  const bell = document.getElementById('bell');
+  if (!bell) return;
+  bell.classList.remove('hidden');
+  bell.classList.toggle('quiet', !items.length);
+  bell.innerHTML = `🔔${items.length ? `<span class="dot">${items.length}</span>` : ''}`;
+  bell.title = items.length ? `${items.length} thing${items.length === 1 ? '' : 's'} to update` : 'No notifications';
+  bell.onclick = () => {
+    dlg.innerHTML = `<div class="stack" style="min-width:min(420px,100%)">
+      ${items.length ? notificationsHTML(items) : '<div class="card"><h2>🔔 Notifications</h2><p class="muted">Nothing to update. You’re all set.</p></div>'}
+      <form method="dialog"><button class="primary">Close</button></form></div>`;
+    dlg.showModal();
+    dlg.querySelectorAll('[data-go]').forEach(x => x.onclick = () => { dlg.close(); tab = x.dataset.go; render(); });
+  };
 }
 
 async function renderToday() {
