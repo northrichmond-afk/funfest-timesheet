@@ -7,7 +7,7 @@ import { sb } from '../shared/supabase.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { dbsStatusHTML, dbsCheckForm, dbsCheckDetailsHTML } from './dbscheck.js';
 import { esc, toast } from '../shared/ui.js';
-import { renewalRequestOpen, renewalRequestEmail, detailsViewHTML, detailsFormHTML, wireDetailsForm, readDetailsForm, checkDetails, SECTIONS, OFFICE_SECTIONS, OFFICE_FIELDS,
+import { renewalRequestOpen, renewalRequestEmail, dbsCheckEmail, detailsViewHTML, detailsFormHTML, wireDetailsForm, readDetailsForm, checkDetails, SECTIONS, OFFICE_SECTIONS, OFFICE_FIELDS,
   displayValue, matchFolder, safeName, docFileName, detailsFileName, DOC_KINDS } from '../shared/staffdetails.js';
 import { loadJsPDF, imageData } from './invoice.js';
 import { brand, defaultSender } from '../shared/org.js';
@@ -292,6 +292,42 @@ function requestRenewal(dlg, s, p, done) {
   };
 }
 
+// ── Ask a new starter for what's needed for an Enhanced DBS check (email only) ──
+function requestDbsCheck(dlg, s, p) {
+  dlg.querySelector('#dbsReqBox')?.remove();
+  const to = [p?.personal_email, s.email].find(isEmail) || '';
+  const from = clubSender();
+  const m = dbsCheckEmail(p?.full_name || s.name);
+  const box = document.createElement('div');
+  box.className = 'card'; box.id = 'dbsReqBox';
+  box.innerHTML = `<form class="stack">
+    <h3 style="margin:0">Request DBS check details from ${esc(s.name)}</h3>
+    <p class="small muted">Emailed${from ? ` from <b>${esc(from)}</b>` : ''} through Gmail. The wording is on Setup › Email templates › DBS check details request.</p>
+    <label>To<input name="to" type="email" value="${esc(to)}" required></label>
+    <label>Subject<input name="subject" value="${esc(m.subject)}"></label>
+    <label>Message<textarea name="text" rows="16">${esc(m.text)}</textarea></label>
+    <div class="msgs"></div>
+    <div style="display:flex;gap:.5rem"><button class="primary">✉ Send</button><button type="button" id="dqX">Cancel</button></div>
+  </form>`;
+  dlg.querySelector('#reqDbsCheck').closest('table').after(box);
+  box.scrollIntoView({ block: 'nearest' });
+  const form = box.querySelector('form');
+  box.querySelector('#dqX').onclick = () => box.remove();
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = form.querySelector('.msgs'), btn = form.querySelector('button.primary');
+    const v = n => form.querySelector(`[name=${n}]`).value.trim();
+    if (!isEmail(v('to'))) { out.innerHTML = '<div class="msg bad">Enter a valid email address.</div>'; return; }
+    btn.disabled = true;
+    try {
+      const { token, email } = await gmailToken(from || undefined);
+      await sendGmail({ token, from: from || email, fromName: brand(), to: v('to'), subject: v('subject'), text: form.querySelector('[name=text]').value });
+      toast(`DBS check details request emailed to ${v('to')} ✓`, 5000);
+      box.remove();
+    } catch (e) { btn.disabled = false; out.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
+  };
+}
+
 // ── Per-person dialog (Staff tab › Details & files) ───────────
 
 export async function openStaffDetails(dlg, s, ctx = {}) {
@@ -330,7 +366,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
         ${row('Hourly rate', s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : '')}
         ${row('Date of birth', p?.date_of_birth ? esc(displayValue('date', p.date_of_birth)) : '<span class="muted">not given yet</span>')}
         ${row('Start date', p?.start_date ? esc(displayValue('date', p.start_date)) : '')}
-        ${row('DBS certificate', dbsLine)}
+        ${row('DBS certificate', `${dbsLine}<div style="margin-top:.3rem"><button type="button" id="reqDbsCheck" class="small">📨 Request DBS check details</button></div>`)}
         ${row('DBS Update Service', p?.dbs_update_service ? '✅ ' + esc(p.dbs_update_service_number || '') : p?.dbs_update_service === false ? 'Not registered' : '')}
         ${row('DBS status check', `${dbsStatusHTML(p || {})}${dbsCheckDetailsHTML(lastCheck, p || {}, s.name)}<div style="margin-top:.3rem"><button type="button" id="dbsCheck" class="small">🔎 Check DBS status</button></div>`)}
         ${row('Update Service renewal date', `${p?.dbs_update_renewal_date ? esc(displayValue('date', p.dbs_update_renewal_date)) + (p.dbs_update_renewal_date < new Date().toISOString().slice(0, 10) ? ' <span class="pill bad">Lapsed</span>' : '') : '<span class="muted">not known</span>'}
@@ -383,6 +419,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
   showFolder(false);
 
   dlg.querySelector('#reqRenewal').onclick = () => requestRenewal(dlg, s, p, again);
+  dlg.querySelector('#reqDbsCheck').onclick = () => requestDbsCheck(dlg, s, p);
   dlg.querySelector('#dbsCheck').onclick = () => {
     const wrap = document.createElement('div');
     dlg.querySelector('#dbsCheck').closest('table').after(wrap);
