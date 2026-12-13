@@ -37,3 +37,10 @@ test('the Apps Script is valid JavaScript and holds no secret but the key it was
   const run = new Function(`${s}\nconst q = qrcode(0, 'M'); q.addData('FFH:ABCDEFGHJKLM'); q.make(); return q.createDataURL(8, 32);`);
   assert.match(run(), /^data:image\/gif;base64,/);
 });
+
+test('“How to add it” lists steps 3 to 7', async () => {
+  const { howToSteps } = await import('../shared/welcomescript.js');
+  const html = howToSteps('Fun Fest Test', 'club@example.com');
+  assert.deepEqual([...html.matchAll(/<li value="(\d)">/g)].map(m => +m[1]), [3, 4, 5, 6, 7]);
+  assert.match(html, /club@example.com/); assert.match(html, /setup/); assert.match(html, /Allow/);
+});

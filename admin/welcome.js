@@ -5,7 +5,7 @@ import { sb } from '../shared/supabase.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../shared/config.js';
 import { esc, toast } from '../shared/ui.js';
 import { TEMPLATES } from '../shared/templates.js';
-import { welcomeScript } from '../shared/welcomescript.js';
+import { welcomeScript, howToSteps } from '../shared/welcomescript.js';
 import { emailLogoUrl } from './gmail.js';
 
 const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -27,7 +27,7 @@ export async function welcomeCard(box) {
         <td><b>${esc(c.label || c.name)}</b></td>
         <td><label class="check"><input type="checkbox" data-on="${esc(c.slug)}" ${on ? 'checked' : ''}> <span>${on ? `On since ${esc(when(c.details.welcomeSince))}` : 'Off'}</span></label>
           ${!c.details?.whatsapp || !c.details?.hoursPhone ? `<div class="small muted">Tip: add the WhatsApp link and club-hours phone on Business and clubs › Edit ${esc(c.label || c.name)} › Parent information.</div>` : ''}</td>
-        <td>${k ? `<span class="small">Made ${esc(when(k.created_at))}</span><br>` : ''}<button type="button" class="small" data-script="${esc(c.slug)}">${k ? 'Make a new script' : 'Make the script'}</button></td>
+        <td>${k ? `<span class="small">Made ${esc(when(k.created_at))}</span><br>` : ''}<button type="button" class="small" data-script="${esc(c.slug)}">${k ? 'Make a new script' : 'Make the script'}</button> <button type="button" class="small" data-how="${esc(c.slug)}">❓ How to add it</button></td>
         <td class="small">${k?.last_run ? `${esc(when(k.last_run))}: ${esc(k.last_result || '')}` : '<span class="muted">not yet</span>'}</td></tr>
         <tr hidden id="ws-${esc(c.slug)}"><td colspan="4"></td></tr>`; }).join('')}
     </table></div>`;
@@ -37,6 +37,15 @@ export async function welcomeCard(box) {
     const details = { ...(c.details || {}), welcomeAuto: cb.checked, ...(cb.checked ? { welcomeSince: new Date().toISOString() } : {}) };
     const { error: e } = await sb.from('clubs').update({ details }).eq('slug', c.slug);
     toast(e ? e.message : cb.checked ? `On for ${c.label || c.name}` : `Off for ${c.label || c.name}`); again();
+  });
+  const account = c => esc(c.details?.sendFrom || c.details?.email || `${c.label || c.name}’s Google account`);
+  box.querySelectorAll('[data-how]').forEach(b => b.onclick = () => {
+    const c = clubs.find(x => x.slug === b.dataset.how), row = box.querySelector(`#ws-${CSS.escape(c.slug)}`);
+    const open = !row.hidden && row.dataset.show === 'how';
+    row.hidden = open; row.dataset.show = 'how';
+    if (!open) row.firstElementChild.innerHTML = `<div class="stack"><b>Adding the script to ${esc(c.label || c.name)}’s Google account</b>
+      <ol class="small" style="margin:0;padding-left:1.4rem"><li value="1">Switch the club on (the tick box).</li><li value="2"><b>Make the script</b>, then <b>Copy the script</b> (it is shown only once).</li>${howToSteps(esc(c.name || c.label), account(c))}</ol>
+      <p class="small muted" style="margin:0">If Google shows an error at the permission step, your Google Workspace admin may have blocked Apps Script or outside connections for the account.</p></div>`;
   });
   box.querySelectorAll('[data-script]').forEach(b => b.onclick = async () => {
     const c = clubs.find(x => x.slug === b.dataset.script);
@@ -48,13 +57,9 @@ export async function welcomeCard(box) {
     if (e) return toast(e.message);
     const def = { subject: TEMPLATES.parent_info.subject, body: TEMPLATES.parent_info.body, signature: TEMPLATES.signature.body, logo: emailLogoUrl() };
     const code = welcomeScript({ url: SUPABASE_URL, anon: SUPABASE_ANON_KEY, key, club: c.slug, clubName: c.name || c.label, def, qrLib });
-    const row = box.querySelector(`#ws-${CSS.escape(c.slug)}`); row.hidden = false;
+    const row = box.querySelector(`#ws-${CSS.escape(c.slug)}`); row.hidden = false; row.dataset.show = 'script';
     row.firstElementChild.innerHTML = `<div class="stack">
-      <ol class="small" style="margin:0;padding-left:1.2rem">
-        <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>, signed in as <b>${esc(c.details?.sendFrom || c.details?.email || `${c.label}’s Google account`)}</b> (the emails are sent from it).</li>
-        <li>Delete what’s there, paste the script below and save (name it “${esc(c.label || c.name)} welcome email”).</li>
-        <li>Choose <b>setup</b> at the top and press <b>Run</b>. Allow it to send Gmail and connect to an external service when Google asks.</li>
-      </ol>
+      <ol class="small" style="margin:0;padding-left:1.4rem">${howToSteps(esc(c.name || c.label), account(c))}</ol>
       <p class="small warn" style="margin:0">The script holds the club’s key: keep it only in that Google account. This is the only time it is shown.</p>
       <textarea readonly rows="8" style="font-family:monospace;font-size:.75rem">${esc(code)}</textarea>
       <div class="row"><button type="button" class="primary" data-copy>Copy the script</button></div></div>`;

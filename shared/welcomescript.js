@@ -42,6 +42,17 @@ export function wsEmail(cfg, def) {
   return { subject: wsFill(subjectT, vars), text: text.replace('%%QRCODE%%', '(Your QR code is attached to this email.)'), html };
 }
 
+/** Steps 3–7: adding the script in the club's Google account (shown by “❓ How to add it”). */
+export function howToSteps(clubName, account) {
+  return [
+    `Go to <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>, signed in as <b>${account}</b>. The emails come from whichever account you are signed in as: if you use several Google accounts, check the picture at the top right.`,
+    `Delete the sample code that is there, paste the script (<b>Make the script</b> › <b>Copy the script</b>) and save with Ctrl+S (Cmd+S on a Mac). Name the project “${clubName} welcome email”.`,
+    'In the list of functions at the top, choose <b>setup</b>, then press <b>▶ Run</b>.',
+    'Google asks for permission: <b>Review permissions</b> › choose the club’s account › <b>Allow</b>. If it says “Google hasn’t verified this app”, click <b>Advanced</b> › <b>Go to … (unsafe)</b>: that is normal for your own script.',
+    `The log at the bottom says “Set up for ${clubName}…”. From then on it runs every hour by itself, and <b>Last run</b> here shows what it did.`,
+  ].map((t, i) => `<li value="${i + 3}">${t}</li>`).join('');
+}
+
 /** The whole Apps Script, ready to paste into script.google.com (the key is only shown to the admin). */
 export function welcomeScript({ url, anon, key, club, clubName, def, qrLib }) {
   return `// ${clubName}: automatic welcome email (Fun Fest Important Information + QR code). Made by the Fun Fest Hub app,
