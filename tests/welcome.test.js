@@ -44,3 +44,18 @@ test('“How to add it” lists steps 3 to 7', async () => {
   assert.deepEqual([...html.matchAll(/<li value="(\d)">/g)].map(m => +m[1]), [3, 4, 5, 6, 7]);
   assert.match(html, /club@example.com/); assert.match(html, /setup/); assert.match(html, /Allow/);
 });
+
+test('a club’s own wording is used by both the app and the script', () => {
+  const own = { ...club, details: { ...club.details, welcomeSubject: '', welcomeBody: 'Dear Parent/Guardian,\n\nPlease bring the QR code\n{qr_code}\n\nWelcome to {club} at {venue}.\n- Call {hours_phone}\n- WhatsApp: {whatsapp}' } };
+  const app = renderTemplate('parent_info', parentInfoVars(own), own);
+  const m = wsEmail({ ...cfg, club: own }, DEF);
+  assert.equal(m.subject, 'Fun Fest Important Information');   // empty club subject → the standard one
+  assert.equal(m.text, app.text.replace(QR_MARK, '(Your QR code is attached to this email.)'));
+  assert.match(m.text, /Welcome to Fun Fest Test at Test Primary School \(AB1 2CD\)\.\n- Call 07000 000000/);
+  assert.doesNotMatch(m.text, /Daily Schedule/);
+  assert.match(m.html, /cid:qrcode/);
+  const other = wsEmail({ ...cfg, club: { ...own, details: { ...own.details, welcomeSubject: 'Hounslow info' } } }, DEF);
+  assert.equal(other.subject, 'Hounslow info');
+  // a club without its own wording still gets the standard email
+  assert.match(wsEmail(cfg, DEF).text, /Daily Schedule/);
+});

@@ -27,7 +27,9 @@ export function wsHtml(text) {
 export function wsEmail(cfg, def) {
   const c = cfg.club || {}, d = c.details || {}, own = cfg.templates || {};
   const pick = (k, f) => (own[k] && String(own[k][f] || '').trim() ? own[k][f] : null);
-  const subjectT = pick('parent_info', 'subject') || def.subject, bodyT = pick('parent_info', 'body') || def.body, sigT = pick('signature', 'body') || def.signature;
+  const clubBody = String(d.welcomeBody || '').trim() ? d.welcomeBody : null;   // the club's own wording (Edit club › Parent information)
+  const subjectT = (clubBody && String(d.welcomeSubject || '').trim()) || pick('parent_info', 'subject') || def.subject;
+  const bodyT = clubBody || pick('parent_info', 'body') || def.body, sigT = pick('signature', 'body') || def.signature;
   const site = String(c.website || '').replace(/\/+$/, '');
   const vars = {
     brand: cfg.brand || 'Fun Fest', qr_code: '%%QRCODE%%', club: c.name || cfg.brand || '', venue: d.venue || c.premises || '', whatsapp: d.whatsapp || '',

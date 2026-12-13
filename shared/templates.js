@@ -168,7 +168,7 @@ export const TEMPLATES = {
   signature: { title: 'Signature (end of every email)', when: 'added to the end of every email, above the logo', subject: '', body: SIGNATURE_BODY,
     vars: { signed_by: 'Signed by (the club’s invoice details on Setup › Clubs)', signer_role: 'Signer’s role', club: 'the club’s full name',
       club_phone: 'the club’s phone (else the business phone)', club_website: 'the club’s booking website' } },
-  parent_info: { title: 'Important information for parents (with QR code)', when: 'Dashboard › Attending children › ✉ Email Important Information', subject: 'Fun Fest Important Information', body: PARENT_INFO_BODY, dropEmpty: true,
+  parent_info: { title: 'Important information for parents (with QR code)', when: 'Dashboard › Attending children › ✉ Email Important Information, and the automatic welcome email. A club can have its own wording: Business and clubs › Edit club › Parent information', subject: 'Fun Fest Important Information', body: PARENT_INFO_BODY, dropEmpty: true,
     vars: { qr_code: 'the family’s QR check-in code (picture)', club: 'the club’s full name', venue: 'the venue for parents (Edit club › Parent information)',
       whatsapp: 'the club’s WhatsApp channel link', hours_phone: 'the phone during club hours', club_email: 'the club’s email', club_website: 'the club’s booking website' } },
   invite: { title: 'Staff invite', when: 'Employees › Invite', subject: 'Your {brand} Hub app', body: INVITE_BODY, vars: V },
@@ -228,8 +228,17 @@ export function fillLines(text, vars) {
 export const signatureText = (club, vars = {}) => fillLines(templateText('signature').body, { brand: brand(), ...signatureVars(club), ...vars }).trim();
 
 /** { subject, text } for a template, with the values filled in ({brand} is always available) and the signature at the end. */
+/** A club's own wording for the welcome email (Edit club › Parent information), if it has one. */
+export function clubWording(key, club) {
+  if (key !== 'parent_info' || !club) return null;
+  const c = typeof club === 'string' ? clubsLoaded.find(x => x.slug === club) : club;
+  const d = c?.details || {};
+  return String(d.welcomeBody || '').trim() ? { subject: String(d.welcomeSubject || '').trim() || null, body: d.welcomeBody } : null;
+}
+
 export function renderTemplate(key, vars = {}, club = null) {
-  const t = templateText(key), all = { brand: brand(), ...signatureVars(club), ...vars };
+  const own = clubWording(key, club), base = templateText(key);
+  const t = own ? { subject: own.subject || base.subject, body: own.body } : base, all = { brand: brand(), ...signatureVars(club), ...vars };
   const body = (TEMPLATES[key]?.dropEmpty ? fillLines(t.body, all) : fillTemplate(t.body, all)).trimEnd(), sig = signatureText(club, vars);
   return { subject: fillTemplate(t.subject, all), text: sig ? `${body}\n\n${sig}` : body };
 }
