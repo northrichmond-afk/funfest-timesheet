@@ -5,7 +5,7 @@ import { esc, toast } from '../shared/ui.js';
 import { signaturePad } from '../shared/signature.js';
 import { SUIT_TITLE, suitabilityFormHTML, readSuitabilityForm, suitabilityStatus, yesAnswers } from '../shared/suitability.js';
 
-// Accident forms are recorded by admins (admin › Forms › Accident forms), not in the staff app.
+// Accident forms are recorded by admins (admin › Dashboard › Accident forms), not in the staff app.
 export function renderForms(pane, me) {
   pane.innerHTML = '<div id="formPane"><p class="center muted">Loading…</p></div>';
   return renderSuitability(pane.querySelector('#formPane'), me);

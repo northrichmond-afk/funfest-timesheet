@@ -1,4 +1,4 @@
-// Admin › Forms › "Accident forms" (parent signs at collection, signed PDF filed in iCloud)
+// Dashboard › "Accident forms", next to Attending children (parent signs at collection, signed PDF filed in iCloud)
 // and Admin › Dashboard › "Attending children" (register from the website bookings, arrival / departure,
 // parent details).
 

@@ -1,4 +1,4 @@
-// Admin › Forms: staff suitability (safeguarding) declarations and accident forms.
+// Admin › Forms: staff suitability (safeguarding) declarations (accident forms are on Dashboard, next to Attending children).
 // Declarations: who has / hasn't completed one this year, manager sign-off with any follow-on
 // action, a PDF, and filing it in iCloud Drive › FunFest › Staff › <person>.
 
@@ -8,11 +8,10 @@ import { signaturePad } from '../shared/signature.js';
 import { matchFolder, safeName } from '../shared/staffdetails.js';
 import { SUIT_TITLE, SUIT_INTRO, SUIT_QUESTIONS, SUIT_STATEMENTS, suitabilityFormHTML, readSuitabilityForm, suitabilityViewHTML,
   suitabilityStatus, suitabilityFileName, yesAnswers } from '../shared/suitability.js';
-import { accidentsPane } from './today.js';
 import { getRoot, permission } from './stafffiles.js';
 import { loadJsPDF, imageData } from './invoice.js';
 
-const FORM_TABS = [['suitability', 'Suitability declarations'], ['accidents', 'Accident forms']];
+const FORM_TABS = [['suitability', 'Suitability declarations']];
 let formTab = 'suitability';
 let suitFilter = 'all';
 const canPick = () => typeof window.showDirectoryPicker === 'function';
@@ -26,7 +25,7 @@ export function tabForms(ctx) {
     <div id="formsPane"><p class="center muted">Loading…</p></div>`;
   view.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => { formTab = b.dataset.fm; tabForms(ctx); });
   const pane = view.querySelector('#formsPane');
-  return formTab === 'accidents' ? accidentsPane(pane, ctx) : suitabilityPane(pane, ctx);
+  return suitabilityPane(pane, ctx);
 }
 
 // ═════════════════ Suitability declarations ═════════════════
