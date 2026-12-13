@@ -124,7 +124,7 @@ async function deleteClub(ctx, c) {
     <h2>Delete all data for ${esc(c.name)}?</h2>
     <div class="msg bad">This permanently deletes the club and everything that belongs to it. It can’t be undone.</div>
     <p class="small"><b>Will be deleted:</b> the club, ${esc(what || 'no other data')}.</p>
-    <p class="small muted">Kept: staff records and their files, school emails, useful links, bank statement lines and the other clubs. Staff linked to this club’s venues lose that link. A record of this deletion, with your name and the time, is kept permanently.</p>
+    <p class="small muted">Kept: staff records and their files, External School Emails, useful links, bank statement lines and the other clubs. Staff linked to this club’s venues lose that link. A record of this deletion, with your name and the time, is kept permanently.</p>
     <p>To confirm, type this code: <b style="font-size:1.6rem;letter-spacing:.3rem;font-family:monospace">${esc(p.code)}</b></p>
     <label>Code<input name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required></label>
     <p class="small muted">The code works for 10 minutes.</p>

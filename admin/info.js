@@ -24,6 +24,6 @@ export function tabInfo(view, dlg) {
     <details class="setup-section card" id="infoLinks"><summary><h2 class="setup-h">Useful links</h2></summary><div class="su-body">
       ${orgLinks().length ? list(orgLinks()) : '<p class="muted small">No links yet: add them on <b>Setup › Useful links</b> (term dates, your WordPress and booking pages, and so on).</p>'}
     </div></details>
-    <details class="setup-section card" id="infoSchools"><summary><h2 class="setup-h">School emails</h2></summary><div class="su-body" id="contacts"><p class="muted">Loading…</p></div></details>`;
+    <details class="setup-section card" id="infoSchools"><summary><h2 class="setup-h">External School Emails</h2></summary><div class="su-body" id="contacts"><p class="muted">Loading…</p></div></details>`;
   import('./contacts.js').then(m => m.contactsCard(view.querySelector('#contacts'), dlg, { heading: false }));   // loaded here so this file stays testable
 }
