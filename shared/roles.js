@@ -29,7 +29,6 @@ export const ADMIN_AREAS = [
   ['reports', 'Reports (hours only)'],
   ['invoices', 'Invoices'],
   ['payments', 'Payments'],
-  ['info', 'Info'],
 ];
 /** Can this person open an admin page? Admin / Tester: all. Others: only if ticked. */
 export function canAdmin(s, area, permissions) {

@@ -1,4 +1,4 @@
-// School emails (Admin › Info): reading a pasted list, and email helpers. Pure functions, tested in tests/info.test.js.
+// External School Emails (Admin › Setup › Email): reading a pasted list, and email helpers. Pure functions, tested in tests/info.test.js.
 
 const EMAIL_RE = /[^\s@,;/<>()]+@[^\s@,;/<>()]+\.[^\s@,;/<>()]+/g;
 
