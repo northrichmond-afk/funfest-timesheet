@@ -26,9 +26,6 @@ export function clubMissing(c) {
   const d = c?.details || {};
   return REQUIRED.filter(([k]) => !String((k === 'premises' || k === 'ofsted' ? c?.[k] : d[k]) || '').trim()).map(([, l]) => l);
 }
-// Payments for this club that someone else receives and passes on in bulk (e.g. a previous owner): the text in
-// their bank line. Used by the payment checks (shared/recon.js FORWARDERS).
-const FORWARDER_LABEL = 'Forwarded payments from (text in the bank line, e.g. “MRYJ”)';
 const slugify = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '').slice(0, 40);
 const normSite = u => { let s = String(u || '').trim(); if (s && !/^https?:\/\//i.test(s)) s = 'https://' + s; return s.replace(/\/wp-admin.*$/i, '').replace(/\/+$/, ''); };
 
@@ -69,7 +66,6 @@ export async function tabClubs(ctx) {
           <a href="${esc(ordersPage(c.website))}" target="_blank" rel="noopener">Orders page ↗</a>
           ${c.ofsted ? ` · Ofsted ${esc(c.ofsted)}` : ''}${c.premises ? `<br>${esc(c.premises)}` : ''}
           ${c.details?.signName ? `<br>Invoices signed by ${esc(c.details.signName)}${c.details.signRole ? `, ${esc(c.details.signRole)}` : ''}` : ''}
-          ${c.details?.forwarder ? `<br>Forwarded payments from “${esc(c.details.forwarder)}”` : ''}
         </div>
         ${clubMissing(c).length ? `<div class="msg warn small">Still to fill in (Edit): ${esc(clubMissing(c).join(', '))}.</div>` : ''}
         <div id="test-${esc(c.slug)}" class="small"></div>
@@ -244,10 +240,6 @@ function editClub(ctx, c, clubs, after) {
     <details ${PARENT_FIELDS.some(([k]) => d[k]) ? 'open' : ''}><summary>Parent information</summary>
       <div class="stack">${PARENT_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}</div>
     </details>
-    <details ${d.forwarder ? 'open' : ''}><summary>Payments</summary>
-      <label>${esc(FORWARDER_LABEL)}<input name="d_forwarder" value="${esc(d.forwarder || '')}" placeholder="leave empty if all payments come to you">
-        <span class="small muted">For Tax-Free Childcare or vouchers that are paid to someone else (e.g. the club’s previous owner) and passed on to you in bulk.</span></label>
-    </details>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
   dlg.showModal();
@@ -258,7 +250,8 @@ function editClub(ctx, c, clubs, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const details = { ...d };
-    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS, ['forwarder']]) { const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
+    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS]) {   // details.forwarder (bulk-forwarded TFC/vouchers) is kept as it is: no longer edited here
+      const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
     const row = { label: f.label.trim(), name: f.name.trim(), website: normSite(f.website), premises: f.premises.trim() || null,
       ofsted: f.ofsted.trim() || null, active: f.active === 'true', details };
     if (!/^https:\/\/[^/]+\.[^/]+/.test(row.website)) return toast('Enter the club’s website, e.g. https://fun-fest.co.uk/kingston');
