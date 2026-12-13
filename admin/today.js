@@ -370,7 +370,7 @@ export async function attendancePane(box, ctx, force = false) {
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
       <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
-      <button type="button" id="attCodes" title="Email check-in codes to parents of children booked on this day who haven’t had one">✉ Email check-in codes</button></div>
+      <button type="button" id="attCodes" title="Email the Important Information email, with their QR check-in code, to parents of children booked on this day who haven’t had it">✉ Email Important Information</button></div>
     ${groups.map(([g, list], i) => `<section data-group="${g}">
       <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>

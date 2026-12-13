@@ -37,3 +37,13 @@ export function families(kids) {
 }
 /** Next step for a child from their register row: 'arrive', 'depart', or null (gone home). */
 export const nextStep = r => (r?.departed_at ? null : r?.arrived_at ? 'depart' : 'arrive');
+
+/** Where the QR picture goes in the "Important information" email; replaced before sending. */
+export const QR_MARK = '%%QRCODE%%';
+
+/** The club's values for the "Important information" email (Setup › Business and clubs › Edit club › Parent information). */
+export function parentInfoVars(c = {}) {
+  const d = c.details || {};
+  return { qr_code: QR_MARK, club: c.name || '', venue: d.venue || c.premises || '', whatsapp: d.whatsapp || '',
+    hours_phone: d.hoursPhone || d.phone || '', club_email: d.email || '' };
+}

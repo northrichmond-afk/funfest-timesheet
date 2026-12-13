@@ -98,6 +98,60 @@ Account Details:
 As a reminder, our collection and closing time is strictly {closing_time}. Late pickups delay our required end-of-day site checks and require us to pay overtime for two staff members who must stay behind.
 
 Thank you for your cooperation.`;
+// Sent to each family with their QR check-in code (Attending children › ✉ Email Important Information).
+// {qr_code} is where the code's picture goes. Lines whose {placeholders} are all empty are left out
+// (e.g. a club with no WhatsApp channel saved). The club's details come from Setup › Business and clubs › Edit club.
+const PARENT_INFO_BODY = `Dear Parent/Guardian,
+
+Please bring the QR code when you come for drop off / pickup
+{qr_code}
+
+We look forward to welcoming your children to {club} at {venue}. Please review the following (Important) information to ensure a smooth experience at the club.
+
+We'll be updating important Club info on our WhatsApp channel, please follow us on
+{whatsapp}
+
+Contact Information
+
+- Club Hours (8:00 AM – 6:00 PM):
+- For queries regarding your child during club hours, please call {hours_phone}
+- Booking Queries: Please call {hours_phone}.
+- Email: {club_email}
+- Website: {club_website}
+- Note: Outside of club hours, please contact us via email.
+
+Drop-off and Pick-up
+
+- Location: Use the main school entrance.
+- Messages: To avoid delays, please provide any information at drop-off as a written note including your child’s name and the date.
+
+Daily Schedule
+
+- 08:00 AM – 09:15 AM: Morning Drop-off / Free Play
+- 09:30 AM – 12:00 PM: Morning Activity (Includes snack break)
+- 12:00 PM – 12:30 PM: Lunch
+- 12:30 PM – 12:45 PM: Lunchtime Pick-up
+- 01:00 PM – 01:15 PM: Afternoon Drop-off
+- 01:30 PM – 04:00 PM: Afternoon Activity (Includes snack break)
+- 04:00 PM – 06:00 PM: Afternoon Pick-up / Free Play
+
+Children are generally grouped by age for free play and then move to their pre-booked sessions for scheduled activities.
+
+Medical Information
+
+- Medication: Prescription medicines (inhalers, EpiPens, etc.) must be in their original containers. Please complete a Medicine Form (available at Reception) for each item and hand it directly to the manager. Do not leave medication in your child’s bag. Over-the-counter medication is administered at management's discretion.
+- Allergies: Please update your medical notes regarding any food allergies, intolerances, or religious dietary requirements, as cookery sessions involve food tasting.
+- Plasters: Please inform us if your child has a plaster allergy, as these are used for first aid.
+
+Lunch, Snacks, and Belongings
+
+- No Nuts Policy: We operate a strict "No Nuts" policy on site.
+- Food & Drink: Please provide a packed lunch for full-day sessions, snacks for both morning and afternoon breaks, and a labeled water bottle.
+- Clothing: Please provide a hoodie or coat for cold weather. Younger children should bring a spare change of clothes.
+- Bags: Ensure your child’s bag is labeled and large enough to hold all their belongings.
+- Lost Property: A lost property box is located outside the main entrance.
+
+If you have any further questions, please do not hesitate to contact us.`;
 
 // Added to the end of every email above (and offered in School emails); the logo goes under it (admin/gmail.js).
 // A line whose {placeholders} are all empty is left out (e.g. no phone saved → no "Phone -" line).
@@ -114,6 +168,9 @@ export const TEMPLATES = {
   signature: { title: 'Signature (end of every email)', when: 'added to the end of every email, above the logo', subject: '', body: SIGNATURE_BODY,
     vars: { signed_by: 'Signed by (the club’s invoice details on Setup › Clubs)', signer_role: 'Signer’s role', club: 'the club’s full name',
       club_phone: 'the club’s phone (else the business phone)', club_website: 'the club’s booking website' } },
+  parent_info: { title: 'Important information for parents (with QR code)', when: 'Dashboard › Attending children › ✉ Email Important Information', subject: 'Fun Fest Important Information', body: PARENT_INFO_BODY, dropEmpty: true,
+    vars: { qr_code: 'the family’s QR check-in code (picture)', club: 'the club’s full name', venue: 'the venue for parents (Edit club › Parent information)',
+      whatsapp: 'the club’s WhatsApp channel link', hours_phone: 'the phone during club hours', club_email: 'the club’s email', club_website: 'the club’s booking website' } },
   invite: { title: 'Staff invite', when: 'Employees › Invite', subject: 'Your {brand} Hub app', body: INVITE_BODY, vars: V },
   application: { title: 'Application form', when: 'Employees › Pending › Send application form', subject: '{brand}: application form', body: APPLICATION_BODY, vars: V },
   reference: { title: 'Reference request', when: 'Employees › Application & references › Request', subject: 'Reference request: {applicant}', body: REFERENCE_BODY,
@@ -160,7 +217,7 @@ export function signatureVars(club) {
 }
 
 /** Fill a template, leaving out lines whose placeholders are all empty. */
-function fillLines(text, vars) {
+export function fillLines(text, vars) {
   return String(text ?? '').split('\n').filter(line => {
     const keys = [...line.matchAll(/\{([a-z_]+)\}/g)].map(m => m[1]).filter(k => k in vars);
     return !keys.length || keys.some(k => String(vars[k] ?? '').trim());
@@ -173,6 +230,6 @@ export const signatureText = (club, vars = {}) => fillLines(templateText('signat
 /** { subject, text } for a template, with the values filled in ({brand} is always available) and the signature at the end. */
 export function renderTemplate(key, vars = {}, club = null) {
   const t = templateText(key), all = { brand: brand(), ...signatureVars(club), ...vars };
-  const body = fillTemplate(t.body, all).trimEnd(), sig = signatureText(club, vars);
+  const body = (TEMPLATES[key]?.dropEmpty ? fillLines(t.body, all) : fillTemplate(t.body, all)).trimEnd(), sig = signatureText(club, vars);
   return { subject: fillTemplate(t.subject, all), text: sig ? `${body}\n\n${sig}` : body };
 }
