@@ -358,6 +358,7 @@ export async function tabFranchisees(ctx) {
         <label>Brand<input name="brand" value="Fun Fest"></label>
         <div class="row"><label>Owner’s name<input name="owner" required></label>
           <label>Owner’s email<input name="email" type="email" required placeholder="the Google account they’ll sign in with"></label></div>
+        <p class="small muted" style="margin:0">They start with your <b>Setup › Roles and permissions</b> ticks; they can change theirs afterwards.</p>
         <button class="primary">Create franchisee</button>
       </form>
       <div id="nfDone"></div>
