@@ -43,6 +43,16 @@ Your reference is confidential and only seen by the club's managers.
 
 Thank you for your help.`;
 
+const DBS_CHECK_BODY = `Dear {first_name},
+
+Please provide below details for your Enhanced DBS check,
+
+1) Passport
+2) Driving License or Birth Certificate
+3) Utility Bill or Bank Statement
+4) Last 5 years address history
+5) Town of Birth`;
+
 const DBS_BODY = `Hi {first_name},
 
 Please could you let us know when your DBS Update Service subscription is due for renewal (its expiry date)?
@@ -110,6 +120,8 @@ export const TEMPLATES = {
     vars: { brand: V.brand, referee_name: 'the referee’s name (or “Sir or Madam”)', applicant: 'the applicant’s name', club_name: 'e.g. Fun Fest Holiday Club',
       as_post: '“ as <job>” when the post is known, else empty', link: 'the referee’s private form link' } },
   dbs_renewal: { title: 'DBS renewal date request', when: 'Employees › Details & files › Request renewal date', subject: '{brand}: your DBS Update Service renewal date', body: DBS_BODY, vars: { brand: V.brand, first_name: V.first_name, app_link: V.app_link } },
+  dbs_check: { title: 'DBS check details request', when: 'Employees › Details & files › Request DBS check details', subject: 'DBS check details request', body: DBS_CHECK_BODY,
+    vars: { brand: V.brand, first_name: V.first_name } },
   details_reminder: { title: 'Details reminder', when: 'Reports › Missing info › Email reminders', subject: '{brand}: please update your staff details', body: REMINDER_BODY,
     vars: { brand: V.brand, first_name: V.first_name, app_link: V.app_link, items: 'the list of things to update' } },
   invoice: { title: 'Invoice email', when: 'Invoices › Email to parent', subject: 'Invoice / payment receipt {orders} – {club}', body: INVOICE_BODY,
