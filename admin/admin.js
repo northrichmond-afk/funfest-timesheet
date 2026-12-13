@@ -12,7 +12,6 @@ import { setHelpContact } from '../shared/help.js';
 import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel, ADMIN_AREAS, canAdmin } from '../shared/roles.js';
 import { renderTemplate } from '../shared/templates.js';
 import { tabStatus } from './status.js';
-import { tabInfo } from './info.js';
 import { tabHistory } from './history.js';
 import { activitiesPane, resetActivitiesWeek } from './activities.js';
 import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './recruit.js';
@@ -36,7 +35,7 @@ const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pe
 const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
 
 // Pages that can be reopened from the address (#staff, #payments, …)
-const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status', 'info'];
+const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status'];
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -217,7 +216,7 @@ function go(tab) {
   view.innerHTML = '<p class="center muted">Loading…</p>';
   renderClubPicker();   // Setup may have added, renamed or removed a club
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), info: () => tabInfo(view, dlg), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────

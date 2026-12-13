@@ -10,7 +10,7 @@
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
 //  8 Email: Templates (the wording of the emails the app sends, orgs.details.templates, shared/templates.js),
 //    Automatic emails (welcome email, SEND emails) and External School Emails (contacts to email, admin/contacts.js)
-//  9 Useful links: the franchisee's links on the Info page (orgs.details.links), incl. a button for each club's WordPress pages
+//  9 Useful links: the franchisee's links to click, with ✏ Edit (orgs.details.links) and a button for each club's WordPress pages
 //  9 Locked pay periods (admin.js locksCard)
 import { esc, toast } from '../shared/ui.js';
 import { org, loadOrg } from '../shared/org.js';
@@ -194,18 +194,29 @@ function paymentsCard({ sb }, box, rs, onStatus) {
   };
 }
 
-function linksCard({ sb }, box) {
+// 9 Useful links: a list to click (term dates, WordPress and booking pages …), and ✏ Edit to change it
+function linksCard({ sb }, box, editing = false) {
+  const links = org.details?.links || [];
+  if (!editing) {
+    box.innerHTML = `<div class="card">
+      ${links.length ? `<ul class="infolinks">${links.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a> <span class="muted small">↗</span></li>`).join('')}</ul>`
+        : '<p class="muted small">No links yet: term dates of the schools you use, your WordPress and booking pages, and so on.</p>'}
+      <div><button type="button" class="small" id="lkEdit">✏ Edit links</button></div></div>`;
+    box.querySelector('#lkEdit').onclick = () => linksCard({ sb }, box, true);
+    return;
+  }
   box.innerHTML = `<div class="card">
-    <p class="small muted">Shown on the Info page for your admins: term dates of the schools you use, your WordPress and booking pages, and so on. One per line: <code>Title | https://…</code></p>
+    <p class="small muted">One per line: <code>Title | https://…</code></p>
     <form class="stack">
       <div><button type="button" class="small" id="lkWp">+ Add the WordPress links for my clubs</button></div>
-      <textarea name="links" rows="5" placeholder="St Mary’s school: term dates | https://…">${esc(linksText(org.details?.links))}</textarea>
+      <textarea name="links" rows="8" placeholder="St Mary’s school: term dates | https://…">${esc(linksText(links))}</textarea>
       <div class="small muted" id="lkCount"></div>
-      <div><button class="primary">Save</button></div>
+      <div class="row"><button class="primary">Save</button><button type="button" id="lkCancel">Cancel</button></div>
     </form></div>`;
   const form = box.querySelector('form');
   const count = () => { const n = parseLinks(form.links.value).length; box.querySelector('#lkCount').textContent = n ? `${n} link${n === 1 ? '' : 's'}` : ''; };
   form.links.oninput = count; count();
+  box.querySelector('#lkCancel').onclick = () => linksCard({ sb }, box, false);
   form.querySelector('#lkWp').onclick = async () => {
     const { data: clubs } = await sb.from('clubs').select('name,label,website').eq('active', true).order('sort');
     const have = new Set(parseLinks(form.links.value).map(l => l.url));
@@ -217,10 +228,10 @@ function linksCard({ sb }, box) {
   form.onsubmit = async ev => {
     ev.preventDefault();
     if (!org.id) { toast('Your business isn’t loaded yet: refresh the page.'); return; }
-    const links = parseLinks(form.links.value);
-    const { error } = await sb.from('orgs').update({ details: { ...(org.details || {}), links } }).eq('id', org.id);
-    toast(error ? error.message : `Saved ${links.length} link${links.length === 1 ? '' : 's'}`);
-    if (!error) { await loadOrg(sb); form.links.value = linksText(org.details?.links); count(); }
+    const list = parseLinks(form.links.value);
+    const { error } = await sb.from('orgs').update({ details: { ...(org.details || {}), links: list } }).eq('id', org.id);
+    toast(error ? error.message : `Saved ${list.length} link${list.length === 1 ? '' : 's'}`);
+    if (!error) { await loadOrg(sb); linksCard({ sb }, box, false); }
   };
 }
 

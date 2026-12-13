@@ -28,7 +28,7 @@ export function defaultClub(keys = []) {
   return keys.includes(chosenClub) ? chosenClub : keys[0] || '';
 }
 export const selectedClub = defaultClub;
-/** The franchisee's own links on the Info page (Admin › Setup › Useful links): [{ title, url }]. */
+/** The franchisee's own links (Admin › Setup › Useful links): [{ title, url }]. */
 export const orgLinks = () => (Array.isArray(org.details?.links) ? org.details.links : []).filter(l => l && l.url);
 
 /** Rota sessions (Setup › Staff rules): a shift counts as AM if it starts before amBefore, PM if it ends after pmAfter. */

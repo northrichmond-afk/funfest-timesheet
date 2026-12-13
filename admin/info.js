@@ -1,10 +1,6 @@
-// Info page: the franchisee's useful links (Setup › Useful links: term dates, WordPress and booking pages …), folded
-// until opened. wordpressLinks() makes the WordPress links for Setup's button. External School Emails moved to
-// Setup › Email › Templates.
-import { esc } from '../shared/ui.js';
+// The WordPress links of each club (admin and booking orders pages), for Setup › Useful links' button.
+// (The Info page that showed the links is gone: they are on Setup › Useful links, to click or edit.)
 import { ordersPage } from '../shared/clubs.js';
-import { orgLinks } from '../shared/org.js';
-
 
 export function wordpressLinks(clubs = []) {
   return clubs.filter(c => c.website).flatMap(c => {
@@ -14,14 +10,4 @@ export function wordpressLinks(clubs = []) {
       { title: `${name}: booking orders`, url: ordersPage(base) },
     ];
   });
-}
-
-export function tabInfo(view) {
-  const list = links => `<ul class="infolinks">${links.map(l =>
-    `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a> <span class="muted small">↗</span></li>`).join('')}</ul>`;
-  // each section starts folded (same look as the Setup page)
-  view.innerHTML = `
-    <details class="setup-section card" id="infoLinks"><summary><h2 class="setup-h">Useful links</h2></summary><div class="su-body">
-      ${orgLinks().length ? list(orgLinks()) : '<p class="muted small">No links yet: add them on <b>Setup › Useful links</b> (term dates, your WordPress and booking pages, and so on).</p>'}
-    </div></details>`;
 }
