@@ -16,3 +16,8 @@ test('Cloudflare publishes only the _site folder, not the whole repo', () => {
   assert.match(w, /"directory":\s*"_site"/);
   assert.match(w, /"name":\s*"funfest-timesheet"/);
 });
+
+test('Permissions-Policy lists only features browsers still recognise', () => {
+  const h = readFileSync(new URL('../_headers', import.meta.url), 'utf8');
+  assert.doesNotMatch(h, /interest-cohort/);
+});
