@@ -26,8 +26,6 @@ export function clubMissing(c) {
   const d = c?.details || {};
   return REQUIRED.filter(([k]) => !String((k === 'premises' || k === 'ofsted' ? c?.[k] : d[k]) || '').trim()).map(([, l]) => l);
 }
-// Payments for this club that someone else receives and passes on in bulk (e.g. a previous owner): the text in
-// their bank line. Used by the payment checks (shared/recon.js FORWARDERS).
 const slugify = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '').slice(0, 40);
 const normSite = u => { let s = String(u || '').trim(); if (s && !/^https?:\/\//i.test(s)) s = 'https://' + s; return s.replace(/\/wp-admin.*$/i, '').replace(/\/+$/, ''); };
 
