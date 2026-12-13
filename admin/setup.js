@@ -19,6 +19,7 @@ import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
 import { clubMissing } from './clubs.js';
 import { JOB_ROLES, FULL_ACCESS, PERMISSION_ROLES, STAFF_APP_AREAS, ADMIN_AREAS, canUse, canAdmin } from '../shared/roles.js';
+import { lateRules } from '../shared/latefee.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
 export const SECTIONS = [
@@ -159,7 +160,21 @@ function permissionsCard({ sb }, box) {
 }
 
 function paymentsCard({ sb }, box, rs, onStatus) {
-  if (!rs) { box.innerHTML = '<div class="card msg warn">Payments aren’t set up in the database for this business yet.</div>'; return; }
+  const late = lateRules(org.details);
+  const lateHtml = `<div class="card"><h3 style="margin-top:0">Late collection</h3>
+    <form class="stack" id="lateForm" style="max-width:480px">
+      <div class="row"><label>Closing time<input type="time" name="closing" value="${esc(late.closing)}" required></label>
+        <label>Fee per minute late (£)<input type="number" name="perMinute" min="0.01" step="0.01" value="${esc(late.perMinute)}" required></label></div>
+      <span class="small muted">Used by the “Late collection” email (Email templates) from 💷 Late fee on Attending children. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
+      <div><button class="primary">Save</button></div>
+    </form></div>`;
+  const bindLate = () => box.querySelector('#lateForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const error = await saveDetails(sb, { lateCollection: { closing: f.closing, perMinute: Math.round(+f.perMinute * 100) / 100 } });
+    toast(error ? error.message : 'Saved');
+  };
+  if (!rs) { box.innerHTML = `<div class="card msg warn">Payments aren’t set up in the database for this business yet.</div>${lateHtml}`; bindLate(); return; }
   box.innerHTML = `<div class="card">
     <form class="stack" style="max-width:480px">
       <label>Check payments for orders from<input type="date" name="start_date" value="${esc(rs.start_date || '')}" required>
@@ -168,7 +183,8 @@ function paymentsCard({ sb }, box, rs, onStatus) {
       <label>£ per day of credit<input type="number" name="credit_day_value" min="0" step="0.01" value="${esc(rs.credit_day_value ?? '')}">
         <span class="small muted">Turns days of credit into £ on Payments › Credits (you can change it each time).</span></label>
       <div><button class="primary">Save</button></div>
-    </form></div>`;
+    </form></div>${lateHtml}`;
+  bindLate();
   box.querySelector('form').onsubmit = async ev => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));

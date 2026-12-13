@@ -11,6 +11,7 @@ const DETAIL_FIELDS = [
   ['phone', 'Phone (on invoices)'], ['email', 'Email (on invoices)'], ['sendFrom', 'Send invoices from (Gmail address)'],
   ['settingRef', 'Childcare setting reference'], ['company', 'Company name'], ['companyNo', 'Company number'],
   ['signName', 'Signed by'], ['signRole', 'Signer’s role'],
+  ['sortCode', 'Bank sort code (for late collection fees)'], ['accountNo', 'Bank account number (for late collection fees)'],
 ];
 // Fields every club needs for its invoices and emails (sendFrom is optional: the business's send-from Gmail is used).
 const REQUIRED = [['premises', 'premises'], ['ofsted', 'Ofsted number'], ['settingRef', 'childcare setting reference'], ['phone', 'phone'],

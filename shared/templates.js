@@ -73,6 +73,22 @@ Total paid: {total}
 
 If you need anything else, just reply to this email.`;
 
+const LATE_BODY = `Dear {first_name},
+
+I am writing regarding {child}’s collection on {date}, which was logged at {time} by our club manager.
+
+Please transfer the late collection fee of {fee} ({rate} per minute late) to the following bank account and reply to confirm once the payment has been made:
+
+Account Details:
+
+  - Company: {bank_company}
+  - Sort Code: {sort_code}
+  - Account Number: {account_number}
+
+As a reminder, our collection and closing time is strictly {closing_time}. Late pickups delay our required end-of-day site checks and require us to pay overtime for two staff members who must stay behind.
+
+Thank you for your cooperation.`;
+
 // Added to the end of every email above (and offered in School emails); the logo goes under it (admin/gmail.js).
 // A line whose {placeholders} are all empty is left out (e.g. no phone saved → no "Phone -" line).
 const SIGNATURE_BODY = `Best regards,
@@ -99,6 +115,10 @@ export const TEMPLATES = {
   invoice: { title: 'Invoice email', when: 'Invoices › Email to parent', subject: 'Invoice / payment receipt {orders} – {club}', body: INVOICE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', orders: 'e.g. #2930', club: 'the club’s full name', for_children: '“ for Sam and Ann” (empty if no names)',
       care_dates: '“ (21st – 22nd December)” (empty if no dates)', total: 'e.g. £80.00' } },
+  late_collection: { title: 'Late collection', when: 'Dashboard › Attending children › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
+    vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 13th October 2026', time: 'when they were collected, e.g. 6:09 PM',
+      minutes: 'minutes late, e.g. 9', fee: 'e.g. £9', rate: 'the fee per minute, e.g. £1', closing_time: 'e.g. 6:00 PM (Setup › Payments)',
+      bank_company: 'the club’s company name', sort_code: 'the club’s sort code', account_number: 'the club’s account number' } },
 };
 
 /** Replace {name} with vars.name; unknown placeholders are left as they are. */
