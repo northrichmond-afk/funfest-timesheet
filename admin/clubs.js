@@ -2,6 +2,7 @@
 // premises, invoice details, forwarded payments) and each club's clock-in venues (admin/setup.js puts the page together).
 // Admin › Franchisees (platform owner only): set up a new franchisee and invite its owner.
 
+import { templateText } from '../shared/templates.js';
 import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
 import { setClubsFromDb } from './invoice.js';
@@ -238,7 +239,11 @@ function editClub(ctx, c, clubs, after) {
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>
     </details>
     <details ${PARENT_FIELDS.some(([k]) => d[k]) ? 'open' : ''}><summary>Parent information</summary>
-      <div class="stack">${PARENT_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}</div>
+      <div class="stack">${PARENT_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}
+        <label>Welcome email subject for this club<input name="d_welcomeSubject" value="${esc(d.welcomeSubject || '')}" placeholder="empty = the standard subject (Setup › Email templates)"></label>
+        <label>Welcome email wording for this club<textarea name="welcomeBody" rows="8" placeholder="empty = the standard wording (Setup › Email templates › Important information for parents)">${esc(d.welcomeBody || '')}</textarea>
+          <span class="small muted">Used for this club’s Important information / welcome email. Keep <code>{qr_code}</code> where the family’s QR code goes; <code>{club}</code>, <code>{venue}</code>, <code>{hours_phone}</code>, <code>{club_email}</code>, <code>{club_website}</code>, <code>{whatsapp}</code> are filled in. The signature and logo are added at the end.</span></label>
+        <div><button type="button" class="small" id="wbStd">Start from the standard wording</button></div></div>
     </details>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
   </form>`;
@@ -246,11 +251,16 @@ function editClub(ctx, c, clubs, after) {
   const form = dlg.querySelector('form');
   if (isNew) form.label.oninput = () => { form.slug.placeholder = slugify(form.label.value) || 'filled in from the short name'; };
   form.website.onchange = () => { form.website.value = normSite(form.website.value); };
+  form.querySelector('#wbStd').onclick = () => {
+    if (form.welcomeBody.value.trim() && !window.confirm('Replace this club’s wording with the standard wording?')) return; // eslint-disable-line no-alert
+    form.welcomeBody.value = templateText('parent_info').body;
+  };
   form.onsubmit = async ev => {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const details = { ...d };
-    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS]) {   // details.forwarder (bulk-forwarded TFC/vouchers) is kept as it is: no longer edited here
+    if (String(f.welcomeBody || '').trim()) details.welcomeBody = f.welcomeBody.replace(/\s+$/, ''); else delete details.welcomeBody;
+    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS, ['welcomeSubject']]) {   // details.forwarder (bulk-forwarded TFC/vouchers) is kept as it is: no longer edited here
       const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
     const row = { label: f.label.trim(), name: f.name.trim(), website: normSite(f.website), premises: f.premises.trim() || null,
       ofsted: f.ofsted.trim() || null, active: f.active === 'true', details };
