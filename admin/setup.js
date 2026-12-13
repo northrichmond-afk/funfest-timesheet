@@ -8,9 +8,8 @@
 //  4 Staff rules (admin.js rulesCard): hours rules, age groups and ratios, rota sessions, venue radius
 //  6 Roles and permissions: staff app tabs per role (orgs.details.permissions, shared/roles.js, migration 050)
 //  5 Recruitment: references needed, safeguarding phone and wording on the application form (orgs.details.recruitment)
-//  6 Email templates: the wording of the emails the app sends (orgs.details.templates, shared/templates.js),
-//    then External School Emails (contacts to email, admin/contacts.js)
-//  7 SEND emails (admin/send.js)
+//  8 Email: Templates (the wording of the emails the app sends, orgs.details.templates, shared/templates.js),
+//    Automatic emails (welcome email, SEND emails) and External School Emails (contacts to email, admin/contacts.js)
 //  9 Useful links: the franchisee's links on the Info page (orgs.details.links), incl. a button for each club's WordPress pages
 //  9 Locked pay periods (admin.js locksCard)
 import { esc, toast } from '../shared/ui.js';
@@ -30,10 +29,9 @@ export const SECTIONS = [
   ['rules', '5. Staff rules'],
   ['permissions', '6. Roles and permissions'],
   ['recruitment', '7. Recruitment'],
-  ['templates', '8. Email templates'],
-  ['send', '9. SEND emails'],
-  ['links', '10. Useful links'],
-  ['locks', '11. Locked pay periods'],
+  ['email', '8. Email'],
+  ['links', '9. Useful links'],
+  ['locks', '10. Locked pay periods'],
 ];
 
 /** The checklist at the top: [title, done, section, how]. */
@@ -110,23 +108,20 @@ export async function tabSetup(ctx) {
   // 4 Staff rules
   ctx.rulesCard(body('rules'));
   permissionsCard(ctx, body('permissions'));
-  // 5 Recruitment, 6 Email templates
+  // 7 Recruitment
   recruitmentCard(ctx, body('recruitment'), () => { status.org = { ...(status.org || {}), details: org.details }; drawTop(); });
-  // 8 Email templates, then the automatic welcome email (admin/welcome.js) and External School Emails (admin/contacts.js)
-  body('templates').innerHTML = `<div id="tplBox"></div>
-    <details class="setup-section card" id="welcomeAuto"><summary><h2 class="setup-h">Automatic welcome email</h2></summary>
-      <div class="su-body" id="welcomeBox"><p class="muted">Loading…</p></div></details>
-    <details class="setup-section card" id="schoolEmails"><summary><h2 class="setup-h">External School Emails</h2></summary>
-      <div class="su-body" id="contacts"><p class="muted">Loading…</p></div></details>`;
-  templatesCard(ctx, body('templates').querySelector('#tplBox'));
-  import('./welcome.js').then(m => m.welcomeCard(body('templates').querySelector('#welcomeBox')))
-    .catch(e => { body('templates').querySelector('#welcomeBox').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
-  import('./contacts.js').then(m => m.contactsCard(body('templates').querySelector('#contacts'), ctx.dlg, { heading: false }))
-    .catch(e => { body('templates').querySelector('#contacts').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; });
-  // 7 SEND emails
-  body('send').innerHTML = '<div class="card" id="sendCard"><p class="muted">Loading…</p></div>';
-  import('./send.js').then(m => m.sendCard(body('send').querySelector('#sendCard'), ctx.dlg))
-    .catch(e => { body('send').innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; });
+  // 8 Email: Templates (the wording), Automatic emails (welcome email: admin/welcome.js; SEND emails: admin/send.js)
+  // and External School Emails (admin/contacts.js), each folded until opened
+  const sub = (id, title, inner) => `<details class="setup-section card" id="${id}"><summary><h2 class="setup-h">${title}</h2></summary><div class="su-body">${inner}</div></details>`;
+  body('email').innerHTML = sub('emTemplates', 'Templates', '<div id="tplBox"></div>')
+    + sub('emAuto', 'Automatic emails', `<h3 style="margin-top:0">Welcome email</h3><div id="welcomeBox"><p class="muted">Loading…</p></div>
+        <h3>SEND emails</h3><div id="sendCard"><p class="muted">Loading…</p></div>`)
+    + sub('schoolEmails', 'External School Emails', '<div id="contacts"><p class="muted">Loading…</p></div>');
+  const em = sel => body('email').querySelector(sel), failed = sel => e => { em(sel).innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; };
+  templatesCard(ctx, em('#tplBox'));
+  import('./welcome.js').then(m => m.welcomeCard(em('#welcomeBox'))).catch(failed('#welcomeBox'));
+  import('./send.js').then(m => m.sendCard(em('#sendCard'), ctx.dlg)).catch(failed('#sendCard'));
+  import('./contacts.js').then(m => m.contactsCard(em('#contacts'), ctx.dlg, { heading: false })).catch(failed('#contacts'));
   // 9 Useful links
   linksCard(ctx, body('links'));
   // 9 Locked pay periods
@@ -169,7 +164,7 @@ function paymentsCard({ sb }, box, rs, onStatus) {
     <form class="stack" id="lateForm" style="max-width:480px">
       <div class="row"><label>Closing time<input type="time" name="closing" value="${esc(late.closing)}" required></label>
         <label>Fee per minute late (£)<input type="number" name="perMinute" min="0.01" step="0.01" value="${esc(late.perMinute)}" required></label></div>
-      <span class="small muted">Used by the “Late collection” email (Email templates) from 💷 Late fee on Attending children. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
+      <span class="small muted">Used by the “Late collection” email (Email › Templates) from 💷 Late fee on Attending children. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
       <div><button class="primary">Save</button></div>
     </form></div>`;
   const bindLate = () => box.querySelector('#lateForm').onsubmit = async ev => {

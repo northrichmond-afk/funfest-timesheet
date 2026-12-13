@@ -1625,7 +1625,7 @@ async function locksCard(box) {
   });
 }
 
-// Admin › Setup (admin/setup.js): business, clubs, venues, connections, payments, staff rules, SEND emails, links, locks
+// Admin › Setup (admin/setup.js): business, clubs, venues, connections, payments, staff rules, email, links, locks
 function tabSetupPage() {
   return tabSetup({ sb, view, dlg,
     // Setup covers every club, so it gets all the venues and staff, not just the picked club's

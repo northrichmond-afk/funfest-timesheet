@@ -1,5 +1,5 @@
 // The automatic welcome email ("Fun Fest Important Information" with the family's QR code): the Google Apps Script that
-// runs in each club's Google account (Setup › Email templates › Automatic welcome email makes it, with the club's key),
+// runs in each club's Google account (Setup › Email › Automatic emails › Welcome email makes it, with the club's key),
 // and the functions that write the email, which go into the script as they are (no imports) and are tested against
 // the app's own renderTemplate in tests/welcome.test.js. Database side: supabase/056_welcome_email.sql.
 
@@ -58,12 +58,12 @@ export function howToSteps(clubName, account) {
 /** The whole Apps Script, ready to paste into script.google.com (the key is only shown to the admin). */
 export function welcomeScript({ url, anon, key, club, clubName, def, qrLib }) {
   return `// ${clubName}: automatic welcome email (Fun Fest Important Information + QR code). Made by the Fun Fest Hub app,
-// Setup › Email templates › Automatic welcome email.
+// Setup › Email › Automatic emails › Welcome email.
 // 1. Paste all of this into a new project at https://script.google.com, signed in as ${clubName}'s Google account
 //    (the emails are sent from it).
 // 2. Choose "setup" at the top and press Run. Allow it to use Gmail and connect to an external service when Google asks.
 // From then on it runs every hour: each new family with a booking at ${clubName} gets the email once, with their QR code.
-// The switch in the app turns it on and off; the wording is the app's (Setup › Email templates).
+// The switch in the app turns it on and off; the wording is the app's (Setup › Email › Templates).
 const FF = { url: ${JSON.stringify(url)}, anon: ${JSON.stringify(anon)}, key: ${JSON.stringify(key)}, club: ${JSON.stringify(club)} };
 const DEF = ${JSON.stringify(def)};
 

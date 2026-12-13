@@ -47,7 +47,7 @@ const pngBytes = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(a => 
 
 const senderFor = club => (CLUBS[club]?.sendFrom || '').trim() || defaultSender();
 
-/** Email a family's code to the parent: the "Important information" email (Setup › Email templates) with the QR inside. */
+/** Email a family's code to the parent: the "Important information" email (Setup › Email › Templates) with the QR inside. */
 async function emailCode(club, f, rec, token) {
   const to = (f.email || rec.parent_email || '').trim();
   if (!isEmail(to)) throw new Error(`No parent email for ${names(f.kids.map(k => k.name))}`);

@@ -59,7 +59,7 @@ export function sendDialog(dlg, r, done) {
   };
 }
 
-/** Admin › Setup › SEND emails. */
+/** Admin › Setup › Email › Automatic emails › SEND emails. */
 export async function sendCard(box, dlg) {
   const { data: s, error } = await sb.from('settings').select(FIELDS).eq('id', 1).maybeSingle();
   if (error || !s) {
