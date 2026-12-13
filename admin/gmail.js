@@ -101,22 +101,30 @@ export function buildMime({ from, fromName, to, subject, text, html, pdfBytes, f
 }
 
 function mimeWithFiles({ from, fromName, to, subject, text, html, attachments }) {
-  const boundary = 'ff_' + Math.random().toString(36).slice(2), alt = boundary + '_alt';
+  const boundary = 'ff_' + Math.random().toString(36).slice(2), alt = boundary + '_alt', rel = boundary + '_rel';
   const fromHdr = fromName ? `${encHeader(fromName)} <${from}>` : from;
   const part = (type, body) => [`Content-Type: ${type}; charset="UTF-8"`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(body)))];
+  // pictures shown inside the HTML (cid: links) go in a multipart/related next to it; the rest are ordinary attachments
+  const inline = html ? attachments.filter(f => f.cid) : [], files = attachments.filter(f => !inline.includes(f));
+  const filePart = (f, isInline) => [
+    `Content-Type: ${f.mimeType || 'application/octet-stream'}; name="${fileHdr(f.filename)}"`,
+    `Content-Disposition: ${isInline ? 'inline' : 'attachment'}; filename="${fileHdr(f.filename)}"`,
+    ...(isInline ? [`Content-ID: <${f.cid}>`] : []),
+    'Content-Transfer-Encoding: base64', '',
+    wrap76(b64(f.bytes)),
+  ];
+  const altParts = [`Content-Type: multipart/alternative; boundary="${alt}"`, '', `--${alt}`, ...part('text/plain', text), `--${alt}`, ...part('text/html', html), `--${alt}--`, ''];
+  const body = !html ? part('text/plain', text)
+    : inline.length ? [`Content-Type: multipart/related; boundary="${rel}"`, '', `--${rel}`, ...altParts,
+      ...inline.flatMap(f => [`--${rel}`, ...filePart(f, true)]), `--${rel}--`, '']
+    : altParts;
+  if (!files.length) return [`From: ${fromHdr}`, `To: ${to}`, `Subject: ${encHeader(subject)}`, 'MIME-Version: 1.0', ...body].join('\r\n');
   return [
     `From: ${fromHdr}`, `To: ${to}`, `Subject: ${encHeader(subject)}`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
     `--${boundary}`,
-    ...(html ? [`Content-Type: multipart/alternative; boundary="${alt}"`, '', `--${alt}`, ...part('text/plain', text), `--${alt}`, ...part('text/html', html), `--${alt}--`, '']
-      : part('text/plain', text)),
-    ...attachments.flatMap(f => [
-      `--${boundary}`,
-      `Content-Type: ${f.mimeType || 'application/octet-stream'}; name="${fileHdr(f.filename)}"`,
-      `Content-Disposition: attachment; filename="${fileHdr(f.filename)}"`,
-      'Content-Transfer-Encoding: base64', '',
-      wrap76(b64(f.bytes)),
-    ]),
+    ...body,
+    ...files.flatMap(f => [`--${boundary}`, ...filePart(f, false)]),
     `--${boundary}--`, '',
   ].join('\r\n');
 }

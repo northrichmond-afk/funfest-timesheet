@@ -13,6 +13,11 @@ const DETAIL_FIELDS = [
   ['signName', 'Signed by'], ['signRole', 'Signer’s role'],
   ['sortCode', 'Bank sort code (for late collection fees)'], ['accountNo', 'Bank account number (for late collection fees)'],
 ];
+// What parents are told in the "Important information" email (Setup › Email templates), per club
+const PARENT_FIELDS = [
+  ['venue', 'Venue for parents (e.g. “Kings C of E Primary School (Cumberland Road, Richmond, TW9 3HJ)”; empty = the premises)'],
+  ['hoursPhone', 'Phone during club hours (empty = the invoice phone)'], ['whatsapp', 'WhatsApp channel link'],
+];
 // Fields every club needs for its invoices and emails (sendFrom is optional: the business's send-from Gmail is used).
 const REQUIRED = [['premises', 'premises'], ['ofsted', 'Ofsted number'], ['settingRef', 'childcare setting reference'], ['phone', 'phone'],
   ['email', 'email'], ['company', 'company name'], ['companyNo', 'company number'], ['signName', 'who signs invoices']];
@@ -236,6 +241,9 @@ function editClub(ctx, c, clubs, after) {
     <details ${isNew ? '' : 'open'}><summary>Invoice details</summary>
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>
     </details>
+    <details ${PARENT_FIELDS.some(([k]) => d[k]) ? 'open' : ''}><summary>Parent information</summary>
+      <div class="stack">${PARENT_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"></label>`).join('')}</div>
+    </details>
     <details ${d.forwarder ? 'open' : ''}><summary>Payments</summary>
       <label>${esc(FORWARDER_LABEL)}<input name="d_forwarder" value="${esc(d.forwarder || '')}" placeholder="leave empty if all payments come to you">
         <span class="small muted">For Tax-Free Childcare or vouchers that are paid to someone else (e.g. the club’s previous owner) and passed on to you in bulk.</span></label>
@@ -250,7 +258,7 @@ function editClub(ctx, c, clubs, after) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const details = { ...d };
-    for (const [k] of [...DETAIL_FIELDS, ['forwarder']]) { const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
+    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS, ['forwarder']]) { const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
     const row = { label: f.label.trim(), name: f.name.trim(), website: normSite(f.website), premises: f.premises.trim() || null,
       ofsted: f.ofsted.trim() || null, active: f.active === 'true', details };
     if (!/^https:\/\/[^/]+\.[^/]+/.test(row.website)) return toast('Enter the club’s website, e.g. https://fun-fest.co.uk/kingston');

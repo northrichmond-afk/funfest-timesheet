@@ -2,14 +2,17 @@
 //  • One random code per family (the parent's booking email) per club, kept for every booking. The QR holds only
 //    "FFH:<code>", never a name. A parent booking several children has one code for all of them.
 //  • 🔳 Code (on a child's row) shows the family's QR on screen, prints it or emails it to the parent.
-//  • ✉ Email check-in codes sends codes to the families of the children booked on the day shown who haven't had one.
+//  • ✉ Email Important Information sends the parent_info template with the family's QR inside to the families of the
+//    children booked on the day shown who haven't had it.
 //  • 📷 Scan reads a code with the camera and pops up the family's children booked that day (shared/familydialog.js);
 //    signing in or out then uses the register's own signature step. Tapping a child in the register is unchanged.
 // QR libraries are kept in shared/vendor (qrcode-generator, MIT; jsQR, Apache-2.0) and loaded only when needed.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { gmailToken, sendGmail, isEmail } from './gmail.js';
-import { signatureText } from '../shared/templates.js';
+import { gmailToken, sendGmail, isEmail, textToHtml } from './gmail.js';
+import { renderTemplate } from '../shared/templates.js';
+import { clubsLoaded } from '../shared/clubs.js';
+import { parentInfoVars, QR_MARK } from '../shared/checkin.js';
 import { defaultSender, brand } from '../shared/org.js';
 import { CLUBS } from './invoice.js';
 import { newCode, qrPayload, parseScan, families, familyChildren } from '../shared/checkin.js';
@@ -44,18 +47,18 @@ const pngBytes = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(a => 
 
 const senderFor = club => (CLUBS[club]?.sendFrom || '').trim() || defaultSender();
 
-/** Email a family's code to the parent (QR attached as a picture). */
+/** Email a family's code to the parent: the "Important information" email (Setup › Email templates) with the QR inside. */
 async function emailCode(club, f, rec, token) {
   const to = (f.email || rec.parent_email || '').trim();
   if (!isEmail(to)) throw new Error(`No parent email for ${names(f.kids.map(k => k.name))}`);
-  const clubName = CLUBS[club]?.name || brand();
-  const first = (f.parentName || '').split(' ')[0];
-  const kidsFirst = names(f.kids.map(k => k.name.split(' ')[0]));
-  const many = f.kids.length > 1;
-  const text = `${first ? `Dear ${first},` : 'Hello,'}\n\nAttached is your family’s check-in code for ${clubName}${many ? `, for ${kidsFirst}` : ''}. Please show it on your phone (or printed) when you drop off and collect ${kidsFirst}: we scan it to sign ${many ? 'them in and out together' : `${kidsFirst} in and out`}.\n\nThe code stays the same for every booking (and for any other children you book with us), so please keep this email. We still check who is collecting at pick-up as usual.\n\n${signatureText(club)}`;
+  const c = clubsLoaded.find(x => x.slug === club) || { name: CLUBS[club]?.name };
+  const { subject, text } = renderTemplate('parent_info', parentInfoVars(c), club);
   const png = await pngBytes(await qrCanvas(qrPayload(rec.code), 10));
-  await sendGmail({ token, from: senderFor(club), fromName: clubName, to, subject: `Check-in code for ${clubName}${many ? '' : `: ${f.kids[0].name}`}`, text,
-    attachments: [{ filename: 'check-in-code.png', mimeType: 'image/png', bytes: png }] });
+  const html = textToHtml(text).replace(QR_MARK,
+    '<img src="cid:qrcode" alt="Your QR check-in code" width="200" style="display:block;width:200px;height:200px;margin:8px 0">');
+  await sendGmail({ token, from: senderFor(club), fromName: c.name || brand(), to, subject,
+    text: text.replace(QR_MARK, '(Your QR code is attached to this email.)'), html,
+    attachments: [{ filename: 'check-in-code.png', mimeType: 'image/png', bytes: png, cid: 'qrcode' }] });
   await sb.from('child_codes').update({ sent_at: new Date().toISOString(), parent_email: to }).eq('id', rec.id);
 }
 
@@ -100,7 +103,7 @@ export async function emailCodes(ctx, club, kids) {
   const fams = families(kids).filter(f => !byKey.get(f.key)?.sent_at);
   const todo = fams.filter(f => isEmail(f.email)), noEmail = fams.length - todo.length;
   if (!todo.length) return toast(noEmail ? `Every family with an email has a code already (${noEmail} with no email on the booking)` : 'Every family booked on this day already has a code');
-  if (!window.confirm(`Email check-in codes to ${todo.length} famil${todo.length === 1 ? 'y' : 'ies'} who haven’t had one yet (one code per family)? From ${senderFor(club)}.`)) return; // eslint-disable-line no-alert
+  if (!window.confirm(`Email the Important Information email, with their QR check-in code, to ${todo.length} famil${todo.length === 1 ? 'y' : 'ies'} who haven’t had it yet (one per family)? From ${senderFor(club)}.`)) return; // eslint-disable-line no-alert
   let token;
   try { ({ token } = await gmailToken(senderFor(club))); } catch (e) { return toast(e.message, 7000); }
   let sent = 0; const failed = [];
