@@ -115,7 +115,7 @@ export async function tabSetup(ctx) {
   const sub = (id, title, inner) => `<details class="setup-section card" id="${id}"><summary><h2 class="setup-h">${title}</h2></summary><div class="su-body">${inner}</div></details>`;
   body('email').innerHTML = sub('emTemplates', 'Templates', '<div id="tplBox"></div>')
     + sub('emAuto', 'Automatic emails', `<h3 style="margin-top:0">Welcome email</h3><div id="welcomeBox"><p class="muted">Loading…</p></div>
-        <h3>SEND emails</h3><div id="sendCard"><p class="muted">Loading…</p></div>`)
+        <hr style="margin:1.2rem 0"><div id="sendCard"><p class="muted">Loading…</p></div>`)
     + sub('schoolEmails', 'External School Emails', '<div id="contacts"><p class="muted">Loading…</p></div>');
   const em = sel => body('email').querySelector(sel), failed = sel => e => { em(sel).innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; };
   templatesCard(ctx, em('#tplBox'));
