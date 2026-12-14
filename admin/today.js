@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock } from '../shared/accidents.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -416,8 +416,13 @@ export async function attendancePane(box, ctx, force = false) {
     () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null })));
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
     () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null })));
-  body.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.dep), 'depart',
-    (who, sig) => save(kid(b.dataset.dep), { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig })));
+  body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
+    const k = kid(b.dataset.dep), forms = await openAccidents(reg.club, [k.name]);
+    signDialog(ctx, k, 'depart', async (who, sig, signForms) => {
+      if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig);
+      save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig });
+    }, forms);
+  });
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
   body.querySelectorAll('[data-late]').forEach(b => b.onclick = () => lateFeeDialog(ctx, reg.club, reg.day, kid(b.dataset.late), A[b.dataset.late]));
   // QR check-in (admin/checkin.js): one code per family. A scan pops up the family's children booked that day; signing
@@ -429,10 +434,12 @@ export async function attendancePane(box, ctx, force = false) {
     scanDialog(ctx, reg.club, kids, (list, parent) => familyDialog(ctx.dlg, {
       title: list.length > 1 ? `${parent || 'Family'}: ${list.length} children` : list[0].name,
       children: list.map(k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) })),
-      onAction: (action, keys) => {
+      onAction: async (action, keys) => {
         const chosen = list.filter(k => keys.includes(k.key)), arrive = action === 'arrive';
         const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
-        signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig) => {
+        const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name));
+        signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
+          if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig);
           const now = new Date().toISOString();
           const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
             ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
@@ -440,7 +447,7 @@ export async function attendancePane(box, ctx, force = false) {
           const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
           if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
           attendancePane(box, ctx);
-        });
+        }, forms);
       },
     }));
   });
@@ -533,11 +540,29 @@ function parentDialog(ctx, k) {
 }
 
 // Drop-off / collection: the parent (or whoever brings or collects the child) signs on the club device
-function signDialog(ctx, k, kind, done) {
+// Unsigned accident forms for these children at the club (shown at collection; migration 058)
+async function openAccidents(club, names) {
+  const { data, error } = await sb.from('accident_reports').select('*').eq('club', club).is('signed_at', null);
+  if (error) { toast(`Couldn't check accident forms: ${error.message}`, 6000); return []; }
+  return accidentsFor(data, names);
+}
+// The collecting parent's name and signature from the sign-out step go on the forms too
+async function signAccidentsAtCollection(ctx, forms, who, sig) {
+  if (!forms?.length || !sig) return;
+  const { error } = await sb.from('accident_reports').update({ parent_name: who || null, parent_signature: sig, witnessed_by: ctx.me?.id || null })
+    .in('id', forms.map(a => a.id)).is('signed_at', null);
+  if (error) { toast(`The accident form wasn't signed: ${error.message}`, 8000); return; }
+  toast(`Accident form${forms.length === 1 ? '' : 's'} signed ✓`);
+  fileSigned(ctx, false);
+}
+
+// done(who, signature, signForms): signForms is true when accident forms were shown, read and signed
+function signDialog(ctx, k, kind, done, accidents = []) {
   const dlg = ctx.dlg;
-  const arrive = kind === 'arrive';
-  dlg.innerHTML = `<form class="stack" style="min-width:min(460px,100%)">
+  const arrive = kind === 'arrive', acc = arrive ? [] : accidents;
+  dlg.innerHTML = `<form class="stack" style="min-width:min(${acc.length ? 640 : 460}px,100%)">
     <h2>${esc(k.name)} ${arrive ? 'has arrived' : 'is going home'}</h2>
+    ${accidentSignBlock(acc)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${esc(k.parent.name || '')}" autocomplete="off"></label>
     ${arrive ? '' : '<p class="small muted">Check the person collecting is on the child’s collection list (👪 Parent shows the booking details).</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
@@ -547,18 +572,25 @@ function signDialog(ctx, k, kind, done) {
       <button class="primary">✍️ ${arrive ? 'Sign in' : 'Sign out'}</button>
       <button type="button" id="sgNoSig">${arrive ? 'Arrived' : 'Departed'} without signature</button>
       <button type="button" id="sgX">Cancel</button></div></form>`;
+  if (acc.length) { dlg.style.maxWidth = '720px'; dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true }); }
   dlg.showModal();
   const pad = signaturePad(dlg.querySelector('#sgPad'));
   const who = () => dlg.querySelector('[name=who]').value.trim();
+  const bad = m => { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${m}</div>`; };
   dlg.querySelector('#sgClear').onclick = () => pad.clear();
   dlg.querySelector('#sgX').onclick = () => dlg.close();
-  dlg.querySelector('#sgNoSig').onclick = () => { dlg.close(); done(who(), null); };
+  dlg.querySelector('#sgNoSig').onclick = () => {
+    if (acc.length && !window.confirm('Sign out without a signature? The accident form stays unsigned (sign it later on Dashboard › Accident forms).')) return; // eslint-disable-line no-alert
+    dlg.close(); done(who(), null, false);
+  };
   dlg.querySelector('form').onsubmit = (ev) => {
     ev.preventDefault();
-    if (pad.isEmpty()) { dlg.querySelector('.msgs').innerHTML = '<div class="msg bad">Please sign in the box (or use “without signature”).</div>'; return; }
+    if (acc.length && !who()) return bad('Please type the name of the person collecting (it goes on the accident form).');
+    if (acc.length && !dlg.querySelector('[name=accOk]').checked) return bad('Please tick to confirm the accident form has been read.');
+    if (pad.isEmpty()) return bad('Please sign in the box (or use “without signature”).');
     const sig = pad.toDataURL();
     dlg.close();
-    done(who(), sig);
+    done(who(), sig, acc.length > 0);
   };
 }
 

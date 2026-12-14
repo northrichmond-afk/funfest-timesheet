@@ -77,3 +77,33 @@ export function accidentFile(r) {
   const safe = s => String(s || '').replace(/[/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   return { folder: day.slice(0, 7), name: `Accident - ${safe(r.child_name)} - ${day} ${pad(d.getHours())}${pad(d.getMinutes())}.pdf` };
 }
+
+// ── Accident forms at collection (migration 058) ──
+// When a child is signed out, any unsigned accident form for them at that club is shown with the register step and the
+// one signature signs both. Forms have only the child's name typed by staff, so names are compared loosely:
+// same words ignoring case and spaces, or every word of the form's name (two or more) is in the child's booked name
+// ("Ava Patel" matches "Ava Maria Patel"). Must match accident_name_match() in the database.
+export const accidentNameKey = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+export function accidentNameMatch(form, child) {
+  const f = accidentNameKey(form), c = accidentNameKey(child);
+  if (!f || !c) return false;
+  if (f === c) return true;
+  const fw = f.split(' '), cw = c.split(' ');
+  return fw.length >= 2 && fw.every(w => cw.includes(w));
+}
+/** The unsigned forms (any order) that belong to any of these children, oldest first. */
+export const accidentsFor = (forms, names) => (forms || [])
+  .filter(a => !a.signed_at && (names || []).some(n => accidentNameMatch(a.child_name, n)))
+  .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+
+/** The part of the sign-out step that shows the forms and asks the parent to confirm they've read them. */
+export function accidentSignBlock(forms) {
+  if (!forms?.length) return '';
+  const n = forms.length;
+  return `<div class="accident-sign" style="border:2px solid #e8590c;border-radius:10px;padding:.6rem .8rem;background:#fff4e6">
+    <h3 style="margin:.1rem 0 .4rem">🩹 ${n === 1 ? 'Accident form' : `${n} accident forms`} to sign</h3>
+    <p class="small" style="margin:.2rem 0 .5rem">Please show the parent / carer and ask them to read ${n === 1 ? 'it' : 'them'}. Their signature below signs the register and ${n === 1 ? 'the form' : 'the forms'}.</p>
+    ${forms.map(a => `<div style="margin-bottom:.5rem">${accidentViewHTML(a)}</div>`).join('')}
+    <label class="check"><input type="checkbox" name="accOk"> <span>I have been told about ${n === 1 ? 'this accident' : 'these accidents'} and have read the ${n === 1 ? 'report' : 'reports'}.</span></label>
+  </div>`;
+}
