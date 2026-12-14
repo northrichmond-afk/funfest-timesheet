@@ -129,8 +129,10 @@ async function boot() {
   }
   const { data: { session } } = await sb.auth.getSession();
   if (session && isPasswordRecovery) return renderNewPassword(view, () => location.replace(location.pathname));
+  // One sign-in page for everyone: the staff app (its top bar shows 🛠 Admin to those allowed)
+  if (!session && !isPasswordRecovery) return location.replace('../app/');
   if (!session) {
-    renderLogin(view, { title: 'Admin sign in', intro: 'Use your Fun Fest admin account.' });
+    renderLogin(view, { title: 'Sign in', intro: 'Use your Fun Fest account.' });
     return;
   }
   document.getElementById('signout').classList.remove('hidden');
@@ -143,12 +145,14 @@ async function boot() {
     state.areas = ADMIN_AREAS.map(([a]) => a).filter(a => canAdmin(state.me, a, org.details?.permissions));
     state.limited = state.areas.length > 0;
   }
+  if (state.me && state.me.role !== 'admin' && !state.limited) return location.replace('../app/');   // no admin pages: the staff app
   if (!state.me || (state.me.role !== 'admin' && !state.limited)) {
     view.innerHTML = `<div class="card msg bad">${esc(session.user.email)} doesn't have admin access. <a href="#" id="so">Sign out</a> and use your admin account, or email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> for help.</div>`;
     document.getElementById('so').onclick = (e) => { e.preventDefault(); signOut(); };
     return;
   }
   document.getElementById('who').textContent = state.me.email;
+  document.getElementById('appBtn')?.classList.remove('hidden');
   document.getElementById('nav').classList.remove('hidden');
   if (state.limited) {   // only the pages ticked for this role; no Dashboard, Staff, Admin menu or Status
     document.querySelectorAll('#nav > button[data-tab]').forEach(b => b.classList.toggle('hidden', !state.areas.includes(b.dataset.tab)));

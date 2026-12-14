@@ -131,8 +131,10 @@ async function render() {
   const can = a => canUse(me, a, org.details?.permissions);
   const tabs = [['today', 'Today'], ['children', 'Children'], ['hours', 'My hours'], ['details', 'My details'], ...(isActive() ? [['forms', 'Forms']] : [])].filter(([t]) => can(t));
   if (!tabs.some(([t]) => t === tab)) tab = tabs[0]?.[0] || 'none';
+  // One link for everyone: people with admin pages (Admin / Tester, or roles ticked on Setup › Roles and permissions)
+  // get 🛠 Admin in the top bar; the admin pages have 📱 Staff app to come back
+  document.getElementById('adminBtn')?.classList.toggle('hidden', !(me?.role === 'admin' || ADMIN_AREAS.some(([x]) => canAdmin(me, x, org.details?.permissions))));
   view.innerHTML = `
-    ${me?.role === 'admin' || ADMIN_AREAS.some(([x]) => canAdmin(me, x, org.details?.permissions)) ? '<a class="btn" href="../admin/" style="display:block;text-align:center;margin-bottom:.8rem">🛠 Open the admin pages</a>' : ''}
     <div class="tabs">
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>
