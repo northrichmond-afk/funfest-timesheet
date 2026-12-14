@@ -9,6 +9,7 @@ import { openScanner } from '../shared/scanner.js';
 import { parseScan } from '../shared/checkin.js';
 import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
+import { accidentSignBlock } from '../shared/accidents.js';
 import { org, loadOrg } from '../shared/org.js';
 
 const hm = ts => (ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -111,10 +112,22 @@ async function scan(dlg, after) {
   }).catch(e => toast(e.message, 7000));
 }
 
-function markDialog(dlg, { code, key, parent, action, kids }, after) {
+// When a child goes home, any unsigned accident form for them at this club is shown for the parent to read; the same
+// signature signs it (staff_accidents_unsigned / staff_sign_accidents, migration 058).
+async function markDialog(dlg, opts, after) {
+  let acc = [];
+  if (opts.action !== 'arrive') {
+    try { acc = await rpc('staff_accidents_unsigned', { p_club: club, p_names: opts.kids.map(c => c.name) }) || []; }
+    catch (e) { if (!/function|schema cache/i.test(e.message)) toast(`Couldn't check accident forms: ${e.message}`, 6000); }
+  }
+  markForm(dlg, opts, acc, after);
+}
+
+function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
   const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
   dlg.innerHTML = `<form class="stack">
     <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
+    ${accidentSignBlock(acc)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(parent || '') : ''}" autocomplete="off"></label>
     ${arrive ? '' : '<p class="small muted">Check the person collecting is allowed to collect. If you’re not sure, ask your manager before they leave.</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
@@ -127,8 +140,13 @@ function markDialog(dlg, { code, key, parent, action, kids }, after) {
   dlg.showModal();
   const pad = signaturePad(dlg.querySelector('#sgPad'));
   const who = () => dlg.querySelector('[name=who]').value.trim();
+  const bad = m => { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(m)}</div>`; };
   const save = async sig => {
     try {
+      if (acc.length && sig) {
+        await rpc('staff_sign_accidents', { p_club: club, p_ids: acc.map(a => a.id), p_parent: who(), p_signature: sig });
+        toast(`Accident form${acc.length === 1 ? '' : 's'} signed ✓`);
+      }
       if (code) await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });
       else await rpc('staff_mark_child', { p_club: club, p_key: key, p_action: action, p_who: who(), p_signature: sig, p_day: pDay() });
       dlg.close(); toast(`${names} signed ${arrive ? 'in' : 'out'}`); after();
@@ -136,10 +154,15 @@ function markDialog(dlg, { code, key, parent, action, kids }, after) {
   };
   dlg.querySelector('#sgClear').onclick = () => pad.clear();
   dlg.querySelector('#sgX').onclick = () => dlg.close();
-  dlg.querySelector('#sgNoSig').onclick = () => save(null);
+  dlg.querySelector('#sgNoSig').onclick = () => {
+    if (acc.length && !window.confirm('Sign out without a signature? The accident form stays unsigned: tell your manager.')) return; // eslint-disable-line no-alert
+    save(null);
+  };
   dlg.querySelector('form').onsubmit = ev => {
     ev.preventDefault();
-    if (pad.isEmpty()) { dlg.querySelector('.msgs').innerHTML = '<div class="msg bad">Please sign in the box (or use “without signature”).</div>'; return; }
+    if (acc.length && !who()) return bad('Please type the name of the person collecting (it goes on the accident form).');
+    if (acc.length && !dlg.querySelector('[name=accOk]').checked) return bad('Please tick to confirm the accident form has been read.');
+    if (pad.isEmpty()) return bad('Please sign in the box (or use “without signature”).');
     save(pad.toDataURL());
   };
 }
