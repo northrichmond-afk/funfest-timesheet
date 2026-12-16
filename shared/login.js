@@ -54,7 +54,8 @@ export function renderLogin(el, opts = {}, mode = 'signin', notice = '') {
       ${forms[mode]}
       <div id="loginMsg"></div>
     </div>
-    ${footer}`;
+    ${footer}
+    <p class="small muted center"><a href="../privacy.html">Privacy policy</a> · <a href="../terms.html">Terms of service</a></p>`;
 
   const msg = (cls, text) => { el.querySelector('#loginMsg').innerHTML = `<div class="msg ${cls}">${text}</div>`; };
   el.querySelector('#g')?.addEventListener('click', () => signInWithGoogle().catch(e => msg('bad', esc(friendlyAuthError(e)))));
