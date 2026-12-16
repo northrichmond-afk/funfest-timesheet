@@ -4,7 +4,7 @@ Staff clock in and out on their phones. The app checks they're at the venue usin
 
 - **Staff app:** https://funfesthub.co.uk/app/ (invite links use the address the admin page is on)
 - **Admin:** https://funfesthub.co.uk/admin/ (sign in as northrichmond@funfestholidayclub.co.uk)
-- **Hosting:** Cloudflare Pages (see CLAUDE.md); the old GitHub Pages address still works during the move.
+- **Hosting:** Cloudflare (see CLAUDE.md) at https://funfesthub.co.uk/. The old GitHub Pages address is switched off.
 
 ## What's in here
 
@@ -14,7 +14,7 @@ Staff clock in and out on their phones. The app checks they're at the venue usin
 | `admin/` | Admin pages: Today, Rota, Timesheets, Requests, Reports, Staff, Venues, Settings, Invoices (from website orders) |
 | `shared/` | Supabase connection, hours calculation, styles |
 | `supabase/schema.sql` | Database tables, security rules and functions, with the first admin seeded |
-| `.github/workflows/pages.yml` | Runs tests and publishes the site to GitHub Pages on every push to `main` |
+| `.github/workflows/tests.yml` | Runs the tests on every push to `main` and on PRs |
 | `tests/` | Unit tests for the hours calculation (`npm test`) |
 | `ios/` | iPhone app (Capacitor wrapper of `app/`). See **[IOS.md](IOS.md)** for setup and TestFlight |
 | `.github/workflows/ios.yml` | Builds the iPhone app on GitHub's Macs and uploads to TestFlight |
@@ -57,10 +57,8 @@ No build step for the website: it's plain HTML and JavaScript. The iPhone app pa
    - Or a free transactional email service such as Resend or Brevo.
 5. Optional: edit the email wording under **Authentication → Emails → Templates** (Confirm signup, Reset password).
 
-### 3. GitHub Pages
-1. Push this code to `northrichmond-afk/funfest-timesheet` (branch `main`).
-2. In the repo, go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. The **Actions** tab shows the deploy running; after a minute or so the site is live.
+### 3. Hosting
+The Cloudflare Worker `funfest-timesheet` builds `main` on every push (build command in CLAUDE.md) and serves https://funfesthub.co.uk/. GitHub Pages is no longer used.
 
 ### 4. First use
 1. Open the **Admin** link and sign in with Google as northrichmond@funfestholidayclub.co.uk.
