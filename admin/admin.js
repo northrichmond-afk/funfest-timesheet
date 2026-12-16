@@ -27,7 +27,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -467,8 +467,8 @@ async function tabRota() {
         <button id="copyAny" title="Copy the shifts from one rota day into other days of this week">⧉ Copy rota day…</button>
       </div>
       <div class="toolbar">
-        <label>Template start<input type="time" id="tS" value="08:00"></label>
-        <label>Template end<input type="time" id="tE" value="18:00"></label>
+        <label>Template start<input type="time" id="tS" value="${defaultHours().start}"></label>
+        <label>Template end<input type="time" id="tE" value="${defaultHours().end}"></label>
         <label>Break (mins)<input type="number" id="tB" value="30" min="0" style="width:90px"></label>
         <button id="fill" title="Fills every open day for the staff on the rota">Fill open days for everyone on the rota</button>
         <button id="clear" class="danger">Clear this venue's week</button>
@@ -535,6 +535,12 @@ async function tabRota() {
     $('rotaEmpty').hidden = !!view.querySelector('tr[data-staff]:not([hidden])');
     view.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
       const tr = view.querySelector(`tr[data-staff="${b.dataset.pick}"]`);
+      // their days start on the default hours (Setup › Staff rules); clear any they aren't working
+      const dh = defaultHours();
+      tr.querySelectorAll('.cell').forEach(c => {
+        const st = c.querySelector('.s'), en = c.querySelector('.e');
+        if (!st.disabled && !st.value && !en.value) { st.value = dh.start; en.value = dh.end; }
+      });
       tr.hidden = false; drawPool();
       tr.querySelector('.cell input:not(:disabled)')?.focus();
     });
@@ -1564,6 +1570,11 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
         <p class="small muted" style="margin:0">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
 
+        <h3 style="margin:.6rem 0 0">Default shift hours</h3>
+        <p class="small muted" style="margin:0">Filled in on each day when you put someone on the rota (change any day after), and used by the rota's template.</p>
+        <div class="row"><label>Start<input name="dhStart" type="time" value="${esc(defaultHours().start)}"></label>
+          <label>End<input name="dhEnd" type="time" value="${esc(defaultHours().end)}"></label></div>
+
         <h3 style="margin:.6rem 0 0">Age groups and staff ratios</h3>
         <p class="small muted" style="margin:0">Used on the rota to count the children booked and the staff they need. A booking goes to the first group whose timetable name it starts with (as on your booking website, e.g. “3-4 Years”); the last group takes the rest.</p>
         <div class="table-wrap"><table id="grpTable"><tr><th>Group</th><th>Timetable name starts with</th><th>1 staff per … children</th><th></th></tr>
@@ -1600,11 +1611,13 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     if (groups.some(g => !g.label)) return toast('Give every age group a name');
     if (new Set(groups.map(g => g.label)).size < groups.length) return toast('Each age group needs a different name');
     if (f.amBefore && f.pmAfter && f.pmAfter < f.amBefore) return toast('The PM time should be after the AM time');
+    if (f.dhStart && f.dhEnd && f.dhEnd <= f.dhStart) return toast('The default end time should be after the start time');
     const row = { rounding_mins: +f.rounding_mins, count_early_arrival: f.count_early_arrival === 'true', late_grace_mins: +f.late_grace_mins };
     const { error } = await sb.from('settings').update(row).eq('id', 1);
     if (error) return toast(error.message);
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
+      defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' },
       defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
     const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
     if (e2) return toast(e2.message);
