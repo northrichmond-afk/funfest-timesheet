@@ -379,6 +379,7 @@ async function showNearbyVenue(sites, planned) {
        <div><div class="small muted">Not at a Fun Fest venue</div>
          <div class="here-name">Nearest: ${esc(near.name)}</div>
          <div class="small muted">About ${fmtDist(near.d)} away${accuracy > 100 ? ` · GPS accuracy ±${Math.round(accuracy)} m` : ''}</div>
+         ${me?.job_role === 'tester' ? '<div class="small" style="color:var(--purple)">Tester: you can start a shift from here.</div>' : ''}
        </div>
        <button class="small here-refresh" aria-label="Check location again">↻</button>`;
   box.querySelector('.here-refresh')?.addEventListener('click', () => {
