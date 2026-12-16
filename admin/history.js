@@ -1,4 +1,4 @@
-// Admin › History: what was changed on a date, and by whom.
+// Admin › History: what was changed between two dates, and by whom (one day by default; search by name or detail).
 //  • Attending children: arrived / collected / absent, and undos (table attendance_log, written by the database
 //    itself, migration 042) for the club picked in the header.
 //  • Shift changes: times and venues changed on Timesheets or Staff shifts (table adjustments).
@@ -12,7 +12,7 @@ const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { w
 const ACTION = { arrived: 'Arrived', departed: 'Collected', absent: 'Absent', 'absent note': 'Absent note changed',
   'undo arrived': 'Arrived undone', 'undo departed': 'Collected undone', 'not absent': 'Absent undone' };
 const PILL = { arrived: 'ok', departed: 'info', absent: 'warn', deleted: 'bad' };
-let day = '';
+let range = null;   // { from, to }: kept while the admin pages are open
 
 /** Rows of the history for one day: [{ at, kind, who, what, detail, by }], newest first (pure, tested). */
 export function historyRows({ attendance = [], adjustments = [], deletions = [] }, { staffName = () => '—', siteName = () => '—' } = {}) {
@@ -33,50 +33,88 @@ export function historyRows({ attendance = [], adjustments = [], deletions = [] 
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
+/** A from / to day range put right: from ≤ to, and at most MAX_DAYS long (pure, tested). */
+export const MAX_DAYS = 366;
+export function fixRange(from, to) {
+  if (!from) from = to; if (!to) to = from;
+  if (from > to) [from, to] = [to, from];
+  if (addDays(from, MAX_DAYS - 1) < to) to = addDays(from, MAX_DAYS - 1);
+  return { from, to };
+}
+/** Rows whose child / staff, what, details or by contain every word typed (pure, tested). */
+export function searchRows(rows, q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return rows;
+  return rows.filter(r => { const t = [r.who, r.what, r.kind, r.detail, r.by].join(' ').toLowerCase(); return words.every(w => t.includes(w)); });
+}
+const shortDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const londonDay = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(iso));
+const LIMIT = 5000;
+let query = '', kindSel = '';
+
 /** ctx = { sb, view, club, clubLabel, staffName, siteName, clubSiteIds } */
 export async function tabHistory(ctx) {
   const { sb, view } = ctx;
-  if (!day) day = todayLondon();
+  if (!range) range = { from: todayLondon(), to: todayLondon() };
+  const { from: dFrom, to: dTo } = range, oneDay = dFrom === dTo;
+  const span = Math.round((new Date(dTo) - new Date(dFrom)) / 864e5) + 1;
   view.innerHTML = `<div class="card">
     <h2>History</h2>
-    <p class="small muted">Who did what on a day: children marked arrived, collected or absent (and undone) at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, and changes to shift times and venues.</p>
+    <p class="small muted">Who did what: children marked arrived, collected or absent (and undone) at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, changes to shift times and venues, and deletions. Pick one day or a date range, and search by name or detail.</p>
     <div class="toolbar">
-      <button type="button" id="hPrev" title="Day before">‹</button>
-      <input type="date" id="hDay" value="${day}">
-      <button type="button" id="hNext" title="Day after">›</button>
+      <button type="button" id="hPrev" title="Move back">‹</button>
+      <label>From<input type="date" id="hFrom" value="${dFrom}"></label>
+      <label>To<input type="date" id="hTo" value="${dTo}"></label>
+      <button type="button" id="hNext" title="Move forward">›</button>
       <button type="button" id="hToday">Today</button>
+      <button type="button" id="hWeek">Last 7 days</button>
+      <button type="button" id="hMonth">Last 30 days</button>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="hQ" placeholder="Search: child, staff, details, who did it" value="${esc(query)}" style="min-width:16rem;flex:1">
       <label>Show<select id="hKind"><option value="">Everything</option><option>Attending children</option><option>Shift changes</option><option>Deletions</option></select></label>
     </div>
-    <h3>${esc(dayLabel(day))}</h3>
+    <h3>${oneDay ? esc(dayLabel(dFrom)) : `${esc(shortDay(dFrom))} to ${esc(shortDay(dTo))} <span class="small muted">(${span} days)</span>`}</h3>
     <div id="hBody"><p class="muted">Loading…</p></div>
   </div>`;
-  const go = d => { day = d; tabHistory(ctx); };
-  view.querySelector('#hPrev').onclick = () => go(addDays(day, -1));
-  view.querySelector('#hNext').onclick = () => go(addDays(day, 1));
-  view.querySelector('#hToday').onclick = () => go(todayLondon());
-  view.querySelector('#hDay').onchange = e => e.target.value && go(e.target.value);
+  const go = (f, t) => { range = fixRange(f, t); tabHistory(ctx); };
+  view.querySelector('#hPrev').onclick = () => go(addDays(dFrom, -span), addDays(dTo, -span));
+  view.querySelector('#hNext').onclick = () => go(addDays(dFrom, span), addDays(dTo, span));
+  view.querySelector('#hToday').onclick = () => go(todayLondon(), todayLondon());
+  view.querySelector('#hWeek').onclick = () => go(addDays(todayLondon(), -6), todayLondon());
+  view.querySelector('#hMonth').onclick = () => go(addDays(todayLondon(), -29), todayLondon());
+  view.querySelector('#hFrom').onchange = e => e.target.value && go(e.target.value, dTo < e.target.value ? e.target.value : dTo);
+  view.querySelector('#hTo').onchange = e => e.target.value && go(dFrom > e.target.value ? e.target.value : dFrom, e.target.value);
+  const kindBox = view.querySelector('#hKind'), qBox = view.querySelector('#hQ');
+  kindBox.value = kindSel;
 
-  const from = londonDateTime(day, '00:00').toISOString(), to = londonDateTime(addDays(day, 1), '00:00').toISOString();
+  const from = londonDateTime(dFrom, '00:00').toISOString(), to = londonDateTime(addDays(dTo, 1), '00:00').toISOString();
   const [att, adj, del] = await Promise.all([
-    sb.from('attendance_log').select('*').eq('club', ctx.club).gte('at', from).lt('at', to).order('at', { ascending: false }).limit(2000),
-    sb.from('adjustments').select('*, time_entries(staff_id, site_id)').gte('changed_at', from).lt('changed_at', to).order('changed_at', { ascending: false }).limit(2000),
+    sb.from('attendance_log').select('*').eq('club', ctx.club).gte('at', from).lt('at', to).order('at', { ascending: false }).limit(LIMIT),
+    sb.from('adjustments').select('*, time_entries(staff_id, site_id)').gte('changed_at', from).lt('changed_at', to).order('changed_at', { ascending: false }).limit(LIMIT),
     sb.from('data_deletions').select('*').gte('at', from).lt('at', to),
   ]);
+  if (range.from !== dFrom || range.to !== dTo) return;   // moved on while loading
   const body = view.querySelector('#hBody');
   const notSetUp = att.error && /attendance_log|schema cache/i.test(att.error.message);
+  const cut = (att.data || []).length >= LIMIT || (adj.data || []).length >= LIMIT;
   const adjustments = (adj.data || []).filter(j => !j.time_entries?.site_id || ctx.clubSiteIds.has(j.time_entries.site_id));
   const rows = historyRows({ attendance: att.data || [], adjustments, deletions: del.data || [] }, ctx);
   const draw = () => {
-    const kind = view.querySelector('#hKind').value, show = rows.filter(r => !kind || r.kind === kind);
+    kindSel = kindBox.value; query = qBox.value;
+    const show = searchRows(rows.filter(r => !kindSel || r.kind === kindSel), query);
     body.innerHTML = `${notSetUp ? '<div class="msg warn">The attendance history isn’t set up in the database yet: run <code>supabase/042_attendance_history.sql</code> in Supabase.</div>' : ''}
       ${att.error && !notSetUp ? `<div class="msg bad">${esc(att.error.message)}</div>` : ''}${adj.error ? `<div class="msg bad">${esc(adj.error.message)}</div>` : ''}
+      ${cut ? `<div class="msg warn">Only the latest ${LIMIT} changes are shown: pick a shorter range to see the rest.</div>` : ''}
+      ${rows.length ? `<p class="small muted">${show.length} of ${rows.length} change${rows.length === 1 ? '' : 's'}</p>` : ''}
       ${show.length ? `<div class="table-wrap"><table>
-        <tr><th>Time</th><th>What</th><th>Child / staff</th><th>Details</th><th>By</th></tr>
-        ${show.map(r => `<tr><td class="small" style="white-space:nowrap">${esc(localTime(r.at))}</td>
+        <tr><th>${oneDay ? 'Time' : 'When'}</th><th>What</th><th>Child / staff</th><th>Details</th><th>By</th></tr>
+        ${show.map(r => `<tr><td class="small" style="white-space:nowrap">${oneDay ? '' : `${esc(shortDay(londonDay(r.at)))}<br>`}${esc(localTime(r.at))}</td>
           <td><span class="pill ${PILL[r.action] || ''}">${esc(r.what)}</span><div class="small muted">${esc(r.kind)}</div></td>
           <td><b>${esc(r.who)}</b></td><td class="small">${esc(r.detail)}</td><td class="small">${esc(r.by)}</td></tr>`).join('')}
-      </table></div>` : '<p class="muted">Nothing recorded on this day.</p>'}`;
+      </table></div>` : `<p class="muted">${rows.length ? 'Nothing matches the search.' : `Nothing recorded ${oneDay ? 'on this day' : 'in these dates'}.`}</p>`}`;
   };
-  view.querySelector('#hKind').onchange = draw;
+  kindBox.onchange = draw;
+  qBox.oninput = draw;
   draw();
 }
