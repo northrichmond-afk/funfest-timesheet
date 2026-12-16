@@ -49,6 +49,10 @@ async function boot() {
     view.innerHTML = `<div class="card msg bad">Couldn't connect: ${esc(e.message)}. Check your signal and try again.</div>`;
     return;
   }
+  // Admins / Testers go straight to the admin pages; their 📱 Staff app button opens ?staff=1, kept for the browser tab
+  if (new URLSearchParams(location.search).has('staff')) sessionStorage.setItem('ff-staff-view', '1');
+  if (me?.role === 'admin' && !sessionStorage.getItem('ff-staff-view')) return location.replace('../admin/');
+  document.getElementById('adminBtn')?.addEventListener('click', () => sessionStorage.removeItem('ff-staff-view'));
   document.getElementById('signout').classList.remove('hidden');
   setRoleTitle(me);
   if (me) await loadOrg(sb).then(o => setHelpContact({ name: o.name, phone: o.details?.phone, email: o.details?.sendFrom })).catch(() => {});
