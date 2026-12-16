@@ -36,6 +36,12 @@ export function sessionTimes() {
   const t = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : null);
   return { amBefore: t(org.details?.sessions?.amBefore) || '12:00', pmAfter: t(org.details?.sessions?.pmAfter) || '13:30' };
 }
+/** Default shift hours (Setup › Staff rules): filled in when someone is put on the rota, and the rota's template. */
+export function defaultHours() {
+  const t = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : null);
+  const start = t(org.details?.defaultHours?.start) || '08:00', end = t(org.details?.defaultHours?.end) || '18:00';
+  return end > start ? { start, end } : { start: '08:00', end: '18:00' };
+}
 /** The radius new clock-in venues start with (Setup › Staff rules). */
 export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
 
