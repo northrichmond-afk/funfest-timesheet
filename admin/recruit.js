@@ -176,22 +176,31 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     window.open(data.signedUrl, '_blank', 'noopener');
   });
   // 📎 attach a reference the referee emailed: saved in the person's files and counted as received
-  dlg.querySelectorAll('[data-remail]').forEach(b => b.onclick = () => {
+  dlg.querySelectorAll('[data-remail]').forEach(b => b.onclick = async () => {
     const r = one(b.dataset.remail);
-    box.innerHTML = `<form class="card stack" id="rcEmailed">
+    // not a <form>: this sits inside the pop-up's own form, and a form inside a form is dropped by the browser
+    const used = new Set(refs.map(x => x.answers?.storage_path).filter(Boolean));
+    const { data: docs } = await sb.from('staff_documents').select('id, file_name, storage_path, uploaded_at').eq('staff_id', s.id).eq('kind', 'Reference');
+    const spare = (docs || []).filter(d => !used.has(d.storage_path));
+    box.innerHTML = `<div class="card stack" id="rcEmailed">
       <h3 style="margin:0">Reference from ${esc(r.referee?.name || 'the referee')}, received by email</h3>
-      <label>The reference (PDF, Word or a photo)<input type="file" name="file" required accept=".pdf,.doc,.docx,image/*"></label>
+      ${spare.length ? `<label>Already in their files<select name="existing"><option value="">— upload a new file below —</option>
+        ${spare.map(d => `<option value="${esc(d.id)}">${esc(d.file_name || d.storage_path)}</option>`).join('')}</select></label>` : ''}
+      <label>The reference (PDF, Word or a photo)<input type="file" name="file" accept=".pdf,.doc,.docx,image/*"></label>
       <label>Date received<input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}"></label>
       <label>Note<input name="note" placeholder="e.g. the employer's standard reference"></label>
-      <div class="row"><button class="primary">📎 Save reference</button><button type="button" id="rcEmailedCancel">Cancel</button></div>
-    </form>`;
+      <div class="row"><button type="button" class="primary" id="rcEmailedSave">📎 Save reference</button><button type="button" id="rcEmailedCancel">Cancel</button></div>
+    </div>`;
     box.scrollIntoView({ behavior: 'smooth' });
+    const field = n => box.querySelector(`[name=${n}]`);
     box.querySelector('#rcEmailedCancel').onclick = () => { box.innerHTML = ''; };
-    box.querySelector('#rcEmailed').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const f = ev.target.file.files[0]; if (!f) return;
-      const res = await saveEmailedReference(s, r, f, { date: ev.target.date.value, note: ev.target.note.value.trim() });
-      if (res.error) return toast(res.error);
+    box.querySelector('#rcEmailedSave').onclick = async (ev) => {
+      const f = field('file').files[0], existing = spare.find(d => d.id === field('existing')?.value);
+      if (!f && !existing) return toast('Choose the reference file.');
+      ev.currentTarget.disabled = true;
+      const opts = { date: field('date').value, note: field('note').value.trim() };
+      const res = f ? await saveEmailedReference(s, r, f, opts) : await markEmailedReference(r, existing.storage_path, existing.file_name, opts);
+      if (res.error) { ev.currentTarget.disabled = false; return toast(res.error); }
       toast('Reference saved ✓ (also under Details & files)'); again();
     };
   });
@@ -213,8 +222,14 @@ export async function saveEmailedReference(s, r, file, { date, note } = {}) {
   if (error) return { error: error.message };
   const { error: e2 } = await sb.from('staff_documents').insert({ staff_id: s.id, kind: 'Reference', file_name: name, storage_path: path, size_bytes: file.size, mime_type: file.type || null });
   if (e2) { await sb.storage.from('staff-docs').remove([path]); return { error: e2.message }; }
+  return markEmailedReference(r, path, name, { date, note });
+}
+
+/** Mark request r received by email, pointing at a file already in the person's files. Returns { error } or {}. */
+export async function markEmailedReference(r, path, name, { date, note } = {}) {
   const when = date ? new Date(`${date}T12:00:00`).toISOString() : new Date().toISOString();
-  const { error: e3 } = await sb.from('reference_requests').update({ submitted_at: when,
-    answers: { by_email: true, storage_path: path, file_name: name, note: note || null } }).eq('id', r.id);
-  return e3 ? { error: e3.message } : {};
+  const { data, error } = await sb.from('reference_requests').update({ submitted_at: when,
+    answers: { by_email: true, storage_path: path, file_name: name, note: note || null } }).eq('id', r.id).select('id');
+  if (error) return { error: error.message };
+  return data?.length ? {} : { error: 'The reference wasn’t marked received (no permission?)' };
 }
