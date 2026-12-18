@@ -1476,8 +1476,8 @@ function editStaff(s, after = tabStaff) {
       </div>
       <div class="row">
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
-        <label>Role<select name="job_role" ${s.id === state.me.id ? 'disabled title="You can’t change your own role"' : ''}>
-          ${JOB_ROLES.map(([k, l]) => `<option value="${k}" ${jobRole(s) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Role<select name="job_role" ${s.id === state.me.id ? 'title="You can switch yourself between Admin and Tester (both keep full access), not to a staff role"' : ''}>
+          ${JOB_ROLES.filter(([k]) => s.id !== state.me.id || FULL_ACCESS.includes(k)).map(([k, l]) => `<option value="${k}" ${jobRole(s) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Status<select name="status" ${s.id === state.me.id ? 'disabled' : ''}>
           ${['pending', 'invited', 'active', 'left', 'archived'].map(x => `<option value="${x}" ${s.status === x ? 'selected' : ''}>${{ pending: 'Pending (applying, no sign-in)', invited: 'Invited', active: 'Active', left: 'Left (block sign-in)', archived: 'Archived (no sign-in)' }[x]}</option>`).join('')}</select></label>
       </div>
@@ -1499,6 +1499,7 @@ function editStaff(s, after = tabStaff) {
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;
     const { error } = await sb.from('staff').update(f).eq('id', s.id);
     toast(error ? error.message : 'Saved');
+    if (!error && s.id === state.me.id && f.job_role && f.job_role !== jobRole(s)) return location.reload();   // your own role: reload with it
     await loadRef(); after();
   };
 }
