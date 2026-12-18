@@ -1197,8 +1197,19 @@ async function tabStaff() {
   recruitment = await loadRecruitment().catch(() => new Map());
   view.innerHTML = `
     <div class="card" id="staffList"></div>
-    <div class="card">
-      <h2>Add staff</h2>
+    <div class="card" id="staffFiles"></div>
+    <div class="card" id="staffImport"></div>`;
+
+  renderStaffList();
+  staffFilesCard(document.getElementById('staffFiles'), state.staff);
+  importCard(document.getElementById('staffImport'), async () => { await loadRef(); staffFilesCard(document.getElementById('staffFiles'), state.staff); });
+
+}
+
+// ➕ Add staff: the last sub-tab of the Employees page (after Archived)
+function addStaffPane(box) {
+  box.querySelector('#staffAddPane').innerHTML = `
+      <h2 style="margin-top:.6rem">Add staff</h2>
       <p class="muted small">Use the email the person will sign in with: their <strong>Google account</strong>, or any email if they'll use a password. Only emails on this list can sign in.</p>
       <form id="add" class="row">
         <label>Name<input name="name" required></label>
@@ -1214,11 +1225,8 @@ async function tabStaff() {
         <textarea id="bulk" rows="5" placeholder="Jane Smith,jane@gmail.com,07700900000,12.50"></textarea>
         <p><button id="bulkGo">Import</button></p>
       </details>
-    </div>
-    <div class="card" id="staffFiles"></div>
-    <div class="card" id="staffImport"></div>`;
-
-  document.getElementById('add').onsubmit = async (ev) => {
+`;
+  box.querySelector('#add').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     f.email = f.email.trim().toLowerCase();
@@ -1229,21 +1237,17 @@ async function tabStaff() {
     if (error) return toast(error.code === '23505' ? 'That email is already on the staff list' : error.message);
     toast(`${f.name} added to Pending`);
     staffGroup = 'pending';
-    await tabStaff();
+    await loadRef(); renderStaffList();
   };
-  document.getElementById('bulkGo').onclick = async () => {
-    const rows = document.getElementById('bulk').value.split('\n').map(l => l.split(',').map(x => x.trim())).filter(r => r[0] && r[1]);
+  box.querySelector('#bulkGo').onclick = async () => {
+    const rows = box.querySelector('#bulk').value.split('\n').map(l => l.split(',').map(x => x.trim())).filter(r => r[0] && r[1]);
     if (!rows.length) return;
     const { error } = await sb.from('staff').insert(rows.map(([name, email, phone, rate]) =>
       ({ name, email: email.toLowerCase(), phone: phone || null, hourly_rate: rate ? +rate : null, status: 'pending' })));
     toast(error ? error.message : `Imported ${rows.length} staff into Pending`);
     if (!error) staffGroup = 'pending';
-    tabStaff();
+    await loadRef(); renderStaffList();
   };
-  renderStaffList();
-  staffFilesCard(document.getElementById('staffFiles'), state.staff);
-  importCard(document.getElementById('staffImport'), async () => { await loadRef(); staffFilesCard(document.getElementById('staffFiles'), state.staff); });
-
 }
 
 // Staff list split into tabs: Admin, Active, Inactive (left), Invited
@@ -1260,13 +1264,13 @@ let staffGroup = 'active';
 function renderStaffList() {
   const box = document.getElementById('staffList');
   if (!box) return;
-  const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup);
+  const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup) || ['add', 'Add staff', () => false];
   const list = state.staff.filter(test);
   const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
   const showRecruit = ['pending', 'invited', 'archived'].includes(staffGroup);
   box.innerHTML = `
-    <div class="subtabs">${STAFF_GROUPS.map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}</div>
-    ${list.length ? `<div class="table-wrap"><table id="staffTable">
+    <div class="subtabs">${STAFF_GROUPS.map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add staff</button></div>
+    ${staffGroup === 'add' ? '<div id="staffAddPane"></div>' : list.length ? `<div class="table-wrap"><table id="staffTable">
       <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
       ${list.map(s => `<tr data-id="${s.id}">
         <td>${esc(s.name)}</td><td class="small">${esc(s.email)}</td><td class="small">${esc(s.phone || '')}</td>
@@ -1286,6 +1290,7 @@ function renderStaffList() {
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
   box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
+  if (staffGroup === 'add') { addStaffPane(box); return; }
   box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => invite(state.staff.find(s => s.id === b.dataset.inv)));
   const one = id => state.staff.find(s => s.id === id);
   const setStatus = async (s, status, msg, group) => {
