@@ -10,7 +10,18 @@ test('roles: Admin and Tester can use everything; others follow the ticks (none 
   assert.equal(canUse({ job_role: 'deputy' }, 'hours', perms), true);
   assert.equal(canUse({ job_role: 'manager' }, 'children', perms), true);     // no ticks saved for Manager
   assert.equal(canUse({ job_role: 'staff' }, 'details', undefined), true);
-  assert.equal(jobRole({ role: 'staff' }), 'staff'); assert.equal(roleLabel('deputy'), 'Deputy Manager');
+  assert.equal(jobRole({ role: 'staff' }), 'play_worker'); assert.equal(roleLabel('deputy'), 'Deputy Manager');
+});
+
+test('roles: Play Leader and Play Worker replace Staff (migration 062)', () => {
+  assert.equal(roleLabel('play_leader'), 'Play Leader');
+  assert.equal(roleLabel('play_worker'), 'Play Worker');
+  assert.equal(jobRole({ job_role: 'staff' }), 'play_worker');   // a row from before the migration
+  const old = { staff: ['today'] };                                // ticks saved before the split
+  assert.equal(canUse({ job_role: 'play_leader' }, 'children', old), false);
+  assert.equal(canUse({ job_role: 'play_worker' }, 'today', old), true);
+  assert.equal(canUse({ job_role: 'manager' }, 'children', old), true, 'other roles don’t borrow the old Staff ticks');
+  assert.equal(canUse({ job_role: 'play_leader' }, 'children', { play_leader: ['today', 'children'], staff: ['today'] }), true);
 });
 
 test('roles: the title at the top shows the role', async () => {
