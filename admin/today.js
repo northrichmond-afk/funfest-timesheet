@@ -4,7 +4,8 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap } from '../shared/accidents.js';
+import { bodyMapPng, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -123,7 +124,7 @@ function editAccident(ctx, a, done) {
   const pads = Object.fromEntries([...form.querySelectorAll('canvas')].map(c => [c.id, signaturePad(c)]));
   form.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
   dlg.querySelector('#accX').onclick = () => dlg.close();
-  if (!signed) pickFromBooked(form);
+  if (!signed) { pickFromBooked(form); wireBodyMap(form); }
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
@@ -285,6 +286,11 @@ export async function accidentPdf(a, ctx, deps = {}) {
   doc.setFontSize(9.5); doc.setTextColor(...GREY);
   doc.text(`Form date: ${fmtWhen(a.created_at || a.occurred_at)} · Recorded by ${ctx.staffName(a.reported_by)}`, L, y); y += 8;
   table(accidentRows({ ...a, child_name: String(a.child_name || '').toUpperCase() }));
+  const marks = cleanMarks(a.body_map);
+  if (marks.length) {
+    const png = deps.bodyMap || await bodyMapPng(marks).catch(() => null);
+    if (png) { room(72); y += 2; doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...GREY); doc.text(`Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)`, L, y); y += 3; doc.addImage(png, 'PNG', L, y, 112, 84); y += 90; }
+  }
   heading('Staff / witness');
   signature('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at);
   heading('Parent / carer');
