@@ -47,6 +47,7 @@ export async function accidentsPane(box, ctx) {
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>
       <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
     <td><div class="actions">
+      <button data-aview="${a.id}">👁 View</button>
       ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
     </div></td></tr>`;
   const root = canPick() ? await getAccRoot() : null;
@@ -76,6 +77,7 @@ export async function accidentsPane(box, ctx) {
   box.querySelector('#accAdd').onclick = () => editAccident(ctx, null, again);
   box.querySelectorAll('[data-aedit]').forEach(b => b.onclick = () => editAccident(ctx, unsigned.find(a => a.id === b.dataset.aedit), again));
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
+  box.querySelectorAll('[data-aview]').forEach(b => b.onclick = () => viewAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.aview), again));
   box.querySelectorAll('[data-office]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.office), again));
   box.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
     const a = signed.find(x => x.id === b.dataset.pdf);
@@ -170,6 +172,35 @@ function pickFromBooked(form) {
   clubSel?.addEventListener('change', load);
   when?.addEventListener('change', load);
   load();
+}
+
+// 👁 View: the whole form as filled in (before or after the parent signs), with its signatures and the office-use part
+function viewAccident(ctx, a, done) {
+  const dlg = ctx.dlg, signed = !!a.signed_at;
+  const sig = (label, name, img, when) => `<div style="margin:.4rem 0"><div class="small" style="font-weight:600">${esc(label)}${name ? `: ${esc(name)}` : ''}${when ? ` <span class="muted">(${esc(fmtWhen(when))})</span>` : ''}</div>
+    ${img ? `<img src="${esc(img)}" alt="${esc(label)} signature" style="max-width:260px;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff">` : '<span class="small muted">Not signed yet</span>'}</div>`;
+  const office = officeRows(a).filter(([k]) => k !== 'Manager');
+  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(640px,100%)">
+    <h2>Accident / incident form: ${esc(a.child_name)}</h2>
+    <p class="small muted">${esc(clubLabel(a.club))} · recorded by ${esc(ctx.staffName(a.reported_by))}${a.created_at ? ` on ${esc(fmtWhen(a.created_at))}` : ''}
+      ${signed ? ' · <span class="pill ok">signed by the parent</span>' : ' · <span class="pill warn">waiting for the parent’s signature</span>'}</p>
+    ${accidentViewHTML(a)}
+    ${sig('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at)}
+    ${signed ? `${a.parent_comments ? `<p class="small"><b>Parent’s comments:</b> ${esc(a.parent_comments)}</p>` : ''}${sig('Parent', a.parent_name, a.parent_signature, a.signed_at)}` : ''}
+    ${office.length || a.manager_name || a.manager_signature ? `<h3 style="margin:.4rem 0 0">Manager and office use</h3>
+      ${office.length ? `<table class="small">${office.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join('')}</table>` : ''}
+      ${sig('Manager', a.manager_name, a.manager_signature, a.manager_signed_at)}` : ''}
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+      ${signed ? '<button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
+      <button type="button" id="avPdf">🖨 PDF</button><button value="close">Close</button></div>
+  </form>`;
+  dlg.style.maxWidth = '760px';
+  dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true });
+  dlg.showModal();
+  dlg.querySelector('#avSign')?.addEventListener('click', () => { dlg.close(); signAccident(ctx, a, done); });
+  dlg.querySelector('#avEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
+  dlg.querySelector('#avOffice')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
+  dlg.querySelector('#avPdf').onclick = async () => { const doc = await accidentPdf(a, ctx); window.open(doc.output('bloburl'), '_blank'); };
 }
 
 function signAccident(ctx, a, done) {
