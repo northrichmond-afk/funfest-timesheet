@@ -137,7 +137,9 @@ async function render() {
   if (!tabs.some(([t]) => t === tab)) tab = tabs[0]?.[0] || 'none';
   // One link for everyone: people with admin pages (Admin / Tester, or roles ticked on Setup › Roles and permissions)
   // get 🛠 Admin in the top bar; the admin pages have 📱 Staff app to come back
-  document.getElementById('adminBtn')?.classList.toggle('hidden', !(me?.role === 'admin' || ADMIN_AREAS.some(([x]) => canAdmin(me, x, org.details?.permissions))));
+  // 🛠 Admin: testers, and staff / managers / deputies ticked for admin pages on Setup › Roles and permissions (they see only those menus)
+  const limitedAdmin = me?.role !== 'admin' && ADMIN_AREAS.some(([x]) => canAdmin(me, x, org.details?.permissions));
+  document.getElementById('adminBtn')?.classList.toggle('hidden', !(me?.job_role === 'tester' || limitedAdmin));
   view.innerHTML = `
     <div class="tabs">
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}

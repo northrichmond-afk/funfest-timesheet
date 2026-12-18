@@ -152,7 +152,7 @@ async function boot() {
     return;
   }
   document.getElementById('who').textContent = state.me.email;
-  document.getElementById('appBtn')?.classList.remove('hidden');
+  document.getElementById('appBtn')?.classList.toggle('hidden', !(state.me?.job_role === 'tester' || state.limited));   // testers, and people here for their permitted menus only
   document.getElementById('nav').classList.remove('hidden');
   if (state.limited) {   // only the pages ticked for this role; no Dashboard, Staff, Admin menu or Status
     document.querySelectorAll('#nav > button[data-tab]').forEach(b => b.classList.toggle('hidden', !state.areas.includes(b.dataset.tab)));
