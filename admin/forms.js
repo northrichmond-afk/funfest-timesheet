@@ -1,4 +1,5 @@
-// Admin › Forms: staff suitability (safeguarding) declarations (accident forms are on Dashboard, next to Attending children).
+// Admin › Forms: All forms (a list of every form in the app with a button to open it), and staff suitability
+// (safeguarding) declarations (accident forms are on Dashboard, next to Attending children).
 // Declarations: who has / hasn't completed one this year, manager sign-off with any follow-on
 // action, a PDF, and filing it in iCloud Drive › FunFest › Staff › <person>.
 
@@ -11,8 +12,37 @@ import { SUIT_TITLE, SUIT_INTRO, SUIT_QUESTIONS, SUIT_STATEMENTS, suitabilityFor
 import { getRoot, permission } from './stafffiles.js';
 import { loadJsPDF, imageData } from './invoice.js';
 
-const FORM_TABS = [['suitability', 'Suitability declarations']];
-let formTab = 'suitability';
+const FORM_TABS = [['all', 'All forms'], ['suitability', 'Suitability declarations']];
+let formTab = 'all';
+
+// Every form in the app and where it lives: [title, what it is, who fills it in, [button label, target]]
+// target: [admin tab, sub-tab] opened with ctx.open, or 'suitability' (the tab next door)
+export const ALL_FORMS = [
+  ['Accident / incident / near miss form', 'Recorded by staff when a child, adult or member of staff is hurt; the parent reads and signs it at collection. Includes the manager and office-use part (Ofsted / RIDDOR, action taken).', 'Staff, then the parent and a manager', ['Open accident forms', ['today', 'accidents']]],
+  ['Body map', 'Part of the accident form: mark where the injury is on the body, head, hands or feet pictures.', 'Staff, on the accident form', ['Open accident forms', ['today', 'accidents']]],
+  ['Suitability declaration', 'The yearly safeguarding declaration every active member of staff signs in the staff app (Forms), checked and signed off by a manager.', 'Staff, then a manager', ['Open suitability declarations', 'suitability']],
+  ['Application for Employment', 'Filled in by applicants who sign in to the staff app; sent with 📄 Send application form on Employees › Pending.', 'Applicants', ['Open Employees › Pending', ['staff', 'pending']]],
+  ['Reference form', 'Each referee gets a private link to give a reference (or emails one, added with 📎 Add emailed reference); under 📋 Application & references.', 'Referees', ['Open Employees › Pending', ['staff', 'pending']]],
+  ['Staff details', 'Personal details, emergency contacts, DBS and certificates: filled in by each member of staff in the staff app (My details); see and correct them under Details & files.', 'Staff', ['Open Employees › Active', ['staff', 'active']]],
+  ['Attendance register', 'Children signed in and out with the parent’s signature (or by scanning the family’s QR code).', 'Staff and parents', ['Open Attending children', ['today', 'children']]],
+  ['SEND details', 'Details from parents of children with special needs or allergies, kept on the child’s booking (the SEND button).', 'Admins, from the parent’s reply', ['Open Attending children', ['today', 'children']]],
+];
+
+function allFormsPane(box, ctx) {
+  box.innerHTML = `<div class="card">
+    <h2>All forms</h2>
+    <p class="small muted">Every form in Fun Fest Hub and where to find it.</p>
+    <div class="table-wrap"><table>
+      <tr><th>Form</th><th>What it is</th><th>Filled in by</th><th></th></tr>
+      ${ALL_FORMS.map(([t, what, who, [label]], i) => `<tr><td><b>${esc(t)}</b></td><td class="small">${esc(what)}</td><td class="small">${esc(who)}</td>
+        <td><button type="button" data-form="${i}">${esc(label)}</button></td></tr>`).join('')}
+    </table></div></div>`;
+  box.querySelectorAll('[data-form]').forEach(b => b.onclick = () => {
+    const target = ALL_FORMS[+b.dataset.form][3][1];
+    if (target === 'suitability') { formTab = 'suitability'; return tabForms(ctx); }
+    ctx.open?.(...target);
+  });
+}
 let suitFilter = 'all';
 const canPick = () => typeof window.showDirectoryPicker === 'function';
 const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -25,6 +55,7 @@ export function tabForms(ctx) {
     <div id="formsPane"><p class="center muted">Loading…</p></div>`;
   view.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => { formTab = b.dataset.fm; tabForms(ctx); });
   const pane = view.querySelector('#formsPane');
+  if (formTab === 'all') return allFormsPane(pane, ctx);
   return suitabilityPane(pane, ctx);
 }
 
