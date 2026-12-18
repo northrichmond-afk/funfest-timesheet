@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accidentNameMatch, accidentsFor, accidentSignBlock } from '../shared/accidents.js';
+import { accidentNameMatch, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
 
 test('form names match the booked child loosely, like accident_name_match() in migration 058', () => {
   assert.ok(accidentNameMatch('Ava Patel', 'Ava Patel'));
@@ -30,4 +30,15 @@ test('the sign-out block shows each form and a read-it tick box', () => {
   assert.match(html, /name="accOk"/);
   assert.match(html, /Fell &lt;b&gt;over/);
   assert.match(accidentSignBlock([{ child_name: 'A B', occurred_at: '2026-12-14T09:00:00Z' }, { child_name: 'A B', occurred_at: '2026-12-14T10:00:00Z' }]), /2 accident forms/);
+});
+
+test('new accident form: booked children to pick from, and the picked child found again', () => {
+  const kids = [
+    { name: 'Sam Example', ageGroup: '5-7 Years' }, { name: 'Ava Test', ageGroup: '3-4 Years' }, { name: 'sam  example', ageGroup: '5-7 Years' },
+  ];
+  const c = childChoices(kids);
+  assert.deepEqual(c.map(x => x.name), ['Ava Test', 'sam  example']);
+  assert.equal(findChild(c, ' AVA test ').ageGroup, '3-4 Years');
+  assert.equal(findChild(c, 'Ava'), null);
+  assert.deepEqual(childChoices(null), []);
 });
