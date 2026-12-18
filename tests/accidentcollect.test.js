@@ -42,3 +42,30 @@ test('new accident form: booked children to pick from, and the picked child foun
   assert.equal(findChild(c, 'Ava'), null);
   assert.deepEqual(childChoices(null), []);
 });
+
+test('2021 accident form: the questions, read back from a form, and the rows the parent reads', async () => {
+  const { ACCIDENT_FIELDS, OFFICE_FIELDS, accidentFormHTML, officeFormHTML, readAccidentForm, accidentRows, officeRows } = await import('../shared/accidents.js');
+  const keys = ACCIDENT_FIELDS.map(f => f[0]);
+  for (const k of ['involved', 'child_name', 'date_of_birth', 'occurred_at', 'location', 'lead_up', 'what_happened', 'first_aid', 'head_monitoring', 'head_info_shared', 'witnesses']) assert.ok(keys.includes(k), k);
+  assert.ok(!keys.includes('injury') && !keys.includes('treated_by'));
+  const html = accidentFormHTML({ child_name: 'Sam Example', occurred_at: '2026-12-18T10:00:00Z' }, { clubs: false }) + officeFormHTML({ riddor_reportable: false });
+  assert.match(html, /<option selected>Child<\/option>/);
+  assert.match(html, /name="head_info_shared"/);
+  assert.match(html, /<option value="no" selected>No<\/option>/);
+  // a stand-in for the browser's FormData: the "form" is just its filled-in values
+  const saved = globalThis.FormData;
+  globalThis.FormData = class { constructor(v) { this.v = v; } has(k) { return k in this.v; } get(k) { return this.v[k] ?? null; } };
+  const filled = { involved: 'Child', child_name: 'Sam Example', occurred_at: '2026-12-18T10:00', date_of_birth: '', lead_up: 'Running', what_happened: 'Fell', head_info_shared: 'on', ofsted_reportable: 'yes', riddor_reportable: 'no' };
+  const row = readAccidentForm(filled), office = readAccidentForm(filled, OFFICE_FIELDS);
+  globalThis.FormData = saved;
+  assert.equal(row.involved, 'Child');
+  assert.equal(row.head_info_shared, true);
+  assert.equal(row.date_of_birth, null);
+  assert.equal(row.ofsted_reportable, undefined, 'office answers only come from the office list');
+  assert.equal(office.ofsted_reportable, true);
+  assert.equal(office.riddor_reportable, false);
+  const rows = Object.fromEntries(accidentRows({ child_name: 'Sam Example', occurred_at: '2026-12-18T10:00:00Z', lead_up: 'Running', what_happened: 'Fell', injury: 'Graze' }));
+  assert.equal(rows['Events leading up to it'], 'Running');
+  assert.equal(rows.Injury, 'Graze', 'older forms still show their injury answer');
+  assert.deepEqual(officeRows({ ofsted_reportable: false, office_action: 'RA updated' }), [['Reportable to Ofsted', 'No'], ['Action taken', 'RA updated']]);
+});
