@@ -49,7 +49,7 @@ export async function accidentsPane(box, ctx) {
       <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
     <td><div class="actions">
       <button data-aview="${a.id}">👁 View</button>
-      ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
+      ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-sedit="${a.id}" title="Correct the form (the parent's signature stays; the change is recorded)">Edit</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
     </div></td></tr>`;
   const root = canPick() ? await getAccRoot() : null;
   const toFile = (signed || []).filter(a => !a.pdf_synced_at).length;
@@ -80,6 +80,7 @@ export async function accidentsPane(box, ctx) {
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
   box.querySelectorAll('[data-aview]').forEach(b => b.onclick = () => viewAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.aview), again));
   box.querySelectorAll('[data-office]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.office), again));
+  box.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.sedit), again, { full: true }));
   box.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
     const a = signed.find(x => x.id === b.dataset.pdf);
     const doc = await accidentPdf(a, ctx);
@@ -101,10 +102,13 @@ const sigBox = (id, label, has) => `<div><div class="small" style="font-weight:6
 
 // Record / edit a form (the 2021 accident / incident / near miss form). A signed form opens with its answers fixed:
 // only the manager and office-use part can be added.
-function editAccident(ctx, a, done) {
-  const dlg = ctx.dlg, signed = !!a?.signed_at;
+// full: a signed form opened with Edit (all its answers can be corrected; the parent's signature stays and the change
+// is recorded). Without it a signed form opens for the manager / office-use part only.
+function editAccident(ctx, a, done, { full = false } = {}) {
+  const dlg = ctx.dlg, wasSigned = !!a?.signed_at, signed = wasSigned && !full;
   dlg.innerHTML = `<form class="stack" style="min-width:min(640px,100%)">
     <h2>${signed ? `Office use: ${esc(a.child_name)}` : a ? 'Edit accident / incident form' : 'Record an accident / incident / near miss'}</h2>
+    ${wasSigned && full ? `<div class="msg warn small">The parent signed this form on ${esc(fmtWhen(a.signed_at))}. Their signature stays; the form will show that it was edited after they signed, by you, today.</div>` : ''}
     <p class="small muted">Please refer to the accident / incident policy and critical incident policy, and follow all procedures.</p>
     ${signed ? accidentViewHTML(a) : `${accidentFormHTML(a || { club: defaultClub(CLUB_OPTIONS.map(([k]) => k)), witnesses: ctx.me?.name })}
       ${sigBox('sgStaff', 'Staff / witness signature', !!a?.staff_signature)}`}
@@ -115,7 +119,7 @@ function editAccident(ctx, a, done) {
     </fieldset>
     <div class="msgs"></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save</button>
-      ${a && !signed ? '<button type="button" class="danger" id="accDel">Delete</button>' : ''}
+      ${a && !wasSigned ? '<button type="button" class="danger" id="accDel">Delete</button>' : ''}
       <button type="button" id="accX">Cancel</button></div></form>`;
   dlg.style.maxWidth = '760px';
   dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true });
@@ -130,11 +134,11 @@ function editAccident(ctx, a, done) {
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
     if (pads.sgStaff && !pads.sgStaff.isEmpty()) row.staff_signature = pads.sgStaff.toDataURL();
     if (!pads.sgMgr.isEmpty()) row.manager_signature = pads.sgMgr.toDataURL();
-    if (signed) row.pdf_synced_at = null;   // file the PDF again with the manager / office-use part
+    if (wasSigned) row.pdf_synced_at = null;   // file the PDF again with the changes
     const { error } = a ? await sb.from('accident_reports').update(row).eq('id', a.id) : await sb.from('accident_reports').insert(row);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     dlg.close(); toast('Saved');
-    if (signed) await fileSigned(ctx, false);
+    if (wasSigned) await fileSigned(ctx, false);
     done();
   };
   dlg.querySelector('#accDel')?.addEventListener('click', async () => {
@@ -184,7 +188,8 @@ function viewAccident(ctx, a, done) {
   dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(640px,100%)">
     <h2>Accident / incident form: ${esc(a.child_name)}</h2>
     <p class="small muted">${esc(clubLabel(a.club))} · recorded by ${esc(ctx.staffName(a.reported_by))}${a.created_at ? ` on ${esc(fmtWhen(a.created_at))}` : ''}
-      ${signed ? ' · <span class="pill ok">signed by the parent</span>' : ' · <span class="pill warn">waiting for the parent’s signature</span>'}</p>
+      ${signed ? ' · <span class="pill ok">signed by the parent</span>' : ' · <span class="pill warn">waiting for the parent’s signature</span>'}
+      ${a.edited_after_signing_at ? ` · <span class="pill warn">edited after the parent signed, by ${esc(ctx.staffName(a.edited_after_signing_by))} on ${esc(fmtWhen(a.edited_after_signing_at))}</span>` : ''}</p>
     ${accidentViewHTML(a)}
     ${sig('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at)}
     ${signed ? `${a.parent_comments ? `<p class="small"><b>Parent’s comments:</b> ${esc(a.parent_comments)}</p>` : ''}${sig('Parent', a.parent_name, a.parent_signature, a.signed_at)}` : ''}
@@ -192,7 +197,7 @@ function viewAccident(ctx, a, done) {
       ${office.length ? `<table class="small">${office.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join('')}</table>` : ''}
       ${sig('Manager', a.manager_name, a.manager_signature, a.manager_signed_at)}` : ''}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-      ${signed ? '<button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
+      ${signed ? '<button type="button" id="avSEdit">Edit</button><button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
       <button type="button" id="avPdf">🖨 PDF</button><button value="close">Close</button></div>
   </form>`;
   dlg.style.maxWidth = '760px';
@@ -201,6 +206,7 @@ function viewAccident(ctx, a, done) {
   dlg.querySelector('#avSign')?.addEventListener('click', () => { dlg.close(); signAccident(ctx, a, done); });
   dlg.querySelector('#avEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avOffice')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
+  dlg.querySelector('#avSEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done, { full: true }); });
   dlg.querySelector('#avPdf').onclick = async () => { const doc = await accidentPdf(a, ctx); window.open(doc.output('bloburl'), '_blank'); };
 }
 
@@ -309,6 +315,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
   if (a.parent_comments) { const c = doc.splitTextToSize(`Parent’s comments: ${a.parent_comments}`, R - L); room(c.length * 5 + 2); doc.text(c, L, y); y += c.length * 5 + 2; }
   signature('Parent', a.parent_name, a.parent_signature, a.signed_at);
   if (a.witnessed_by) { room(8); doc.setFontSize(9.5); doc.setTextColor(...GREY); doc.text(`Signed in the presence of ${ctx.staffName(a.witnessed_by)}`, L, y); y += 8; }
+  if (a.edited_after_signing_at) { room(8); doc.setFontSize(9.5); doc.setTextColor(...PINK); doc.text(`Edited after the parent signed, by ${ctx.staffName(a.edited_after_signing_by)} on ${fmtWhen(a.edited_after_signing_at)}`, L, y); y += 8; }
   heading('Manager and office use');
   table(officeRows(a).filter(([k]) => k !== 'Manager'));
   y += 4;
