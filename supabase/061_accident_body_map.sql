@@ -1,6 +1,7 @@
 -- Fun Fest Hub — migration 061: body map on accident forms
 -- Run once in Supabase (after 060): SQL Editor → New query → paste → Run. Safe to run again.
--- The injured areas marked on the form's front / back outline: [{x, y}] in the picture's units (shared/bodymap.js).
+-- The injured areas marked on the pictures of Fun Fest's Body Map form (body, head, hands, palms, feet):
+-- [{v: picture, x, y}] in that picture's pixels (shared/bodymap.js).
 alter table accident_reports add column if not exists body_map jsonb not null default '[]'::jsonb;
 
 -- What the parent reads at collection in the staff app: children's forms, without signatures or the office-use part

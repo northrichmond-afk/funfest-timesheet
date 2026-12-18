@@ -5,7 +5,7 @@
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap } from '../shared/accidents.js';
-import { bodyMapPng, cleanMarks } from '../shared/bodymap.js';
+import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -288,8 +288,17 @@ export async function accidentPdf(a, ctx, deps = {}) {
   table(accidentRows({ ...a, child_name: String(a.child_name || '').toUpperCase() }));
   const marks = cleanMarks(a.body_map);
   if (marks.length) {
-    const png = deps.bodyMap || await bodyMapPng(marks).catch(() => null);
-    if (png) { room(72); y += 2; doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...GREY); doc.text(`Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)`, L, y); y += 3; doc.addImage(png, 'PNG', L, y, 112, 84); y += 90; }
+    const pics = deps.bodyMap || await bodyMapPngs(marks).catch(() => []);
+    heading(`Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)`);
+    for (const p of pics) {
+      const w = 120, h = w * p.h / p.w;
+      room(h + 14);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...GREY); doc.text(p.title, L, y); y += 2;
+      doc.addImage(p.png, 'PNG', L, y, w, h); y += h + 4;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+      p.parts.forEach((t, i) => doc.text(t, L + w * (i + 0.5) / p.parts.length, y, { align: 'center' }));
+      y += 7;
+    }
   }
   heading('Staff / witness');
   signature('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at);

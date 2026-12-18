@@ -3,7 +3,7 @@
 // iCloud › FunFest › Accidents.
 
 import { esc } from './ui.js';
-import { bodyMapSVG, cleanMarks } from './bodymap.js';
+import { bodyMapHTML, cleanMarks } from './bodymap.js';
 
 // [[slug, label]], filled from the clubs table by loadClubs() (shared/clubs.js)
 export const CLUB_OPTIONS = [];
@@ -60,7 +60,7 @@ function fieldHTML([k, label, type, x = {}], r) {
     const m = cleanMarks(v);
     return `<div class="bodymap-field"><div class="small" style="font-weight:600">${esc(label)}</div>
       <input type="hidden" name="${k}" value="${esc(JSON.stringify(m))}">
-      <div class="bm-preview">${m.length ? bodyMapSVG(m, { width: '260' }) : '<span class="small muted">No areas marked.</span>'}</div>
+      <div class="bm-preview">${m.length ? bodyMapHTML(m, { width: '220' }) : '<span class="small muted">No areas marked.</span>'}</div>
       <button type="button" data-bodymap="${k}">🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}</button></div>`;
   }
   const list = x.list ? ` list="dl_${k}"` : '';
@@ -118,7 +118,7 @@ export const officeRows = r => [
 export function accidentViewHTML(r) {
   const rows = accidentRows(r);
   const marks = cleanMarks(r.body_map);
-  const map = marks.length ? `<div style="margin-top:.4rem"><div class="small" style="font-weight:600">Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)</div>${bodyMapSVG(marks, { width: '320' })}</div>` : '';
+  const map = marks.length ? `<div style="margin-top:.4rem"><div class="small" style="font-weight:600">Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)</div><div>${bodyMapHTML(marks, { width: '300' })}</div></div>` : '';
   return `<table class="small">${rows.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v || '—')}</td></tr>`).join('')}</table>${map}`;
 }
 
@@ -178,7 +178,7 @@ export function wireBodyMap(form) {
     const m = await editBodyMap(cur);
     if (!m) return;
     input.value = JSON.stringify(m);
-    b.closest('.bodymap-field').querySelector('.bm-preview').innerHTML = m.length ? bodyMapSVG(m, { width: '260' }) : '<span class="small muted">No areas marked.</span>';
+    b.closest('.bodymap-field').querySelector('.bm-preview').innerHTML = m.length ? bodyMapHTML(m, { width: '220' }) : '<span class="small muted">No areas marked.</span>';
     b.textContent = `🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}`;
   });
 }
