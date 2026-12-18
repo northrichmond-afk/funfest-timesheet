@@ -3,6 +3,7 @@
 // iCloud › FunFest › Accidents.
 
 import { esc } from './ui.js';
+import { bodyMapHTML, cleanMarks } from './bodymap.js';
 
 // [[slug, label]], filled from the clubs table by loadClubs() (shared/clubs.js)
 export const CLUB_OPTIONS = [];
@@ -27,6 +28,7 @@ export const ACCIDENT_FIELDS = [
   ['location', 'Place the incident occurred', 'text', { placeholder: 'e.g. playground, hall, toilets' }],
   ['lead_up', 'Explain fully the events leading up to the incident', 'textarea', { required: true, rows: 3 }],
   ['what_happened', 'Details of the accident / incident, including details of any injury (attach a body map if needed)', 'textarea', { required: true, rows: 4 }],
+  ['body_map', 'Body map: mark where the injury is', 'bodymap'],
   ['first_aid', 'First aid provided (please explain)', 'textarea', { rows: 3, placeholder: 'e.g. cleaned with water, plaster applied, ice pack 10 min' }],
   ['head_monitoring', 'If a monitoring form was used, explain why (it must be used for head bumps, and the information shared with parents)', 'textarea', { rows: 2 }],
   ['head_info_shared', 'The NHS head injury information has been shared with the parent', 'checkbox', { help: HEAD_INJURY_URL }],
@@ -54,6 +56,13 @@ function fieldHTML([k, label, type, x = {}], r) {
   if (type === 'select') return `<label>${esc(label)}<select name="${k}">${x.blank === false ? '' : '<option value="">—</option>'}${x.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
   if (type === 'yesno') return `<label>${esc(label)}<select name="${k}"><option value="">—</option><option value="yes" ${v === true ? 'selected' : ''}>Yes</option><option value="no" ${v === false ? 'selected' : ''}>No</option></select></label>`;
   if (type === 'checkbox') return `<label class="check"><input type="checkbox" name="${k}" ${v === true ? 'checked' : ''}> <span>${esc(label)}${x.help ? ` (<a href="${esc(x.help)}" target="_blank" rel="noopener">NHS: minor head injury</a>)` : ''}</span></label>`;
+  if (type === 'bodymap') {
+    const m = cleanMarks(v);
+    return `<div class="bodymap-field"><div class="small" style="font-weight:600">${esc(label)}</div>
+      <input type="hidden" name="${k}" value="${esc(JSON.stringify(m))}">
+      <div class="bm-preview">${m.length ? bodyMapHTML(m, { width: '220' }) : '<span class="small muted">No areas marked.</span>'}</div>
+      <button type="button" data-bodymap="${k}">🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}</button></div>`;
+  }
   const list = x.list ? ` list="dl_${k}"` : '';
   return `<label>${esc(label)}<input type="${type}" name="${k}" value="${esc(v)}"${req}${list} placeholder="${esc(x.placeholder || '')}">${x.list ? `<datalist id="dl_${k}">${x.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}</label>`;
 }
@@ -73,6 +82,7 @@ export function readAccidentForm(form, fields = ACCIDENT_FIELDS) {
   for (const [k, , type] of fields) {
     const v = String(f.get(k) ?? '').trim();
     if (type === 'checkbox') row[k] = f.has(k);
+    else if (type === 'bodymap') { try { row[k] = cleanMarks(JSON.parse(v || '[]')); } catch { row[k] = []; } }
     else if (type === 'yesno') row[k] = v === 'yes' ? true : v === 'no' ? false : null;
     else row[k] = k === 'occurred_at' ? (v ? new Date(v).toISOString() : null) : (v || null);
   }
@@ -107,7 +117,9 @@ export const officeRows = r => [
 // Read-only summary (what the parent reads before signing)
 export function accidentViewHTML(r) {
   const rows = accidentRows(r);
-  return `<table class="small">${rows.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v || '—')}</td></tr>`).join('')}</table>`;
+  const marks = cleanMarks(r.body_map);
+  const map = marks.length ? `<div style="margin-top:.4rem"><div class="small" style="font-weight:600">Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)</div><div>${bodyMapHTML(marks, { width: '300' })}</div></div>` : '';
+  return `<table class="small">${rows.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v || '—')}</td></tr>`).join('')}</table>${map}`;
 }
 
 // "Accident - Sam Example - 2026-11-21 1015.pdf" in "2026-11"
@@ -155,3 +167,18 @@ export const childChoices = kids => [...new Map((kids || []).map(k => [accidentN
   .sort((a, b) => a.name.localeCompare(b.name));
 /** The booked child whose name is exactly what was typed (case and spaces ignored), else null. */
 export const findChild = (choices, typed) => (choices || []).find(c => accidentNameKey(c.name) === accidentNameKey(typed)) || null;
+
+/** Wires the form's "Mark on the body map" button: opens the map, keeps the marks in the hidden field, redraws the preview. */
+export function wireBodyMap(form) {
+  form.querySelectorAll('[data-bodymap]').forEach(b => b.onclick = async () => {
+    const { editBodyMap } = await import('./bodymap.js');
+    const input = form.querySelector(`[name=${b.dataset.bodymap}]`);
+    let cur = [];
+    try { cur = JSON.parse(input.value || '[]'); } catch { cur = []; }
+    const m = await editBodyMap(cur);
+    if (!m) return;
+    input.value = JSON.stringify(m);
+    b.closest('.bodymap-field').querySelector('.bm-preview').innerHTML = m.length ? bodyMapHTML(m, { width: '220' }) : '<span class="small muted">No areas marked.</span>';
+    b.textContent = `🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}`;
+  });
+}

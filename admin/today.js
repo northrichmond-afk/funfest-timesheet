@@ -4,7 +4,8 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap } from '../shared/accidents.js';
+import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -123,7 +124,7 @@ function editAccident(ctx, a, done) {
   const pads = Object.fromEntries([...form.querySelectorAll('canvas')].map(c => [c.id, signaturePad(c)]));
   form.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
   dlg.querySelector('#accX').onclick = () => dlg.close();
-  if (!signed) pickFromBooked(form);
+  if (!signed) { pickFromBooked(form); wireBodyMap(form); }
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
@@ -285,6 +286,20 @@ export async function accidentPdf(a, ctx, deps = {}) {
   doc.setFontSize(9.5); doc.setTextColor(...GREY);
   doc.text(`Form date: ${fmtWhen(a.created_at || a.occurred_at)} · Recorded by ${ctx.staffName(a.reported_by)}`, L, y); y += 8;
   table(accidentRows({ ...a, child_name: String(a.child_name || '').toUpperCase() }));
+  const marks = cleanMarks(a.body_map);
+  if (marks.length) {
+    const pics = deps.bodyMap || await bodyMapPngs(marks).catch(() => []);
+    heading(`Body map (${marks.length} area${marks.length === 1 ? '' : 's'} marked)`);
+    for (const p of pics) {
+      const w = 120, h = w * p.h / p.w;
+      room(h + 14);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...GREY); doc.text(p.title, L, y); y += 2;
+      doc.addImage(p.png, 'PNG', L, y, w, h); y += h + 4;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+      p.parts.forEach((t, i) => doc.text(t, L + w * (i + 0.5) / p.parts.length, y, { align: 'center' }));
+      y += 7;
+    }
+  }
   heading('Staff / witness');
   signature('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at);
   heading('Parent / carer');
