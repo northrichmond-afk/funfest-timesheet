@@ -231,9 +231,13 @@ async function clockAction(action, btn) {
   try {
     pos = await getPosition();
   } catch (e) {
-    btn.disabled = false;
-    out.innerHTML = `<div class="msg bad">${esc(locationErrorText(e))}</div>`;
-    return;
+    // a tester can end a shift anywhere, even when the phone can't find its location (migration 059 doesn't flag it)
+    if (!(action === 'clock_out' && me?.job_role === 'tester')) {
+      btn.disabled = false;
+      out.innerHTML = `<div class="msg bad">${esc(locationErrorText(e))}</div>`;
+      return;
+    }
+    pos = { coords: { latitude: null, longitude: null, accuracy: null } };
   }
   const args = { p_lat: pos.coords.latitude, p_lng: pos.coords.longitude,
                  p_accuracy: pos.coords.accuracy, p_client_time: new Date().toISOString() };
