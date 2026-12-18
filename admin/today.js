@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -103,6 +103,7 @@ function editAccident(ctx, a, done) {
   dlg.showModal();
   const form = dlg.querySelector('form');
   dlg.querySelector('#accX').onclick = () => dlg.close();
+  pickFromBooked(form);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = readAccidentForm(form);
@@ -115,6 +116,37 @@ function editAccident(ctx, a, done) {
     const { error } = await sb.from('accident_reports').delete().eq('id', a.id);
     dlg.close(); toast(error ? error.message : 'Deleted'); done();
   });
+}
+
+// Child's name: type to search the children booked that day at the club (the accident's date, else today);
+// picking one fills the age group. Any name can still be typed.
+function pickFromBooked(form) {
+  const name = form.querySelector('[name=child_name]'), group = form.querySelector('[name=child_age_group]');
+  const clubSel = form.querySelector('[name=club]'), when = form.querySelector('[name=occurred_at]');
+  const list = document.createElement('datalist'); list.id = 'dl_child_name_booked';
+  const hint = document.createElement('div'); hint.className = 'small muted';
+  name.setAttribute('list', list.id); name.setAttribute('autocomplete', 'off');
+  name.after(list); name.closest('label').after(hint);
+  let choices = [], ask = 0;
+  const load = async () => {
+    const club = clubSel?.value || reg.club, day = (when?.value || '').slice(0, 10) || isoDay(), n = ++ask;
+    if (!club) return;
+    hint.textContent = 'Finding the children booked that day…';
+    try {
+      const kids = await bookedChildren(club, day);
+      if (n !== ask) return;
+      choices = childChoices(kids);
+      list.innerHTML = choices.map(c => `<option value="${esc(c.name)}">${esc(c.ageGroup)}</option>`).join('');
+      hint.textContent = choices.length ? `${choices.length} children booked ${day === isoDay() ? 'today' : 'that day'}: start typing a name to pick one.` : `No children booked ${day === isoDay() ? 'today' : 'that day'} at this club.`;
+    } catch (e) { if (n === ask) hint.textContent = `Couldn't load the booked children: ${e.message}`; }
+  };
+  name.addEventListener('input', () => {
+    const c = findChild(choices, name.value);
+    if (c && c.ageGroup && !group.value) group.value = c.ageGroup;
+  });
+  clubSel?.addEventListener('change', load);
+  when?.addEventListener('change', load);
+  load();
 }
 
 function signAccident(ctx, a, done) {

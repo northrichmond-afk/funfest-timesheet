@@ -107,3 +107,10 @@ export function accidentSignBlock(forms) {
     <label class="check"><input type="checkbox" name="accOk"> <span>I have been told about ${n === 1 ? 'this accident' : 'these accidents'} and have read the ${n === 1 ? 'report' : 'reports'}.</span></label>
   </div>`;
 }
+
+// ── Picking the child on a new accident form from the day's booked children ──
+/** Children booked that day as {name, ageGroup}, by name (pure, tested). */
+export const childChoices = kids => [...new Map((kids || []).map(k => [accidentNameKey(k.name), { name: k.name, ageGroup: k.ageGroup || '' }])).values()]
+  .sort((a, b) => a.name.localeCompare(b.name));
+/** The booked child whose name is exactly what was typed (case and spaces ignored), else null. */
+export const findChild = (choices, typed) => (choices || []).find(c => accidentNameKey(c.name) === accidentNameKey(typed)) || null;
