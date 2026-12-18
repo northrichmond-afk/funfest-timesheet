@@ -381,7 +381,7 @@ async function todayShifts() {
       ${found.length ? `<div class="table-wrap"><table>
         <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Venue</th><th>Status</th><th>${isToday ? 'Today' : esc(dayLabel(d))}</th><th></th></tr>
         ${found.map(s => `<tr>
-          <td><strong>${esc(s.name)}</strong>${jobRole(s) !== 'staff' ? ` <span class="pill info">${roleLabel(jobRole(s))}</span>` : ''}</td>
+          <td><strong>${esc(s.name)}</strong>${jobRole(s) !== 'play_worker' ? ` <span class="pill info">${roleLabel(jobRole(s))}</span>` : ''}</td>
           <td class="small">${esc(s.email)}</td>
           <td class="small">${s.phone ? `<a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a>` : ''}</td>
           <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td>

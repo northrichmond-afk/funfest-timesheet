@@ -32,6 +32,6 @@ export function setRoleTitle(person) {
   if (!el) return;
   if (!person) { el.textContent = ''; return; }
   const first = (person.name || '').trim().split(/\s+/)[0];
-  el.textContent = roleLabel(jobRole(person)) + (first ? ` · ${first}` : '');   // Staff, Manager, Deputy Manager, Admin, Tester
+  el.textContent = roleLabel(jobRole(person)) + (first ? ` · ${first}` : '');   // Play Worker, Play Leader, Manager, Deputy Manager, Admin, Tester
   el.title = `Signed in as ${person.name || ''} (${person.email || ''})`;
 }
