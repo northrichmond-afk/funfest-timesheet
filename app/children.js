@@ -144,7 +144,7 @@ function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
   const save = async sig => {
     try {
       if (acc.length && sig) {
-        await rpc('staff_sign_accidents', { p_club: club, p_ids: acc.map(a => a.id), p_parent: who(), p_signature: sig });
+        await rpc('staff_sign_accidents', { p_club: club, p_ids: acc.map(a => a.id), p_parent: who(), p_signature: sig, p_comments: dlg.querySelector('[name=accComments]')?.value.trim() || null });
         toast(`Accident form${acc.length === 1 ? '' : 's'} signed ✓`);
       }
       if (code) await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });

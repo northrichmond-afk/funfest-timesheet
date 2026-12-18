@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild } from '../shared/accidents.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
@@ -47,7 +47,7 @@ export async function accidentsPane(box, ctx) {
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>
       <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
     <td><div class="actions">
-      ${signedList ? `<button data-pdf="${a.id}">PDF</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
+      ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
     </div></td></tr>`;
   const root = canPick() ? await getAccRoot() : null;
   const toFile = (signed || []).filter(a => !a.pdf_synced_at).length;
@@ -59,7 +59,7 @@ export async function accidentsPane(box, ctx) {
       </div>
       <p class="small muted">When the parent collects their child, open the form, let them read it, and ask them to sign on the screen.</p>
       ${(unsigned || []).length ? `<div class="table-wrap"><table>
-        <tr><th>Child</th><th>Club</th><th>When</th><th>Injury</th><th>Recorded by</th><th></th></tr>
+        <tr><th>Child</th><th>Club</th><th>When</th><th>Details</th><th>Recorded by</th><th></th></tr>
         ${unsigned.map(a => row(a, false)).join('')}</table></div>` : '<p>✅ No forms waiting to be signed.</p>'}
     </div>
     <div class="card">
@@ -69,13 +69,14 @@ export async function accidentsPane(box, ctx) {
         : 'Choose your club’s folder (or an <b>Accidents</b> folder inside it) once, to file signed PDFs automatically.'}
         ${canPick() ? `<button id="accFolder" class="small">${root ? 'Change folder…' : 'Choose folder…'}</button> ${root && toFile ? '<button id="accFile" class="small primary">File now</button>' : ''}` : ''}</p>
       ${(signed || []).length ? `<div class="table-wrap"><table>
-        <tr><th>Child</th><th>Club</th><th>When</th><th>Injury</th><th>Recorded by</th><th>Signed by</th><th>iCloud</th><th></th></tr>
+        <tr><th>Child</th><th>Club</th><th>When</th><th>Details</th><th>Recorded by</th><th>Signed by</th><th>iCloud</th><th></th></tr>
         ${signed.map(a => row(a, true)).join('')}</table></div>` : '<p class="muted small">None.</p>'}
     </div>`;
   const again = () => accidentsPane(box, ctx);
   box.querySelector('#accAdd').onclick = () => editAccident(ctx, null, again);
   box.querySelectorAll('[data-aedit]').forEach(b => b.onclick = () => editAccident(ctx, unsigned.find(a => a.id === b.dataset.aedit), again));
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
+  box.querySelectorAll('[data-office]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.office), again));
   box.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
     const a = signed.find(x => x.id === b.dataset.pdf);
     const doc = await accidentPdf(a, ctx);
@@ -91,25 +92,47 @@ export async function accidentsPane(box, ctx) {
 }
 let accAutoTried = false;
 
+const sigBox = (id, label, has) => `<div><div class="small" style="font-weight:600;margin-bottom:.3rem">${label}${has ? ' <span class="pill ok">signed</span> <span class="small muted">(sign again below to replace it)</span>' : ''}</div>
+  <canvas id="${id}" style="width:100%;height:140px;border:1.5px dashed var(--line);border-radius:10px;background:#fff"></canvas>
+  <button type="button" class="small" data-clear="${id}">Clear</button></div>`;
+
+// Record / edit a form (the 2021 accident / incident / near miss form). A signed form opens with its answers fixed:
+// only the manager and office-use part can be added.
 function editAccident(ctx, a, done) {
-  const dlg = ctx.dlg;
-  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
-    <h2>${a ? 'Edit accident form' : 'Record an accident'}</h2>
-    ${accidentFormHTML(a || { club: defaultClub(CLUB_OPTIONS.map(([k]) => k)), parent_informed_how: 'At collection', treated_by: ctx.me?.name })}
+  const dlg = ctx.dlg, signed = !!a?.signed_at;
+  dlg.innerHTML = `<form class="stack" style="min-width:min(640px,100%)">
+    <h2>${signed ? `Office use: ${esc(a.child_name)}` : a ? 'Edit accident / incident form' : 'Record an accident / incident / near miss'}</h2>
+    <p class="small muted">Please refer to the accident / incident policy and critical incident policy, and follow all procedures.</p>
+    ${signed ? accidentViewHTML(a) : `${accidentFormHTML(a || { club: defaultClub(CLUB_OPTIONS.map(([k]) => k)), witnesses: ctx.me?.name })}
+      ${sigBox('sgStaff', 'Staff / witness signature', !!a?.staff_signature)}`}
+    <fieldset class="stack" style="border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem">
+      <legend class="small" style="font-weight:600">Manager and office use</legend>
+      ${officeFormHTML(a || {})}
+      ${sigBox('sgMgr', 'Manager signature', !!a?.manager_signature)}
+    </fieldset>
     <div class="msgs"></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save</button>
-      ${a ? '<button type="button" class="danger" id="accDel">Delete</button>' : ''}
+      ${a && !signed ? '<button type="button" class="danger" id="accDel">Delete</button>' : ''}
       <button type="button" id="accX">Cancel</button></div></form>`;
+  dlg.style.maxWidth = '760px';
+  dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true });
   dlg.showModal();
   const form = dlg.querySelector('form');
+  const pads = Object.fromEntries([...form.querySelectorAll('canvas')].map(c => [c.id, signaturePad(c)]));
+  form.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
   dlg.querySelector('#accX').onclick = () => dlg.close();
-  pickFromBooked(form);
+  if (!signed) pickFromBooked(form);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
-    const row = readAccidentForm(form);
+    const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
+    if (pads.sgStaff && !pads.sgStaff.isEmpty()) row.staff_signature = pads.sgStaff.toDataURL();
+    if (!pads.sgMgr.isEmpty()) row.manager_signature = pads.sgMgr.toDataURL();
+    if (signed) row.pdf_synced_at = null;   // file the PDF again with the manager / office-use part
     const { error } = a ? await sb.from('accident_reports').update(row).eq('id', a.id) : await sb.from('accident_reports').insert(row);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
-    dlg.close(); toast('Saved'); done();
+    dlg.close(); toast('Saved');
+    if (signed) await fileSigned(ctx, false);
+    done();
   };
   dlg.querySelector('#accDel')?.addEventListener('click', async () => {
     if (!window.confirm(`Delete the accident form for ${a.child_name}?`)) return; // eslint-disable-line no-alert
@@ -156,6 +179,7 @@ function signAccident(ctx, a, done) {
     <p class="small muted">${esc(clubLabel(a.club))} · recorded by ${esc(ctx.staffName(a.reported_by))}</p>
     ${accidentViewHTML(a)}
     <label>Parent / carer name<input name="parent_name" required autocomplete="off"></label>
+    <label>Parent’s comments (optional)<textarea name="parent_comments" rows="2"></textarea></label>
     <label class="check"><input type="checkbox" name="ok" required> <span>I have been told about this accident and have read this report.</span></label>
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">Signature</div>
       <canvas id="sig" style="width:100%;height:180px;border:1.5px dashed var(--line);border-radius:10px;background:#fff"></canvas>
@@ -175,6 +199,7 @@ function signAccident(ctx, a, done) {
     if (pad2.isEmpty()) { form.querySelector('.msgs').innerHTML = '<div class="msg bad">Please sign in the box.</div>'; return; }
     const { error } = await sb.from('accident_reports').update({
       parent_name: form.querySelector('[name=parent_name]').value.trim(), parent_signature: pad2.toDataURL(), witnessed_by: ctx.me?.id || null,
+      parent_comments: form.querySelector('[name=parent_comments]').value.trim() || null,
     }).eq('id', a.id);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     dlg.close();
@@ -192,44 +217,57 @@ export async function accidentPdf(a, ctx, deps = {}) {
   const logo = deps.logo || await imageData(new URL('../shared/brand/fun-fest-logo.png', import.meta.url).href);
   const club = CLUBS[a.club] || Object.values(CLUBS)[0] || {};
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
-  const L = 18, R = 192, LW = 52;
+  const L = 18, R = 192, LW = 58, BOTTOM = 278;
+  const footer = () => { doc.setFontSize(8); doc.setTextColor(...GREY); doc.text(`${club.company || ''} · Company Registration Number ${club.companyNo || ''}`, 105, 288, { align: 'center' }); };
   doc.addImage(logo, 'PNG', L, 10, 30, 22);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...PINK);
-  doc.text('Accident / Injury Report', L + 36, 19);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...PINK);
+  doc.text('Accident / Incident / Near Miss Form', L + 36, 19);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...INK);
-  doc.text(`${club.name} · ${club.premises}`, L + 36, 25);
-  doc.text(`Ofsted Registration No: ${club.ofsted}`, L + 36, 30);
+  doc.text(`${club.name || ''} · ${club.premises || ''}`, L + 36, 25);
+  doc.text(`Ofsted Registration No: ${club.ofsted || ''}`, L + 36, 30);
   doc.setDrawColor(...PINK); doc.setLineWidth(0.5); doc.line(L, 36, R, 36);
   let y = 45;
-  const rows = [
-    ['Child', a.child_name + (a.child_age_group ? ` (${a.child_age_group})` : '')],
-    ['Date and time', fmtWhen(a.occurred_at)],
-    ['Where', a.location], ['What happened', a.what_happened], ['Injury', a.injury],
-    ['First aid / action taken', a.first_aid], ['Treated by', a.treated_by], ['Witnesses', a.witnesses],
-    ['Recorded by', ctx.staffName(a.reported_by)], ['Parent told', a.parent_informed_how],
-  ];
-  for (const [k, v] of rows) {
-    doc.setFontSize(10.5);
-    const val = doc.splitTextToSize(String(v || '—'), R - L - LW);
-    const h = val.length * 5 + 2.5;
-    doc.setDrawColor(231, 227, 236); doc.setLineWidth(0.2); doc.line(L, y - 4, R, y - 4);
-    doc.setFont('helvetica', 'bold'); doc.setTextColor(...GREY); doc.text(k, L, y);
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(...INK); doc.text(val, L + LW, y);
-    y += h;
-  }
-  y += 6;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...PURPLE);
-  doc.text('Parent / carer', L, y); y += 7;
+  const room = h => { if (y + h > BOTTOM) { footer(); doc.addPage(); y = 20; } };
+  const table = rows => {
+    for (const [k, v] of rows) {
+      doc.setFontSize(10.5);
+      const val = doc.splitTextToSize(String(v || '—'), R - L - LW);
+      const key = doc.splitTextToSize(k, LW - 4);
+      const h = Math.max(val.length, key.length) * 5 + 2.5;
+      room(h);
+      doc.setDrawColor(231, 227, 236); doc.setLineWidth(0.2); doc.line(L, y - 4, R, y - 4);
+      doc.setFont('helvetica', 'bold'); doc.setTextColor(...GREY); doc.text(key, L, y);
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(...INK); doc.text(val, L + LW, y);
+      y += h;
+    }
+  };
+  const heading = t => { room(14); y += 4; doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...PURPLE); doc.text(t, L, y); y += 7; };
+  const signature = (label, name, img, when) => {
+    room(44);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...INK);
+    doc.text(`${label}: ${(name || '').toUpperCase()}`, L, y);
+    doc.text(`Date: ${when ? fmtWhen(when) : ''}`, L + 95, y); y += 4;
+    if (img) doc.addImage(img, 'PNG', L, y, 80, 28);
+    doc.setDrawColor(...GREY); doc.line(L, y + 29, L + 80, y + 29);
+    y += 36;
+  };
+  doc.setFontSize(9.5); doc.setTextColor(...GREY);
+  doc.text(`Form date: ${fmtWhen(a.created_at || a.occurred_at)} · Recorded by ${ctx.staffName(a.reported_by)}`, L, y); y += 8;
+  table(accidentRows({ ...a, child_name: String(a.child_name || '').toUpperCase() }));
+  heading('Staff / witness');
+  signature('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at);
+  heading('Parent / carer');
+  room(16);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...INK);
-  doc.text('I have been told about this accident and have read this report.', L, y); y += 7;
-  doc.text(`Name: ${a.parent_name || ''}`, L, y);
-  doc.text(`Signed: ${a.signed_at ? fmtWhen(a.signed_at) : ''}`, L + 95, y); y += 4;
-  if (a.parent_signature) { doc.addImage(a.parent_signature, 'PNG', L, y, 80, 28); }
-  doc.setDrawColor(...GREY); doc.line(L, y + 29, L + 80, y + 29);
-  y += 36;
-  if (a.witnessed_by) { doc.setFontSize(9.5); doc.setTextColor(...GREY); doc.text(`Signed in the presence of ${ctx.staffName(a.witnessed_by)}`, L, y); }
-  doc.setFontSize(8); doc.setTextColor(...GREY);
-  doc.text(`${club.company} · Company Registration Number ${club.companyNo}`, 105, 288, { align: 'center' });
+  doc.text('I have been told about this accident / incident and have read this report.', L, y); y += 6;
+  if (a.parent_comments) { const c = doc.splitTextToSize(`Parent’s comments: ${a.parent_comments}`, R - L); room(c.length * 5 + 2); doc.text(c, L, y); y += c.length * 5 + 2; }
+  signature('Parent', a.parent_name, a.parent_signature, a.signed_at);
+  if (a.witnessed_by) { room(8); doc.setFontSize(9.5); doc.setTextColor(...GREY); doc.text(`Signed in the presence of ${ctx.staffName(a.witnessed_by)}`, L, y); y += 8; }
+  heading('Manager and office use');
+  table(officeRows(a).filter(([k]) => k !== 'Manager'));
+  y += 4;
+  signature('Manager', a.manager_name, a.manager_signature, a.manager_signed_at);
+  footer();
   return doc;
 }
 
@@ -451,7 +489,7 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
     const k = kid(b.dataset.dep), forms = await openAccidents(reg.club, [k.name]);
     signDialog(ctx, k, 'depart', async (who, sig, signForms) => {
-      if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig);
+      if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig, signForms.comments);
       save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig });
     }, forms);
   });
@@ -471,7 +509,7 @@ export async function attendancePane(box, ctx, force = false) {
         const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
         const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name));
         signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
-          if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig);
+          if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig, signForms.comments);
           const now = new Date().toISOString();
           const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
             ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
@@ -579,16 +617,16 @@ async function openAccidents(club, names) {
   return accidentsFor(data, names);
 }
 // The collecting parent's name and signature from the sign-out step go on the forms too
-async function signAccidentsAtCollection(ctx, forms, who, sig) {
+async function signAccidentsAtCollection(ctx, forms, who, sig, comments) {
   if (!forms?.length || !sig) return;
-  const { error } = await sb.from('accident_reports').update({ parent_name: who || null, parent_signature: sig, witnessed_by: ctx.me?.id || null })
+  const { error } = await sb.from('accident_reports').update({ parent_name: who || null, parent_signature: sig, witnessed_by: ctx.me?.id || null, parent_comments: comments || null })
     .in('id', forms.map(a => a.id)).is('signed_at', null);
   if (error) { toast(`The accident form wasn't signed: ${error.message}`, 8000); return; }
   toast(`Accident form${forms.length === 1 ? '' : 's'} signed ✓`);
   fileSigned(ctx, false);
 }
 
-// done(who, signature, signForms): signForms is true when accident forms were shown, read and signed
+// done(who, signature, signForms): signForms is { comments } when accident forms were shown, read and signed, else false
 function signDialog(ctx, k, kind, done, accidents = []) {
   const dlg = ctx.dlg;
   const arrive = kind === 'arrive', acc = arrive ? [] : accidents;
@@ -621,8 +659,9 @@ function signDialog(ctx, k, kind, done, accidents = []) {
     if (acc.length && !dlg.querySelector('[name=accOk]').checked) return bad('Please tick to confirm the accident form has been read.');
     if (pad.isEmpty()) return bad('Please sign in the box (or use “without signature”).');
     const sig = pad.toDataURL();
+    const comments = dlg.querySelector('[name=accComments]')?.value.trim() || '';
     dlg.close();
-    done(who(), sig, acc.length > 0);
+    done(who(), sig, acc.length > 0 ? { comments } : false);
   };
 }
 
