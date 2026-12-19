@@ -42,6 +42,13 @@ export function defaultHours() {
   const start = t(org.details?.defaultHours?.start) || '08:00', end = t(org.details?.defaultHours?.end) || '18:00';
   return end > start ? { start, end } : { start: '08:00', end: '18:00' };
 }
+/** Unpaid break (Setup › Staff rules): default 30 minutes, taken from a full day (at least 6 hours clocked). */
+export function breakRules() {
+  const b = org.details?.breaks || {};
+  const mins = Number.isFinite(+b.mins) && b.mins !== '' && b.mins != null ? Math.max(0, Math.round(+b.mins)) : 30;
+  const hours = +b.fullDayHours > 0 ? +b.fullDayHours : 6;
+  return { default_break_mins: mins, full_day_mins: Math.round(hours * 60), fullDayHours: hours };
+}
 /** The radius new clock-in venues start with (Setup › Staff rules). */
 export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
 

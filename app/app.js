@@ -4,7 +4,7 @@ import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
-import { loadOrg, org } from '../shared/org.js';
+import { loadOrg, org, breakRules } from '../shared/org.js';
 import { canUse, canAdmin, ADMIN_AREAS } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
@@ -298,7 +298,7 @@ async function renderHours() {
   let weekMins = 0;
 
   const rows = (entries || []).map(e => {
-    const c = calcEntry(e, planById[e.planned_shift_id], settings);
+    const c = calcEntry(e, planById[e.planned_shift_id], { ...settings, ...breakRules() });
     if (new Date(e.actual_start) >= monday) weekMins += c.paidMins;
     const status = reqByEntry[e.id] === 'pending' ? '<span class="pill info">Change requested</span>'
       : e.status === 'flagged' ? '<span class="pill warn">Under review</span>'
@@ -313,6 +313,7 @@ async function renderHours() {
         </div>
         <div style="text-align:right">
           <div><strong>${c.open ? '—' : fmtHours(c.paidMins)}</strong></div>
+          ${c.breakMins && !c.amended ? `<div class="small muted">${c.breakMins} min break</div>` : ''}${c.amended ? '<div><span class="pill info">Amended by the office</span></div>' : ''}
           ${reqByEntry[e.id] === 'pending' ? '' : `<button class="small" data-req="${e.id}">Request change</button>`}
         </div>
       </div>`;

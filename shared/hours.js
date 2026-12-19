@@ -45,15 +45,21 @@ export function roundMinutes(mins, step) {
 
 /**
  * Paid minutes for one time entry.
- * entry:   { actual_start, actual_end }
+ * entry:   { actual_start, actual_end, paid_mins_override? }
  * planned: { shift_date, expected_start, expected_end, unpaid_break_mins } | null
- * rules:   { rounding_mins, count_early_arrival, late_grace_mins }
+ * rules:   { rounding_mins, count_early_arrival, late_grace_mins, default_break_mins?, full_day_mins? }
+ * With full_day_mins set (Setup › Staff rules), the unpaid break (the rota's, else default_break_mins) is taken
+ * only from a full day: a shift of at least full_day_mins. Without it, the rota's break is always taken.
+ * paid_mins_override (Timesheets › Hours) replaces the calculated paid minutes; shiftMins stays the clocked time.
  */
 export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   const start = new Date(entry.actual_start);
   const end = entry.actual_end ? new Date(entry.actual_end) : null;
-  const out = { paidMins: 0, rawMins: 0, breakMins: 0, plannedMins: null, varianceMins: null,
+  const out = { paidMins: 0, rawMins: 0, shiftMins: 0, breakMins: 0, calcMins: 0, amended: false, plannedMins: null, varianceMins: null,
                 lateMins: 0, earlyFinishMins: 0, overtimeMins: 0, open: !end };
+  const planBreak = planned?.unpaid_break_mins || 0;
+  const fullDay = rules.full_day_mins;
+  const breakFor = mins => fullDay == null ? planBreak : mins >= fullDay ? (planBreak || rules.default_break_mins || 0) : 0;
   if (!end) {
     out.rawMins = Math.max(0, Math.round((now - start) / MIN));
     return out;
@@ -65,7 +71,8 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
     pStart = londonDateTime(planned.shift_date, planned.expected_start);
     pEnd = londonDateTime(planned.shift_date, planned.expected_end);
     if (pEnd <= pStart) pEnd = new Date(pEnd.getTime() + 24 * 60 * MIN); // overnight shift
-    out.plannedMins = Math.round((pEnd - pStart) / MIN) - (planned.unpaid_break_mins || 0);
+    const planLen = Math.round((pEnd - pStart) / MIN);
+    out.plannedMins = planLen - breakFor(planLen);
     if (!rules.count_early_arrival && start < pStart) countedStart = pStart;
     const late = Math.round((start - pStart) / MIN);
     if (late > (rules.late_grace_mins ?? 0)) out.lateMins = late;
@@ -74,13 +81,25 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   }
 
   out.rawMins = Math.max(0, Math.round((end - countedStart) / MIN));
-  out.breakMins = planned ? Math.min(planned.unpaid_break_mins || 0, out.rawMins) : 0;
-  out.paidMins = Math.max(0, roundMinutes(out.rawMins - out.breakMins, rules.rounding_mins || 0));
+  out.shiftMins = out.rawMins;
+  out.breakMins = Math.min(breakFor(out.rawMins), out.rawMins);
+  out.calcMins = out.paidMins = Math.max(0, roundMinutes(out.rawMins - out.breakMins, rules.rounding_mins || 0));
+  if (entry.paid_mins_override != null) { out.paidMins = entry.paid_mins_override; out.amended = true; }
   if (out.plannedMins != null) {
     out.varianceMins = out.paidMins - out.plannedMins;
     if (out.varianceMins > 0) out.overtimeMins = out.varianceMins;
   }
   return out;
+}
+
+/** Hours typed by an admin: "7.5", "7:30", "7h 30m", "7h", "45m" → minutes (null if not understood). */
+export function parseHours(text) {
+  const t = String(text ?? '').trim().toLowerCase();
+  let m;
+  if ((m = t.match(/^(\d{1,2}):(\d{2})$/))) return +m[2] < 60 ? +m[1] * 60 + +m[2] : null;
+  if ((m = t.match(/^(\d{1,2}(?:\.\d+)?)\s*(?:h|hrs?|hours?)?$/))) return Math.round(+m[1] * 60);
+  if ((m = t.match(/^(?:(\d{1,2})\s*h(?:rs?|ours?)?)?\s*(?:(\d{1,3})\s*m(?:ins?|inutes?)?)?$/)) && (m[1] || m[2])) return (+m[1] || 0) * 60 + (+m[2] || 0);
+  return null;
 }
 
 export function fmtHours(mins) {

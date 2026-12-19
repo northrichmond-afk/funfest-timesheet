@@ -61,3 +61,23 @@ test('distance matches known value (~111 m per 0.001° lat)', () => {
 test('CSV escaping', () => {
   assert.equal(toCSV([['a,b', 'c"d', 'e']]), '"a,b","c""d",e');
 });
+
+test('break from a full day only, rota break else the default, and amended hours', async () => {
+  const { calcEntry, parseHours } = await import('../shared/hours.js');
+  const rules = { default_break_mins: 30, full_day_mins: 360 };
+  const day = (s, e) => ({ actual_start: `2026-11-02T${s}:00Z`, actual_end: `2026-11-02T${e}:00Z` });
+  // full day, no rota: default 30 off
+  let c = calcEntry(day('08:00', '18:00'), null, rules);
+  assert.deepEqual([c.shiftMins, c.breakMins, c.paidMins], [600, 30, 570]);
+  // half day: no break, even with a rota break
+  const plan = { shift_date: '2026-11-02', expected_start: '08:00', expected_end: '12:00', unpaid_break_mins: 30 };
+  c = calcEntry(day('08:00', '12:00'), plan, rules);
+  assert.deepEqual([c.breakMins, c.paidMins, c.plannedMins], [0, 240, 240]);
+  // rota break wins on a full day
+  c = calcEntry(day('08:00', '18:00'), { ...plan, expected_end: '18:00', unpaid_break_mins: 45 }, rules);
+  assert.deepEqual([c.breakMins, c.paidMins, c.plannedMins], [45, 555, 555]);
+  // amended hours
+  c = calcEntry({ ...day('08:00', '18:00'), paid_mins_override: 480 }, null, rules);
+  assert.deepEqual([c.shiftMins, c.calcMins, c.paidMins, c.amended], [600, 570, 480, true]);
+  assert.deepEqual(['7.5', '7:30', '7h 30m', '7h', '45m', '8', 'x', '7:75'].map(parseHours), [450, 450, 450, 420, 45, 480, null, null]);
+});
