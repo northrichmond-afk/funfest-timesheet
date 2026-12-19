@@ -28,7 +28,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, breakRules, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, breakRules, holidayPayRate, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -1679,6 +1679,10 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
         <div class="row"><label>Default break (minutes)<input name="breakMins" type="number" min="0" max="180" value="${breakRules().default_break_mins}"></label>
           <label>Take it from shifts of more than (hours)<input name="fullDayHours" type="number" min="1" max="24" step="0.5" value="${breakRules().fullDayHours}"></label></div>
 
+        <h3 style="margin:.6rem 0 0">Holiday pay</h3>
+        <label>Holiday pay rate (% of pay for hours worked)<input name="holidayPayRate" type="number" min="0" max="100" step="0.01" value="${holidayPayRate()}"></label>
+        <p class="small muted" style="margin:0">12.07% is the usual rate for staff on irregular hours (5.6 weeks' holiday ÷ the 46.4 weeks worked).</p>
+
         <h3 style="margin:.6rem 0 0">Default shift hours</h3>
         <p class="small muted" style="margin:0">Filled in on each day when you put someone on the rota (change any day after), and used by the rota's template.</p>
         <div class="row"><label>Start<input name="dhStart" type="time" value="${esc(defaultHours().start)}"></label>
@@ -1727,6 +1731,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
       defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' },
+      holidayPayRate: f.holidayPayRate === '' || !Number.isFinite(+f.holidayPayRate) ? 12.07 : Math.min(100, Math.max(0, Math.round(+f.holidayPayRate * 100) / 100)),
       breaks: { mins: Math.max(0, Math.round(+f.breakMins || 0)), fullDayHours: +f.fullDayHours > 0 ? +f.fullDayHours : 4 },
       defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
     const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
