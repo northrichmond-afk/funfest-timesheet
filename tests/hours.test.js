@@ -61,3 +61,46 @@ test('distance matches known value (~111 m per 0.001° lat)', () => {
 test('CSV escaping', () => {
   assert.equal(toCSV([['a,b', 'c"d', 'e']]), '"a,b","c""d",e');
 });
+
+test('break from a full day only, rota break else the default, and amended hours', async () => {
+  const { calcEntry, parseHours } = await import('../shared/hours.js');
+  const rules = { default_break_mins: 30, full_day_mins: 240 };
+  const day = (s, e) => ({ actual_start: `2026-11-02T${s}:00Z`, actual_end: `2026-11-02T${e}:00Z` });
+  // full day, no rota: default 30 off
+  let c = calcEntry(day('08:00', '18:00'), null, rules);
+  assert.deepEqual([c.shiftMins, c.breakMins, c.paidMins], [600, 30, 570]);
+  // exactly 4 hours: no break; just over: break
+  assert.equal(calcEntry(day('08:00', '12:00'), null, rules).breakMins, 0);
+  assert.equal(calcEntry(day('08:00', '12:01'), null, rules).breakMins, 30);
+  // half day: no break, even with a rota break
+  const plan = { shift_date: '2026-11-02', expected_start: '08:00', expected_end: '12:00', unpaid_break_mins: 30 };
+  c = calcEntry(day('08:00', '12:00'), plan, rules);
+  assert.deepEqual([c.breakMins, c.paidMins, c.plannedMins], [0, 240, 240]);
+  // rota break wins on a full day
+  c = calcEntry(day('08:00', '18:00'), { ...plan, expected_end: '18:00', unpaid_break_mins: 45 }, rules);
+  assert.deepEqual([c.breakMins, c.paidMins, c.plannedMins], [45, 555, 555]);
+  // amended hours
+  c = calcEntry({ ...day('08:00', '18:00'), paid_mins_override: 480 }, null, rules);
+  assert.deepEqual([c.shiftMins, c.calcMins, c.paidMins, c.amended], [600, 570, 480, true]);
+  assert.deepEqual(['7.5', '7:30', '7h 30m', '7h', '45m', '8', 'x', '7:75'].map(parseHours), [450, 450, 450, 420, 45, 480, null, null]);
+});
+
+test('explains how the paid hours were worked out', async () => {
+  const { explainEntry } = await import('../shared/hours.js');
+  const rules = { default_break_mins: 30, full_day_mins: 240, rounding_mins: 0 };
+  const e = { actual_start: '2026-12-21T07:50:00Z', actual_end: '2026-12-21T18:00:00Z' };
+  const plan = { shift_date: '2026-12-21', expected_start: '08:00:00', expected_end: '18:00:00', unpaid_break_mins: 0 };
+  const lines = explainEntry(e, plan, rules);
+  assert.deepEqual(lines, [
+    'Clocked in at 07:50 and out at 18:00.',
+    'Rota: 08:00–18:00.',
+    'Arrived before the rota start, so the time counts from 08:00 (Setup › Staff rules › Early arrival).',
+    'Shift: 10h 00m.',
+    'Unpaid break: − 30 min (the default break), because the shift is more than 4h 00m.',
+    'Calculated paid time: 9h 30m (9.50 hours).',
+  ]);
+  const short = explainEntry({ actual_start: '2026-12-21T09:00:00Z', actual_end: '2026-12-21T12:00:00Z', paid_mins_override: 150 }, null, rules);
+  assert.ok(short.includes("No unpaid break: the shift isn't more than 4h 00m."));
+  assert.equal(short.at(-1), "Amended by the office to 2h 30m (2.50 hours), which is what's paid.");
+  assert.deepEqual(explainEntry({ actual_start: '2026-12-21T09:00:00Z' }, null, rules).length, 1);
+});

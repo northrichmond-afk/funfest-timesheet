@@ -1,10 +1,10 @@
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery, listenForAuthLinks } from '../shared/supabase.js';
 import { isNative, nativePosition } from '../shared/native.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
+import { calcEntry, explainEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
-import { loadOrg, org } from '../shared/org.js';
+import { loadOrg, org, breakRules } from '../shared/org.js';
 import { canUse, canAdmin, ADMIN_AREAS } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
@@ -298,7 +298,7 @@ async function renderHours() {
   let weekMins = 0;
 
   const rows = (entries || []).map(e => {
-    const c = calcEntry(e, planById[e.planned_shift_id], settings);
+    const c = calcEntry(e, planById[e.planned_shift_id], { ...settings, ...breakRules() });
     if (new Date(e.actual_start) >= monday) weekMins += c.paidMins;
     const status = reqByEntry[e.id] === 'pending' ? '<span class="pill info">Change requested</span>'
       : e.status === 'flagged' ? '<span class="pill warn">Under review</span>'
@@ -313,6 +313,8 @@ async function renderHours() {
         </div>
         <div style="text-align:right">
           <div><strong>${c.open ? '—' : fmtHours(c.paidMins)}</strong></div>
+          ${c.breakMins && !c.amended ? `<div class="small muted">${c.breakMins} min break</div>` : ''}${c.amended ? '<div><span class="pill info">Amended by the office</span></div>' : ''}
+          ${c.open ? '' : `<button class="small" data-calc="${e.id}" title="How your paid hours are worked out">🧮</button>`}
           ${reqByEntry[e.id] === 'pending' ? '' : `<button class="small" data-req="${e.id}">Request change</button>`}
         </div>
       </div>`;
@@ -331,6 +333,14 @@ async function renderHours() {
       <h2>Last 4 weeks</h2>
       ${rows || '<p class="muted">No shifts yet.</p>'}
     </div>`;
+  pane.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
+    const e = (entries || []).find(x => x.id === b.dataset.calc);
+    dlg.innerHTML = `<form method="dialog" class="stack"><h2>🧮 Paid hours</h2>
+      <p class="muted">${new Date(e.actual_start).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <ol>${explainEntry(e, planById[e.planned_shift_id], { ...settings, ...breakRules() }).map(l => `<li>${esc(l)}</li>`).join('')}</ol>
+      <div class="row"><button class="primary" value="ok">Close</button></div></form>`;
+    dlg.showModal();
+  });
   pane.querySelectorAll('[data-req]').forEach(b => b.onclick = () =>
     requestChange((entries || []).find(e => e.id === b.dataset.req)));
 }

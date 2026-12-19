@@ -1,7 +1,7 @@
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV } from '../shared/hours.js';
+import { calcEntry, explainEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
@@ -27,7 +27,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
-import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
+import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, breakRules, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
 const isCurrent = s => s.status === 'active' || s.status === 'invited';
@@ -469,7 +469,7 @@ async function tabRota() {
       <div class="toolbar">
         <label>Template start<input type="time" id="tS" value="${defaultHours().start}"></label>
         <label>Template end<input type="time" id="tE" value="${defaultHours().end}"></label>
-        <label>Break (mins)<input type="number" id="tB" value="30" min="0" style="width:90px"></label>
+        <label>Break (mins)<input type="number" id="tB" value="${breakRules().default_break_mins}" min="0" style="width:90px"></label>
         <button id="fill" title="Fills every open day for the staff on the rota">Fill open days for everyone on the rota</button>
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
@@ -483,7 +483,7 @@ async function tabRota() {
           const anyBreak = days.map(d => planOf(p.id, d)).find(x => x && x.site_id === rotaSite)?.unpaid_break_mins;
           return `<tr data-staff="${p.id}" ${plannedHere(p) ? '' : 'hidden'}><td class="name">${esc(p.name)}
               <button type="button" class="small rotaOff" title="Take ${esc(p.name)} off this week's rota at this venue (clears their times here; saved when you press Save rota)">✕</button>
-              <input type="hidden" class="brk" value="${anyBreak ?? state.settings.default_break ?? 30}"></td>
+              <input type="hidden" class="brk" value="${anyBreak ?? breakRules().default_break_mins}"></td>
             ${days.map(d => {
               const pl = planOf(p.id, d);
               if (pl && pl.site_id !== rotaSite) return `<td><div class="other">${esc(siteName(pl.site_id))}<br>${pl.expected_start.slice(0,5)}–${pl.expected_end.slice(0,5)}</div></td>`;
@@ -726,6 +726,9 @@ async function tabRota() {
 
 // ── Timesheets (actual times) ────────────────────────────────
 
+// Pay rules: Setup › Staff rules (rounding, early arrival, late grace) plus the unpaid break for a full day
+const payRules = () => ({ ...state.settings, ...breakRules() });
+
 const entryFilter = { from: mondayOf(today()), to: today(), staff: '', site: '', status: '' };
 
 async function fetchEntries(f) {
@@ -756,11 +759,13 @@ async function tabEntries() {
           ${['', 'open', 'closed', 'flagged', 'approved'].map(s => `<option value="${s}" ${s === f.status ? 'selected' : ''}>${s ? s[0].toUpperCase() + s.slice(1) : 'Any status'}</option>`).join('')}
         </select></label>
         <button class="primary" id="add">+ Add manual entry</button>
+        <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
+      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from shifts of more than ${breakRules().fullDayHours} hours (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked.</p>
       <div class="table-wrap"><table>
-        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
+        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
-          const c = calcEntry(e, e.planned_shifts, state.settings);
+          const c = calcEntry(e, e.planned_shifts, payRules());
           const p = e.planned_shifts;
           return `<tr>
             <td>${dayLabel(localDate(e.actual_start))}</td>
@@ -768,15 +773,19 @@ async function tabEntries() {
             <td class="small muted">${p ? `${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}` : '—'}</td>
             <td>${localTime(e.actual_start)}${c.lateMins ? ` <span class="pill bad">+${c.lateMins}m</span>` : ''}</td>
             <td>${e.actual_end ? localTime(e.actual_end) : '…'}${c.earlyFinishMins ? ` <span class="pill warn">−${c.earlyFinishMins}m</span>` : ''}</td>
-            <td class="num">${c.open ? '—' : fmtHours(c.paidMins)}</td>
+            <td class="num">${c.open ? '—' : fmtHours(c.shiftMins)}</td>
+            <td class="num">${c.open || !c.breakMins ? '—' : c.breakMins + 'm'}</td>
+            <td class="num">${c.open ? '—' : `<strong>${fmtHours(c.paidMins)}</strong>${c.amended ? `<br><span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : ''}`}</td>
             <td>${statusPill(e)}</td>
             <td class="small">${esc(e.flag_reason || '')}${edited.has(e.id) ? ' <span class="pill info">Edited</span>' : ''}${e.source === 'admin' ? ' <span class="pill info">Manual</span>' : ''}</td>
             <td><div class="actions">
               <button data-edit="${e.id}">Edit</button>
+              ${e.actual_end ? `<button data-hrs="${e.id}">Hours</button>` : ''}
+              ${e.actual_end ? `<button data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
               ${e.actual_end && e.status !== 'approved' ? `<button data-ok="${e.id}">Approve</button>` : ''}
               <button data-hist="${e.id}">History</button>
             </div></td></tr>`;
-        }).join('') || '<tr><td colspan="10" class="muted">No entries for these filters.</td></tr>'}
+        }).join('') || '<tr><td colspan="12" class="muted">No entries for these filters.</td></tr>'}
       </table></div>
       ${entries.some(e => e.status !== 'approved' && e.actual_end) ? '<p><button id="okAll">Approve all closed entries shown</button></p>' : ''}
     </div>`;
@@ -787,6 +796,12 @@ async function tabEntries() {
   $('add').onclick = () => addEntry();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(entries.find(e => e.id === b.dataset.edit), tabEntries));
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => history(b.dataset.hist));
+  view.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
+    const e = entries.find(x => x.id === b.dataset.calc);
+    showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRules()));
+  });
+  view.querySelectorAll('[data-hrs]').forEach(b => b.onclick = () => editHours(entries.find(e => e.id === b.dataset.hrs), tabEntries));
+  $('tsCsv').onclick = () => download(`${fileBrand()}-timesheets-${f.from}-to-${f.to}.csv`, toCSV(timesheetCsvRows(entries)));
   view.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
     try { await rpc('admin_set_status', { p_entry: b.dataset.ok, p_status: 'approved', p_reason: 'Approved' }); tabEntries(); }
     catch (e) { toast(e.message); }
@@ -797,6 +812,58 @@ async function tabEntries() {
     for (const e of todo) { try { await rpc('admin_set_status', { p_entry: e.id, p_status: 'approved', p_reason: 'Bulk approved' }); } catch (x) { toast(x.message); break; } }
     tabEntries();
   };
+}
+
+// Timesheets › Export CSV: the entries shown, one row each
+function timesheetCsvRows(entries) {
+  return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Calculated hours', 'Paid hours', 'Amended', 'Status', 'Source', 'Notes'],
+    ...entries.map(e => {
+      const c = calcEntry(e, e.planned_shifts, payRules()), p = e.planned_shifts;
+      return [localDate(e.actual_start), staffName(e.staff_id), siteName(e.site_id), p?.expected_start?.slice(0, 5) ?? '', p?.expected_end?.slice(0, 5) ?? '',
+        localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
+        c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', e.status, e.source ?? '', e.flag_reason ?? ''];
+    })];
+}
+
+// Timesheets › 🧮: how the paid hours are worked out
+function showCalc(title, lines) {
+  dlg.innerHTML = `<form method="dialog" class="stack"><h2>🧮 Paid hours</h2><p class="muted">${esc(title)}</p>
+    <ol>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ol>
+    <div class="row"><button class="primary" value="ok">Close</button></div></form>`;
+  dlg.showModal();
+}
+
+// Timesheets › Hours: amend the hours actually worked (or go back to the calculated hours)
+function editHours(e, done) {
+  const c = calcEntry(e, e.planned_shifts, payRules());
+  dlg.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>Hours worked</h2>
+      <p class="muted">${esc(staffName(e.staff_id))} · ${dayLabel(localDate(e.actual_start))} · ${localTime(e.actual_start)}–${localTime(e.actual_end)}</p>
+      <p class="small">Shift ${fmtHours(c.shiftMins)}${c.breakMins ? ` − ${c.breakMins} min break` : ''} = <b>${fmtHours(c.calcMins)}</b> calculated.</p>
+      <label>Hours actually worked (e.g. 7.5, 7:30 or 7h 30m)<input name="hrs" value="${esc(fmtHours(c.paidMins))}" required></label>
+      <label>Reason (required, kept in the history)<textarea name="reason" rows="2" required></textarea></label>
+      <div id="dlgErr"></div>
+      <div class="row"><button value="cancel" formnovalidate>Cancel</button>
+        ${c.amended ? '<button type="button" id="hrsCalc">Use calculated hours</button>' : ''}
+        <button class="primary" value="ok">Save</button></div>
+    </form>`;
+  dlg.showModal();
+  const form = dlg.querySelector('form');
+  const save = async mins => {
+    const reason = form.reason.value.trim();
+    if (!reason) { form.reason.reportValidity(); return; }
+    try { await rpc('admin_set_entry_hours', { p_entry: e.id, p_mins: mins, p_reason: reason }); dlg.close(); toast('Hours saved'); done(); }
+    catch (x) { dlg.querySelector('#dlgErr').innerHTML = `<div class="msg bad">${esc(x.message)}</div>`; }
+  };
+  form.onsubmit = ev => {
+    if (ev.submitter?.value !== 'ok') return;
+    ev.preventDefault();
+    const mins = parseHours(form.hrs.value.replace(/\s+/g, ' '));
+    if (mins == null || mins > 1440) { dlg.querySelector('#dlgErr').innerHTML = '<div class="msg bad">Type the hours like 7.5, 7:30 or 7h 30m.</div>'; return; }
+    save(mins);
+  };
+  dlg.querySelector('#hrsCalc')?.addEventListener('click', () => save(null));
 }
 
 function confirmBox(msg) { return window.confirm(msg); } // eslint-disable-line no-alert
@@ -1081,7 +1148,7 @@ async function reportTimesheets() {
   const get = id => (by[id] ??= { id, shifts: 0, planned: 0, paid: 0, late: 0, early: 0, flagged: 0, open: 0, unapproved: 0 });
   const detail = [];
   for (const e of entries) {
-    const c = calcEntry(e, e.planned_shifts, state.settings);
+    const c = calcEntry(e, e.planned_shifts, payRules());
     const r = get(e.staff_id);
     r.shifts++; r.paid += c.paidMins;
     if (c.lateMins) r.late++;
@@ -1574,7 +1641,10 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
             <option value="false" ${!s.count_early_arrival ? 'selected' : ''}>Pay from planned start time</option>
             <option value="true" ${s.count_early_arrival ? 'selected' : ''}>Pay from actual arrival time</option></select></label>
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
-        <p class="small muted" style="margin:0">Unpaid breaks come from each person's rota. Shifts with no rota entry are paid in full, actual start to end.</p>
+        <h3 style="margin:.6rem 0 0">Unpaid break</h3>
+        <p class="small muted" style="margin:0">Taken off a shift only when it's longer than the hours below. A break set on someone's rota is used instead of the default. Shorter shifts are paid in full, start to end.</p>
+        <div class="row"><label>Default break (minutes)<input name="breakMins" type="number" min="0" max="180" value="${breakRules().default_break_mins}"></label>
+          <label>Take it from shifts of more than (hours)<input name="fullDayHours" type="number" min="1" max="24" step="0.5" value="${breakRules().fullDayHours}"></label></div>
 
         <h3 style="margin:.6rem 0 0">Default shift hours</h3>
         <p class="small muted" style="margin:0">Filled in on each day when you put someone on the rota (change any day after), and used by the rota's template.</p>
@@ -1624,6 +1694,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
       defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' },
+      breaks: { mins: Math.max(0, Math.round(+f.breakMins || 0)), fullDayHours: +f.fullDayHours > 0 ? +f.fullDayHours : 4 },
       defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
     const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
     if (e2) return toast(e2.message);
