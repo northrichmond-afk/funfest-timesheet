@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { staffNotifications, notificationsEmail } from '../shared/notifications.js';
 
 const T = '2026-11-22';
-const keys = (p, o = {}) => staffNotifications(p, { today: T, ...o }).map(i => i.key);
+const keys = (p, o = {}) => staffNotifications(p, { today: T, ...o }).flatMap(i => i.parts || [i.key]);
+const items = (p, o = {}) => staffNotifications(p, { today: T, ...o });
 
 test('empty record asks for details, DBS, DOB and the declaration', () => {
   assert.deepEqual(keys(null), ['details', 'dbs', 'dob', 'suitability']);
@@ -13,6 +14,20 @@ test('complete record has nothing to do', () => {
   const p = { full_name: 'A B', phone: '1', date_of_birth: '1990-01-01', dbs_certificate_number: '001234567890',
     dbs_update_service: true, dbs_update_service_number: 'C1', dbs_update_renewal_date: '2027-06-01', dbs_status: 'BLANK_NO_NEW_INFO' };
   assert.deepEqual(keys(p, { lastDeclarationAt: '2026-06-01T10:00:00Z' }), []);
+  // DBS up to date: the declaration isn't asked for
+  assert.deepEqual(keys(p), []);
+});
+
+test('all DBS reminders are one item, with the declaration only while DBS needs updating', () => {
+  const p = { full_name: 'A', date_of_birth: '1990-01-01', dbs_certificate_number: '001', dbs_update_service_number: 'C1',
+    dbs_update_renewal_date: '2027-06-01', dbs_status: 'NO_MATCH' };
+  const list = items({ ...p, dbs_update_renewal_date: null, dbs_expiry_date: '2026-01-26' });
+  assert.deepEqual(list.map(i => i.key), ['dbs', 'suitability']);
+  assert.deepEqual(list[0].parts, ['dbs_expired', 'renewal_date', 'dbs_status']);
+  assert.match(list[0].text, /^Your DBS expired on 26 January 2026\. .*Add your DBS Update Service renewal date.*Please contact the office about your DBS/);
+  assert.equal(list[0].level, 'bad');
+  assert.equal(list[0].go, 'details');
+  assert.deepEqual(items({ ...p, dbs_status: null }).map(i => i.key), []);
 });
 
 test('Update Service problems', () => {

@@ -24,7 +24,7 @@ The repo is public. Never commit staff, parent or child data, bank or payment de
 3. Keep the docs in `docs/` up to date when a plan changes.
 
 ## Code layout
-- `app/`: staff PWA (clock in/out with geofence; Children tab for QR check-in; notifications are the 🔔 at the top right for every role, with a count and a pop-up list, `showBell` in `app/app.js`). `referee/`: the referee's reference form (public, token link). `ios/` + `capacitor.config.json`: native iPhone wrapper.
+- `app/`: staff PWA (clock in/out with geofence; Children tab for QR check-in; notifications are the 🔔 at the top right for every role, with a count and a pop-up list, `showBell` in `app/app.js`; `staffNotifications` in `shared/notifications.js` combines every DBS reminder into one item (`key: 'dbs'`, `parts`), and the Safeguarding (suitability) declaration reminder shows only while that DBS item is there). `referee/`: the referee's reference form (public, token link). `ios/` + `capacitor.config.json`: native iPhone wrapper.
 - `admin/`: admin pages. `admin.js` (shell, tabs, rota, timesheets), `today.js` (Today, Attending children, accidents), `payments.js` (Missing payments / reconciliation), `setup.js` (the **Setup** tab: every franchisee setting on one page), `clubs.js` (Setup › Business and clubs, and the Franchisees tab), `invoice.js`.
 - `shared/`: shared modules. `recon.js` (matches WooCommerce orders with PonchoPay and HSBC CSV credits), `bookings.js`, `clubs.js` (loads clubs into the shared lists), `org.js` (franchisee brand and email sender), `ppsync.js` (PonchoPay bookmark).
 - `supabase/`: numbered SQL migrations (`schema.sql`, then `002_…` onwards). New changes go in the next number.
