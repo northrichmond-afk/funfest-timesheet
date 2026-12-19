@@ -2,6 +2,7 @@ import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from 
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
 import { calcEntry, explainEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
+import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
@@ -747,6 +748,8 @@ async function tabEntries() {
   const ids = entries.map(e => e.id);
   const { data: adj } = ids.length ? await sb.from('adjustments').select('time_entry_id').in('time_entry_id', ids) : { data: [] };
   const edited = new Set((adj || []).map(a => a.time_entry_id));
+  const { data: brkRows } = ids.length ? await sb.from('shift_breaks').select('*').in('time_entry_id', ids) : { data: [] };
+  const breaksOf = byEntry(brkRows);
 
   view.innerHTML = `
     <div class="card">
@@ -777,7 +780,7 @@ async function tabEntries() {
             <td class="num">${c.open || !c.breakMins ? '—' : c.breakMins + 'm'}</td>
             <td class="num">${c.open ? '—' : `<strong>${fmtHours(c.paidMins)}</strong>${c.amended ? `<br><span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : ''}`}</td>
             <td>${statusPill(e)}</td>
-            <td class="small">${esc(e.flag_reason || '')}${edited.has(e.id) ? ' <span class="pill info">Edited</span>' : ''}${e.source === 'admin' ? ' <span class="pill info">Manual</span>' : ''}</td>
+            <td class="small">${breaksOf[e.id] ? `<div>${esc(breakLabel(breaksOf[e.id]))}</div>` : ''}${esc(e.flag_reason || '')}${edited.has(e.id) ? ' <span class="pill info">Edited</span>' : ''}${e.source === 'admin' ? ' <span class="pill info">Manual</span>' : ''}</td>
             <td><div class="actions">
               <button data-edit="${e.id}">Edit</button>
               ${e.actual_end ? `<button data-hrs="${e.id}">Hours</button>` : ''}
@@ -801,7 +804,7 @@ async function tabEntries() {
     showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRules()));
   });
   view.querySelectorAll('[data-hrs]').forEach(b => b.onclick = () => editHours(entries.find(e => e.id === b.dataset.hrs), tabEntries));
-  $('tsCsv').onclick = () => download(`${fileBrand()}-timesheets-${f.from}-to-${f.to}.csv`, toCSV(timesheetCsvRows(entries)));
+  $('tsCsv').onclick = () => download(`${fileBrand()}-timesheets-${f.from}-to-${f.to}.csv`, toCSV(timesheetCsvRows(entries, breaksOf)));
   view.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
     try { await rpc('admin_set_status', { p_entry: b.dataset.ok, p_status: 'approved', p_reason: 'Approved' }); tabEntries(); }
     catch (e) { toast(e.message); }
@@ -815,13 +818,13 @@ async function tabEntries() {
 }
 
 // Timesheets › Export CSV: the entries shown, one row each
-function timesheetCsvRows(entries) {
-  return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Calculated hours', 'Paid hours', 'Amended', 'Status', 'Source', 'Notes'],
+function timesheetCsvRows(entries, breaksOf = {}) {
+  return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Calculated hours', 'Paid hours', 'Amended', 'Breaks taken (mins)', 'Break times', 'Status', 'Source', 'Notes'],
     ...entries.map(e => {
-      const c = calcEntry(e, e.planned_shifts, payRules()), p = e.planned_shifts;
+      const c = calcEntry(e, e.planned_shifts, payRules()), p = e.planned_shifts, b = breakSummary(breaksOf[e.id]);
       return [localDate(e.actual_start), staffName(e.staff_id), siteName(e.site_id), p?.expected_start?.slice(0, 5) ?? '', p?.expected_end?.slice(0, 5) ?? '',
         localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
-        c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', e.status, e.source ?? '', e.flag_reason ?? ''];
+        c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', b.count ? b.mins : '', b.times, e.status, e.source ?? '', e.flag_reason ?? ''];
     })];
 }
 

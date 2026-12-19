@@ -175,3 +175,4 @@ details.setup-section .su-body > .card { box-shadow: none; border: 1px solid var
 table.contacts tr:has(+ tr.cont) > td:not([rowspan]) { border-bottom-color: transparent; }
 table.contacts td input[type=checkbox] { margin: 0; }
 input.missing, select.missing, textarea.missing { border-color: var(--warn); background: var(--warn-bg); }
+.breakbox { margin-top: .8rem; display: grid; gap: .4rem; justify-items: center; }
