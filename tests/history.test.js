@@ -49,3 +49,11 @@ test('history search: every word typed must appear somewhere in the row', () => 
   assert.deepEqual(searchRows(rows, 'jo FORGOT').map(r => r.who), ['Alex Staff']);
   assert.equal(searchRows(rows, 'nobody').length, 0);
 });
+
+test('history: deleted shifts show the shift and the reason', () => {
+  const rows = historyRows({ deletions: [{ at: '2026-12-19T09:00:00Z', kind: 'shift', target_name: 'Sam Staff', by_name: 'Admin One',
+    counts: { shift: 'Mon 21 Dec 2026 08:00–18:00', venue: 'School A', reason: 'Clocked in by mistake', changes: 1, breaks: 0 } }] });
+  assert.equal(rows[0].what, 'Shift deleted');
+  assert.equal(rows[0].who, 'Sam Staff');
+  assert.equal(rows[0].detail, 'Mon 21 Dec 2026 08:00–18:00 · School A · reason: Clocked in by mistake');
+});
