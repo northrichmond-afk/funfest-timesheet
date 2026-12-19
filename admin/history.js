@@ -2,7 +2,7 @@
 //  • Attending children: arrived / collected / absent, and undos (table attendance_log, written by the database
 //    itself, migration 042) for the club picked in the header.
 //  • Shift changes: times and venues changed on Timesheets or Staff shifts (table adjustments).
-//  • Deletions: clubs whose data was deleted on Setup (table data_deletions, migration 043; every club of the franchisee).
+//  • Deletions: clubs whose data was deleted on Setup, staff accounts and shifts deleted on Timesheets (table data_deletions, migrations 043 / 045 / 066).
 import { esc } from '../shared/ui.js';
 import { localTime, londonDateTime } from '../shared/hours.js';
 
@@ -28,8 +28,10 @@ export function historyRows({ attendance = [], adjustments = [], deletions = [] 
         + (j.time_entries?.site_id && j.field_changed !== 'venue' ? ` · ${siteName(j.time_entries.site_id)}` : ''),
       by: staffName(j.changed_by) })),
     ...deletions.map(x => ({ at: x.at, kind: 'Deletions', who: x.target_name || x.target, action: 'deleted',
-      what: x.kind === 'staff' ? 'Staff account deleted' : 'Club data deleted',
-      detail: Object.entries(x.counts || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(', '), by: x.by_name || x.by_email || '—' })),
+      what: x.kind === 'staff' ? 'Staff account deleted' : x.kind === 'shift' ? 'Shift deleted' : 'Club data deleted',
+      detail: x.kind === 'shift'
+        ? [x.counts?.shift, x.counts?.venue, x.counts?.reason && `reason: ${x.counts.reason}`].filter(Boolean).join(' · ')
+        : Object.entries(x.counts || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => `${n} ${k}`).join(', '), by: x.by_name || x.by_email || '—' })),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 

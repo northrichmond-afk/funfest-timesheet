@@ -764,7 +764,7 @@ async function tabEntries() {
         <button class="primary" id="add">+ Add manual entry</button>
         <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
-      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from shifts of more than ${breakRules().fullDayHours} hours (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked.</p>
+      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from shifts of more than ${breakRules().fullDayHours} hours (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
         <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
@@ -785,6 +785,7 @@ async function tabEntries() {
               <button data-edit="${e.id}">Edit</button>
               ${e.actual_end ? `<button data-hrs="${e.id}">Hours</button>` : ''}
               ${e.actual_end ? `<button data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
+              <button class="danger" data-del="${e.id}" title="Delete this shift">🗑</button>
               ${e.actual_end && e.status !== 'approved' ? `<button data-ok="${e.id}">Approve</button>` : ''}
               <button data-hist="${e.id}">History</button>
             </div></td></tr>`;
@@ -799,6 +800,7 @@ async function tabEntries() {
   $('add').onclick = () => addEntry();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(entries.find(e => e.id === b.dataset.edit), tabEntries));
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => history(b.dataset.hist));
+  view.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteEntry(entries.find(e => e.id === b.dataset.del), tabEntries));
   view.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
     const e = entries.find(x => x.id === b.dataset.calc);
     showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRules()));
@@ -826,6 +828,34 @@ function timesheetCsvRows(entries, breaksOf = {}) {
         localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
         c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', b.count ? b.mins : '', b.times, e.status, e.source ?? '', e.flag_reason ?? ''];
     })];
+}
+
+// Timesheets › 🗑: delete a shift, after a confirmation step (admin_delete_entry, migration 066)
+function deleteEntry(e, done) {
+  const c = calcEntry(e, e.planned_shifts, payRules());
+  dlg.innerHTML = `
+    <form method="dialog" class="stack">
+      <h2>Delete this shift?</h2>
+      <div class="msg warn">
+        <b>${esc(staffName(e.staff_id))}</b> · ${dayLabel(localDate(e.actual_start))} · ${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'}
+        · ${esc(siteName(e.site_id))}${c.open ? ' · <b>still on shift</b>' : ` · ${fmtHours(c.paidMins)} paid`}
+      </div>
+      <p class="small">The shift, its change history and its breaks are removed and won't be paid. This can't be undone. The deletion and your reason are kept in Admin › History.</p>
+      <label>Reason (required)<textarea name="reason" rows="2" required></textarea></label>
+      <div id="dlgErr"></div>
+      <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="danger" value="ok">🗑 Delete shift</button></div>
+    </form>`;
+  dlg.showModal();
+  const form = dlg.querySelector('form');
+  form.onsubmit = async ev => {
+    if (ev.submitter?.value !== 'ok') return;
+    ev.preventDefault();
+    const btn = ev.submitter; btn.disabled = true;
+    try {
+      await rpc('admin_delete_entry', { p_entry: e.id, p_reason: form.reason.value.trim() });
+      dlg.close(); toast('Shift deleted'); done();
+    } catch (x) { btn.disabled = false; dlg.querySelector('#dlgErr').innerHTML = `<div class="msg bad">${esc(x.message)}</div>`; }
+  };
 }
 
 // Timesheets › 🧮: how the paid hours are worked out
