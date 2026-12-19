@@ -1,7 +1,7 @@
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
+import { calcEntry, explainEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
 import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
@@ -761,7 +761,7 @@ async function tabEntries() {
         <button class="primary" id="add">+ Add manual entry</button>
         <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
-      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from a full day of ${breakRules().fullDayHours} hours or more (Setup › Staff rules). Use <b>Hours</b> to amend the hours actually worked.</p>
+      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from shifts of more than ${breakRules().fullDayHours} hours (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked.</p>
       <div class="table-wrap"><table>
         <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
@@ -781,6 +781,7 @@ async function tabEntries() {
             <td><div class="actions">
               <button data-edit="${e.id}">Edit</button>
               ${e.actual_end ? `<button data-hrs="${e.id}">Hours</button>` : ''}
+              ${e.actual_end ? `<button data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
               ${e.actual_end && e.status !== 'approved' ? `<button data-ok="${e.id}">Approve</button>` : ''}
               <button data-hist="${e.id}">History</button>
             </div></td></tr>`;
@@ -795,6 +796,10 @@ async function tabEntries() {
   $('add').onclick = () => addEntry();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(entries.find(e => e.id === b.dataset.edit), tabEntries));
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => history(b.dataset.hist));
+  view.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
+    const e = entries.find(x => x.id === b.dataset.calc);
+    showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRules()));
+  });
   view.querySelectorAll('[data-hrs]').forEach(b => b.onclick = () => editHours(entries.find(e => e.id === b.dataset.hrs), tabEntries));
   $('tsCsv').onclick = () => download(`${fileBrand()}-timesheets-${f.from}-to-${f.to}.csv`, toCSV(timesheetCsvRows(entries)));
   view.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
@@ -818,6 +823,14 @@ function timesheetCsvRows(entries) {
         localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
         c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', e.status, e.source ?? '', e.flag_reason ?? ''];
     })];
+}
+
+// Timesheets › 🧮: how the paid hours are worked out
+function showCalc(title, lines) {
+  dlg.innerHTML = `<form method="dialog" class="stack"><h2>🧮 Paid hours</h2><p class="muted">${esc(title)}</p>
+    <ol>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ol>
+    <div class="row"><button class="primary" value="ok">Close</button></div></form>`;
+  dlg.showModal();
 }
 
 // Timesheets › Hours: amend the hours actually worked (or go back to the calculated hours)
@@ -1629,9 +1642,9 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
             <option value="true" ${s.count_early_arrival ? 'selected' : ''}>Pay from actual arrival time</option></select></label>
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
         <h3 style="margin:.6rem 0 0">Unpaid break</h3>
-        <p class="small muted" style="margin:0">Taken off a full day only. A break set on someone's rota is used instead of the default. Shorter shifts are paid in full, start to end.</p>
+        <p class="small muted" style="margin:0">Taken off a shift only when it's longer than the hours below. A break set on someone's rota is used instead of the default. Shorter shifts are paid in full, start to end.</p>
         <div class="row"><label>Default break (minutes)<input name="breakMins" type="number" min="0" max="180" value="${breakRules().default_break_mins}"></label>
-          <label>A full day is at least (hours)<input name="fullDayHours" type="number" min="1" max="24" step="0.5" value="${breakRules().fullDayHours}"></label></div>
+          <label>Take it from shifts of more than (hours)<input name="fullDayHours" type="number" min="1" max="24" step="0.5" value="${breakRules().fullDayHours}"></label></div>
 
         <h3 style="margin:.6rem 0 0">Default shift hours</h3>
         <p class="small muted" style="margin:0">Filled in on each day when you put someone on the rota (change any day after), and used by the rota's template.</p>
@@ -1681,7 +1694,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
       defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' },
-      breaks: { mins: Math.max(0, Math.round(+f.breakMins || 0)), fullDayHours: +f.fullDayHours > 0 ? +f.fullDayHours : 6 },
+      breaks: { mins: Math.max(0, Math.round(+f.breakMins || 0)), fullDayHours: +f.fullDayHours > 0 ? +f.fullDayHours : 4 },
       defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
     const { error: e2 } = await sb.from('orgs').update({ details }).eq('id', org.id);
     if (e2) return toast(e2.message);

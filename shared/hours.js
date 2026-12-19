@@ -49,7 +49,7 @@ export function roundMinutes(mins, step) {
  * planned: { shift_date, expected_start, expected_end, unpaid_break_mins } | null
  * rules:   { rounding_mins, count_early_arrival, late_grace_mins, default_break_mins?, full_day_mins? }
  * With full_day_mins set (Setup › Staff rules), the unpaid break (the rota's, else default_break_mins) is taken
- * only from a full day: a shift of at least full_day_mins. Without it, the rota's break is always taken.
+ * only from a shift of more than full_day_mins. Without it, the rota's break is always taken.
  * paid_mins_override (Timesheets › Hours) replaces the calculated paid minutes; shiftMins stays the clocked time.
  */
 export function calcEntry(entry, planned, rules = {}, now = new Date()) {
@@ -59,7 +59,7 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
                 lateMins: 0, earlyFinishMins: 0, overtimeMins: 0, open: !end };
   const planBreak = planned?.unpaid_break_mins || 0;
   const fullDay = rules.full_day_mins;
-  const breakFor = mins => fullDay == null ? planBreak : mins >= fullDay ? (planBreak || rules.default_break_mins || 0) : 0;
+  const breakFor = mins => fullDay == null ? planBreak : mins > fullDay ? (planBreak || rules.default_break_mins || 0) : 0;
   if (!end) {
     out.rawMins = Math.max(0, Math.round((now - start) / MIN));
     return out;
@@ -83,6 +83,8 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   out.rawMins = Math.max(0, Math.round((end - countedStart) / MIN));
   out.shiftMins = out.rawMins;
   out.breakMins = Math.min(breakFor(out.rawMins), out.rawMins);
+  out.countedStart = countedStart;
+  out.breakFrom = !out.breakMins ? null : planBreak ? 'rota' : 'default';
   out.calcMins = out.paidMins = Math.max(0, roundMinutes(out.rawMins - out.breakMins, rules.rounding_mins || 0));
   if (entry.paid_mins_override != null) { out.paidMins = entry.paid_mins_override; out.amended = true; }
   if (out.plannedMins != null) {
@@ -90,6 +92,36 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
     if (out.varianceMins > 0) out.overtimeMins = out.varianceMins;
   }
   return out;
+}
+
+/**
+ * How the paid hours of one shift were worked out, as plain sentences (Timesheets / My hours › 🧮).
+ * Same inputs as calcEntry.
+ */
+export function explainEntry(entry, planned, rules = {}) {
+  const c = calcEntry(entry, planned, rules);
+  const t = d => localTime(d), lines = [];
+  if (c.open) return ['The shift is still going: the paid hours are worked out when it ends.'];
+  lines.push(`Clocked in at ${t(entry.actual_start)} and out at ${t(entry.actual_end)}.`);
+  if (planned) lines.push(`Rota: ${String(planned.expected_start).slice(0, 5)}–${String(planned.expected_end).slice(0, 5)}.`);
+  if (c.countedStart.getTime() !== new Date(entry.actual_start).getTime())
+    lines.push(`Arrived before the rota start, so the time counts from ${t(c.countedStart)} (Setup › Staff rules › Early arrival).`);
+  lines.push(`Shift: ${fmtHours(c.shiftMins)}.`);
+  const fullDay = rules.full_day_mins;
+  if (c.breakMins) {
+    const why = fullDay == null ? 'from the rota' : `because the shift is more than ${fmtHours(fullDay)}`;
+    lines.push(`Unpaid break: − ${c.breakMins} min (${c.breakFrom === 'rota' ? "the rota's break" : 'the default break'}), ${why}.`);
+  } else if (fullDay != null) {
+    lines.push(`No unpaid break: the shift isn't more than ${fmtHours(fullDay)}.`);
+  }
+  const unrounded = c.shiftMins - c.breakMins;
+  if (rules.rounding_mins && c.calcMins !== unrounded)
+    lines.push(`${fmtHours(unrounded)} rounded to the nearest ${rules.rounding_mins} min = ${fmtHours(c.calcMins)}.`);
+  lines.push(`Calculated paid time: ${fmtHours(c.calcMins)} (${decimalHours(c.calcMins)} hours).`);
+  if (c.amended) lines.push(`Amended by the office to ${fmtHours(c.paidMins)} (${decimalHours(c.paidMins)} hours), which is what's paid.`);
+  if (c.lateMins) lines.push(`Started ${c.lateMins} min after the rota start.`);
+  if (c.earlyFinishMins) lines.push(`Finished ${c.earlyFinishMins} min before the rota end.`);
+  return lines;
 }
 
 /** Hours typed by an admin: "7.5", "7:30", "7h 30m", "7h", "45m" → minutes (null if not understood). */
