@@ -50,6 +50,11 @@ export function breakRules() {
   const ses = sessionTimes();
   return { default_break_mins: mins, full_day_mins: Math.round(hours * 60), fullDayHours: hours, am_before: ses.amBefore, pm_after: ses.pmAfter };
 }
+/** Holiday pay rate (Setup › Staff rules), as a percentage of pay for hours worked: default 12.07%. */
+export function holidayPayRate() {
+  const r = org.details?.holidayPayRate;
+  return r != null && r !== '' && Number.isFinite(+r) && +r >= 0 && +r <= 100 ? +r : 12.07;
+}
 /** The radius new clock-in venues start with (Setup › Staff rules). */
 export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
 
