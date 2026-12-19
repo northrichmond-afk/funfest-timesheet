@@ -12,6 +12,7 @@ import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
 import { renderChildren } from './children.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
+import { myRota } from '../shared/myrota.js';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -273,8 +274,19 @@ async function renderHours() {
   const since = new Date(Date.now() - 28 * 86400000).toISOString();
   const [{ data: entries }, { data: plans }] = await Promise.all([
     sb.from('time_entries').select('*, sites(name)').eq('staff_id', me.id).gte('actual_start', since).order('actual_start', { ascending: false }),
-    sb.from('planned_shifts').select('*').eq('staff_id', me.id).gte('shift_date', since.slice(0, 10)),
+    sb.from('planned_shifts').select('*, sites(name)').eq('staff_id', me.id).gte('shift_date', since.slice(0, 10)),
   ]);
+  // My rota: shifts an admin has put me on, today onwards
+  const rota = myRota(plans, localDate(new Date()));
+  const rotaRows = rota.map(r => `
+      <div class="shift-line">
+        <div>
+          <strong>${new Date(r.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</strong>
+          ${r.today ? ' <span class="pill ok">Today</span>' : ''}
+          <div class="small muted">${r.start}–${r.end}${r.venue ? ' · ' + esc(r.venue) : ''}${r.breakMins ? ` · ${r.breakMins} min unpaid break` : ''}</div>
+        </div>
+        <div style="text-align:right"><strong>${fmtHours(r.mins)}</strong></div>
+      </div>`).join('');
   const { data: requests } = await sb.from('correction_requests').select('time_entry_id,status').eq('staff_id', me.id);
   const planById = Object.fromEntries((plans || []).map(p => [p.id, p]));
   const reqByEntry = Object.fromEntries((requests || []).map(r => [r.time_entry_id, r.status]));
@@ -307,6 +319,10 @@ async function renderHours() {
   }).join('');
 
   pane.innerHTML = `
+    <div class="card">
+      <h2>My rota</h2>
+      ${rotaRows || '<p class="muted">You’re not on the rota yet.</p>'}
+    </div>
     <div class="card">
       <div class="muted small">This week (from Monday)</div>
       <div class="elapsed">${fmtHours(weekMins)} <span class="muted small">(${decimalHours(weekMins)} hrs)</span></div>
