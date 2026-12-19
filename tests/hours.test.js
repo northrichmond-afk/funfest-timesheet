@@ -96,11 +96,27 @@ test('explains how the paid hours were worked out', async () => {
     'Rota: 08:00–18:00.',
     'Arrived before the rota start, so the time counts from 08:00 (Setup › Staff rules › Early arrival).',
     'Shift: 10h 00m.',
-    'Unpaid break: − 30 min (the default break), because the shift is more than 4h 00m.',
+    "Unpaid break: − 30 min (the default break), because it's a full day (more than 4h 00m).",
     'Calculated paid time: 9h 30m (9.50 hours).',
   ]);
   const short = explainEntry({ actual_start: '2026-12-21T09:00:00Z', actual_end: '2026-12-21T12:00:00Z', paid_mins_override: 150 }, null, rules);
   assert.ok(short.includes("No unpaid break: the shift isn't more than 4h 00m."));
   assert.equal(short.at(-1), "Amended by the office to 2h 30m (2.50 hours), which is what's paid.");
   assert.deepEqual(explainEntry({ actual_start: '2026-12-21T09:00:00Z' }, null, rules).length, 1);
+});
+
+test('half days (morning or afternoon only) keep their break paid', async () => {
+  const { calcEntry, explainEntry } = await import('../shared/hours.js');
+  const rules = { default_break_mins: 30, full_day_mins: 240, am_before: '12:00', pm_after: '13:30' };
+  const day = (s, e) => ({ actual_start: `2026-12-21T${s}:00Z`, actual_end: `2026-12-21T${e}:00Z` });
+  const brk = (s, e) => calcEntry(day(s, e), null, rules).breakMins;
+  assert.equal(brk('08:00', '13:00'), 0);    // morning half day, 5 hours
+  assert.equal(brk('13:00', '18:00'), 0);    // afternoon half day, 5 hours
+  assert.equal(brk('08:00', '18:00'), 30);   // full day
+  assert.equal(brk('10:00', '15:00'), 30);   // morning and afternoon, 5 hours
+  assert.equal(brk('11:00', '14:00'), 0);    // both sessions but not more than 4 hours
+  const plan = { shift_date: '2026-12-21', expected_start: '08:00', expected_end: '13:00', unpaid_break_mins: 30 };
+  const c = calcEntry(day('08:00', '13:00'), plan, rules);
+  assert.deepEqual([c.paidMins, c.plannedMins, c.halfDay], [300, 300, true]);
+  assert.ok(explainEntry(day('13:00', '18:00'), null, rules).some(l => l.startsWith('No unpaid break: a half day')));
 });
