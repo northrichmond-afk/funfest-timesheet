@@ -8,6 +8,7 @@ import { appsScript, fillTemplate, templateVars, TEMPLATE_HELP } from '../shared
 import { SITES } from '../shared/recon.js';
 import { brand } from '../shared/org.js';
 import { forChild, sameChildren } from '../shared/sendmatch.js';
+import { childNames } from '../shared/sendchildren.js';
 export { forChild };
 
 const FIELDS = 'send_scan_on,send_scan_time,send_subject,send_body,send_key_hash,send_last_run,send_last_result,send_run_now';
@@ -63,6 +64,14 @@ export function sendDialog(dlg, r, done, reqs = new Map()) {
     const ids = [r.id, ...same.map(x => x.id)];
     const { error } = await sb.from('send_requests').update({ status, details: form.details.value.trim() || null, updated_at: new Date().toISOString() }).in('id', ids);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
+    // and with each child (Dashboard › SEND; send_children, migration 067)
+    if (r.parent_email) {
+      for (const child of childNames(r.children)) {
+        const { error: e2 } = await sb.rpc('admin_send_child_save', { p_email: r.parent_email, p_child: child, p_status: status,
+          p_details: form.details.value, p_parent: r.parent_name || null, p_site: r.site, p_order: r.order_number });
+        if (e2 && !/admin_send_child_save|schema cache/i.test(e2.message)) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(e2.message)}</div>`; return; }
+      }
+    }
     dlg.close(); toast('Saved'); done?.();
   };
 }
@@ -79,7 +88,7 @@ export async function sendCard(box, dlg) {
   const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: Object.values(SITES)[0] ? `${brand()} ${Object.values(SITES)[0]}` : `${brand()} club`, dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
   box.innerHTML = `
     <h3 style="margin-top:0">SEND emails</h3>
-    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children). A parent is asked once per child: when the same child books again, the new order gets the details already given and no email is sent.</p>
+    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children). A parent is asked once per child: when the same child books again, no email is sent and the child's last order (Dashboard › SEND) moves on to the new one.</p>
     <form id="sendForm" class="stack" style="max-width:640px">
       <label class="inline"><input type="checkbox" name="on" ${s.send_scan_on ? 'checked' : ''}> Check for SEND bookings every day</label>
       <label>At<input type="time" name="time" value="${esc(s.send_scan_time)}" style="max-width:9rem"></label>
