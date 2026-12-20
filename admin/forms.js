@@ -25,7 +25,7 @@ export const ALL_FORMS = [
   ['Reference form', 'Each referee gets a private link to give a reference (or emails one, added with 📎 Add emailed reference); under 📋 Application & references.', 'Referees', ['Open Employees › Pending', ['staff', 'pending']]],
   ['Staff details', 'Personal details, emergency contacts, DBS and certificates: filled in by each member of staff in the staff app (My details); see and correct them under Details & files.', 'Staff', ['Open Employees › Active', ['staff', 'active']]],
   ['Attendance register', 'Children signed in and out with the parent’s signature (or by scanning the family’s QR code).', 'Staff and parents', ['Open Attending children', ['today', 'children']]],
-  ['SEND details', 'Details from parents of children with special needs or allergies, kept on the child’s booking (the SEND button).', 'Admins, from the parent’s reply', ['Open Attending children', ['today', 'children']]],
+  ['SEND details', 'Details from parents of children with special needs or allergies, kept with each child (Dashboard › SEND) and shown on their bookings.', 'Admins, from the parent’s reply', ['Open SEND children', ['today', 'send']]],
 ];
 
 function allFormsPane(box, ctx) {

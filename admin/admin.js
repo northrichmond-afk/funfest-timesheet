@@ -19,6 +19,7 @@ import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './r
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, accidentsPane, nextBookedDay } from './today.js';
+import { sendChildrenPane } from './sendchildren.js';
 import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
@@ -227,7 +228,7 @@ function go(tab) {
 // ── Dashboard (was Today) ───────────────────────────────────
 
 // ── Dashboard (sub-tabs: Staff shifts, Attending children, Accident forms, Activities) ──
-const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities']];
+const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities'], ['send', 'SEND']];
 let todayTab = 'children';   // Attending children opens first
 function todayTabsHTML() {
   return `<div class="subtabs">${TODAY_TABS.map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -237,6 +238,11 @@ function wireTodayTabs() {
 }
 async function tabToday() {
   if (todayTab === 'shifts') return todayShifts();
+  if (todayTab === 'send') {
+    view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
+    wireTodayTabs();
+    return sendChildrenPane(document.getElementById('todayPane'), { sb, dlg, club: curClub() });
+  }
   if (todayTab === 'activities') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();

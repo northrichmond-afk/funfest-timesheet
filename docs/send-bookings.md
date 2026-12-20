@@ -23,3 +23,12 @@ need extra support. That email (and the order) only flags it: the details have t
 ## Security
 The script calls three database functions without a login; each checks the script key, whose SHA-256 hash is in
 `settings.send_key_hash` (migration 034). The key is shown once on Settings and lives only in the club's script.
+
+
+## Per child (migration 067)
+
+SEND details are now also kept per child in `send_children` (one row per parent email + child name): status, details, when the
+parent was first asked, and the child's latest SEND order. The daily script asks a parent once per child: if every child on a new
+SEND booking was asked before, no email goes out and each child's last order moves on to the new one. Dashboard › SEND lists the
+children for the club picked in the header, with 📝 Details (read / type in their needs) and ✉ Request (email the parent the SEND
+request now; it warns if they were asked before).
