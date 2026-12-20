@@ -106,6 +106,7 @@ test('reconcile: card via payout, TFC, voucher, direct transfer, in transit, mis
   assert.deepEqual(st, { 101: 'paid', 102: 'paid', 103: 'paid', 104: 'transit', 105: 'refunded', 106: 'paid', 107: 'missing', 108: 'pending', 109: 'manual', 110: 'notdue' });
   const row101 = r.rows.find(x => x.order.order_id === 101);
   assert.equal(row101.subs[0].payout.reference, 'PO-1');
+  assert.deepEqual([row101.subs[0].reference, row101.subs[0].ppUuid], ['PP-card', 'u1']);   // for the link to PonchoPay
   assert.equal(row101.subs[0].credits[0].credit.date, '2026-03-01');
   assert.equal(row101.fees, 0.81);
   assert.equal(r.rows.find(x => x.order.order_id === 106).direct[0].amount, 50);

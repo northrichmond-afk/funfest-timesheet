@@ -20,6 +20,10 @@ import { autopayUses } from '../shared/autopay.js';
 
 const ADMIN_ORIGIN = location.origin;
 const PP_ORIGIN = 'https://pay.ponchopay.com';
+/** A PonchoPay reference (PP-…) as a link to that payment in PonchoPay (/provider/admin/payments/<payment id>). */
+export const ppRefLink = (ref, uuid) => !ref ? '' : uuid
+  ? `<a href="${PP_ORIGIN}/provider/admin/payments/${encodeURIComponent(uuid)}" target="_blank" rel="noopener" title="Open this payment in PonchoPay">${esc(ref)}</a>`
+  : esc(ref);
 const DB = 'ff-folders', STORE = 'handles', KEY = 'bankRoot';
 const BANK_HINT = 'the folder where you keep your bank statement CSV files';
 const canPick = () => typeof window.showDirectoryPicker === 'function';
@@ -467,7 +471,7 @@ function render(view, settings, data, res) {
       const bank = s.credits?.[0]?.credit;
       const how = s.scheme === 'card' ? (s.payout ? `${esc(s.payout.reference)} ${s.payout.bank ? '→ bank ' + fmtD(s.payout.bank.date) : '(not in bank yet)'}` : 'not paid out yet')
         : bank ? `bank ${fmtD(bank.date)}${s.credits.length > 1 ? ` +${s.credits.length - 1}` : ''}${forwarderFor(bank.description) ? ` (via ${esc(forwarderFor(bank.description).match.trim())})` : ''}` : (s.inBank ? 'PonchoPay says paid, not found in bank' : 'not received');
-      return `<div><span class="pill ${s.state === 'received' ? 'ok' : s.state === 'refunded' ? 'muted' : s.state === 'paidout' ? 'info' : 'warn'}">${esc(SCHEME[s.scheme] || s.scheme)} ${gbp(s.net)}</span> <b>${esc(s.reference || '')}</b> <span class="muted">${esc(s.childRef || s.provider || '')}</span> ${how}</div>`;
+      return `<div><span class="pill ${s.state === 'received' ? 'ok' : s.state === 'refunded' ? 'muted' : s.state === 'paidout' ? 'info' : 'warn'}">${esc(SCHEME[s.scheme] || s.scheme)} ${gbp(s.net)}</span> <b>${ppRefLink(s.reference, s.ppUuid)}</b> <span class="muted">${esc(s.childRef || s.provider || '')}</span> ${how}</div>`;
     }),
     ...(r.from.length ? [`<div class="muted">Paid on the earlier booking ${r.from.map(o => '#' + esc(o.number)).join(', ')} (changed booking)</div>`] : []),
     ...r.direct.map(u => `<div><span class="pill ok">${u.linked ? 'Linked by hand' : 'Bank transfer'} ${gbp(u.amount)}</span> ${fmtD(u.credit.date)} <span class="muted">${esc(u.credit.description)}</span></div>`),
@@ -593,7 +597,7 @@ function render(view, settings, data, res) {
       ${res.unmatchedPayments.length ? `<h3>PonchoPay payments with no order here (${res.unmatchedPayments.length})</h3>
         <p class="small muted">Their WooCommerce order isn’t in the list: refresh orders, or the order is before ${fmtD(settings.start_date)}.</p>
         <div class="table-wrap"><table><tr><th>Reference</th><th>Club / order</th><th>Date</th><th>Parent</th><th>Amount</th></tr>
-        ${res.unmatchedPayments.slice(0, 100).map(p => `<tr><td class="small">${esc(p.reference)}</td><td class="small">${esc(SITES[p.site] || p.site)} #${esc(p.order_id)}</td><td class="small">${fmtD(p.created_at)}</td><td class="small">${esc(p.email || '')}</td><td>${gbp(p.amount)}</td></tr>`).join('')}
+        ${res.unmatchedPayments.slice(0, 100).map(p => `<tr><td class="small">${ppRefLink(p.reference, p.uuid)}</td><td class="small">${esc(SITES[p.site] || p.site)} #${esc(p.order_id)}</td><td class="small">${fmtD(p.created_at)}</td><td class="small">${esc(p.email || '')}</td><td>${gbp(p.amount)}</td></tr>`).join('')}
         </table></div>` : ''}
       ${res.otherCredits.length ? `<details><summary class="small">Other money in (${res.otherCredits.length}): not booking payments, or a transfer that couldn’t be matched</summary>
         <div class="table-wrap"><table>${res.otherCredits.map(cr => `<tr><td class="small">${fmtD(cr.date)}</td><td class="small">${esc(cr.description)}</td><td>${gbp(cr.amount)}</td></tr>`).join('')}</table></div></details>` : ''}
