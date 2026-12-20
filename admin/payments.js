@@ -12,8 +12,8 @@ import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, C
 import { conn, CLUBS } from './invoice.js';
 import { defaultClub } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
-import { loadCredits, creditsCard, useCreditDialog, undoCredit } from './credits.js';
-import { balances, creditUses, creditText, creditForOrder } from '../shared/credits.js';
+import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrder } from './credits.js';
+import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
 import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { loadAutopay, autopayCard } from './autopay.js';
 import { autopayUses } from '../shared/autopay.js';
@@ -450,6 +450,7 @@ function render(view, settings, data, res) {
   const creditList = balances(data.credits || []);
   const owing = r => ['missing', 'part', 'pending'].includes(r.status);
   const hasCredit = r => creditForOrder(r.order, creditList);   // by the parent's email, or their name
+  const givenFor = r => creditGivenForOrder(data.credits || [], r.order.site, r.order.order_id);   // credit given for this (cancelled) order
   const toCheck = (data.credits || []).filter(e => e.review).length;
   // admin notes per order: kept in recon_overrides as site 'note:<club>' (separate from the paid / linked status)
   const notes = new Map((data.overrides || []).filter(o => String(o.site).startsWith('note:')).map(o => [`${o.site.slice(5)}|${o.order_id}`, o]));
@@ -554,7 +555,8 @@ function render(view, settings, data, res) {
           <td><a href="${esc(orderLink(r.order))}" target="_blank" rel="noopener">#${esc(r.order.number)}</a><div class="small muted">${esc(SITES[r.order.site] || r.order.site)}</div></td>
           <td class="small" style="white-space:nowrap">${fmtD(r.order.created_at)}</td>
           <td class="small">${esc(r.order.parent || '')} ${sendButton(data.send?.get(`${r.order.site}|${r.order.number}`) || (data.send && String(r.order.children || '').split(',').map(c => forChild(data.send.values(), r.order.email, c)).find(Boolean)))}${r.order.children ? `<div class="muted">${esc(r.order.children)}</div>` : ''}
-            ${owing(r) && hasCredit(r) ? `<div><span class="pill info" title="Credit the parent has with us (Payments › Credits)">Credit: ${esc(creditText(hasCredit(r)))}</span></div>` : ''}</td>
+            ${owing(r) && hasCredit(r) ? `<div><span class="pill info" title="Credit the parent has with us (Payments › Credits)">Credit: ${esc(creditText(hasCredit(r)))}</span></div>` : ''}
+            ${givenFor(r) ? `<div><span class="pill warn" title="Credit given for this order (Payments › Credits)">Credit given: ${esc(creditText(givenFor(r)))}</span></div>` : ''}</td>
           <td class="small">${r.order.email ? `<a href="mailto:${esc(r.order.email)}">${esc(r.order.email)}</a>` : ''}</td>
           <td>${gbp(r.due)}${r.order.refunded ? `<div class="small muted">refunded ${gbp(r.order.refunded)}</div>` : ''}</td>
           <td>${gbp(r.received)}</td>
@@ -562,7 +564,8 @@ function render(view, settings, data, res) {
           <td>${statusPill(r)}</td>
           <td><textarea class="pmNote" rows="2" data-note="${r.order.site}|${r.order.order_id}" placeholder="Add a note…">${esc(noteOf(r))}</textarea>
             ${notes.get(`${r.order.site}|${r.order.order_id}`)?.set_at ? `<div class="small muted">${fmtD(notes.get(`${r.order.site}|${r.order.order_id}`).set_at)}</div>` : ''}</td>
-          <td><div class="actions">${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
+          <td><div class="actions">${['staff'].includes(r.status) || data.creditsError ? '' : `<button class="small" data-givecredit="${r.order.site}|${r.order.order_id}" title="The parent cancelled: give them credit for this order">💷 Give credit</button>`}
+            ${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
             ${owing(r) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Take the order's cost off the parent's credit (${esc(creditText(hasCredit(r)))})">Apply credit</button>` : ''}
             ${r.status === 'manual' ? `<button class="small" data-undo="${r.order.site}|${r.order.order_id}">Undo</button>`
             : ['missing', 'part', 'pending', 'transit'].includes(r.status) && !r.link ? `<button class="small" data-mark="${r.order.site}|${r.order.order_id}">Mark paid</button>` : ''}
@@ -611,6 +614,7 @@ function render(view, settings, data, res) {
   view.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { filter.view = b.dataset.pv; render(view, settings, data, res); });
   const rowOf = key => res.rows.find(x => `${x.order.site}|${x.order.order_id}` === key);
   view.querySelectorAll('[data-usecredit]').forEach(b => b.onclick = () => useCreditDialog({ dlg: ctxRef.dlg, me: ctxRef.me, entries: data.credits, settings, sites: SITES, again: () => tabPayments(ctxRef) }, rowOf(b.dataset.usecredit)));
+  view.querySelectorAll('[data-givecredit]').forEach(b => b.onclick = () => giveCreditForOrder({ dlg: ctxRef.dlg, me: ctxRef.me, orders: data.orders, again: () => tabPayments(ctxRef) }, rowOf(b.dataset.givecredit)));
   view.querySelectorAll('[data-uncredit]').forEach(b => b.onclick = () => undoCredit(rowOf(b.dataset.uncredit), () => tabPayments(ctxRef)));
   if (data.send?.size) bindSendButtons(view, ctxRef.dlg, data.send, () => tabPayments(ctxRef));
   $('pmOld').onclick = async () => {

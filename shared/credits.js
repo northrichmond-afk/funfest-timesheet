@@ -82,3 +82,16 @@ export function creditForOrder(order, list = []) {
   const byName = list.filter(b => has(b) && nameKey(b.name) === n);
   return byName.length === 1 ? byName[0] : null;
 }
+
+/** Days booked on an order, for a cancellation credit: each AM or PM session is half a day (refunded lines left out). */
+export function orderCreditDays(lines = []) {
+  const seen = new Set();
+  for (const l of lines) if (!l.refunded) seen.add(`${String(l.child || l.child_id || '').toLowerCase().trim()}|${l.day}|${String(l.slot || '').toUpperCase()}`);
+  return seen.size / 2;
+}
+
+/** Credit already given for this order (the 'given' rows saved against it, less any cancelled). */
+export function creditGivenForOrder(entries = [], site, orderId) {
+  const rows = entries.filter(e => e.kind === 'given' && !e.review && e.site === site && +e.order_id === +orderId);
+  return rows.length ? { gbp: rows.reduce((a, e) => a + (+e.gbp || 0), 0), days: rows.reduce((a, e) => a + (+e.days || 0), 0), rows } : null;
+}

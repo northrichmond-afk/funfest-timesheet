@@ -67,3 +67,23 @@ test('credits: found for an order by the parent\'s email, or by their name when 
   assert.equal(creditForOrder({ email: 'x@example.com', parent: 'Jo Park' }, list), null);   // two parents called Jo Park
   assert.equal(creditForOrder({ email: 'used@example.com', parent: 'Kim Bell' }, list), null);   // credit all used
 });
+
+test('cancellation credit: days booked and credit given for an order', async () => {
+  const { orderCreditDays, creditGivenForOrder, creditUses } = await import('../shared/credits.js');
+  const lines = [
+    { child: 'Amy', day: '2027-02-15', slot: 'AM' }, { child: 'Amy', day: '2027-02-15', slot: 'PM' },
+    { child: 'Amy', day: '2027-02-16', slot: 'AM' }, { child: 'Ben', day: '2027-02-15', slot: 'AM' },
+    { child: 'Ben', day: '2027-02-15', slot: 'PM', refunded: true }, { child: 'Amy', day: '2027-02-15', slot: 'AM' },
+  ];
+  assert.equal(orderCreditDays(lines), 2);   // Amy 1.5 days, Ben 0.5 (refunded PM and the repeated line left out)
+  const entries = [
+    { kind: 'given', site: 'nr', order_id: 101, gbp: 50, days: 0 },
+    { kind: 'given', site: 'nr', order_id: 101, gbp: 0, days: 1 },
+    { kind: 'given', site: 'nr', order_id: 102, gbp: 9, review: true },
+    { kind: 'used', site: 'nr', order_id: 101, gbp: 20 },
+  ];
+  const g = creditGivenForOrder(entries, 'nr', 101);
+  assert.deepEqual([g.gbp, g.days, g.rows.length], [50, 1, 2]);
+  assert.equal(creditGivenForOrder(entries, 'nr', 102), null);
+  assert.deepEqual(creditUses(entries).map(u => [u.order_id, u.amount]), [[101, 20]]);   // a given row on an order doesn't count as paying it
+});
