@@ -764,7 +764,7 @@ async function tabEntries() {
         <button class="primary" id="add">+ Add manual entry</button>
         <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
-      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from shifts of more than ${breakRules().fullDayHours} hours (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
+      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
         <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
@@ -1675,7 +1675,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
             <option value="true" ${s.count_early_arrival ? 'selected' : ''}>Pay from actual arrival time</option></select></label>
         <label>Count as late after (minutes)<input name="late_grace_mins" type="number" min="0" value="${s.late_grace_mins}"></label>
         <h3 style="margin:.6rem 0 0">Unpaid break</h3>
-        <p class="small muted" style="margin:0">Taken off a shift only when it's longer than the hours below. A break set on someone's rota is used instead of the default. Shorter shifts are paid in full, start to end.</p>
+        <p class="small muted" style="margin:0">Taken off a full day only: a shift longer than the hours below that covers both the morning and the afternoon session (Rota sessions, below). Half days and shorter shifts are paid in full, start to end. A break set on someone's rota is used instead of the default.</p>
         <div class="row"><label>Default break (minutes)<input name="breakMins" type="number" min="0" max="180" value="${breakRules().default_break_mins}"></label>
           <label>Take it from shifts of more than (hours)<input name="fullDayHours" type="number" min="1" max="24" step="0.5" value="${breakRules().fullDayHours}"></label></div>
 
