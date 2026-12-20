@@ -3,7 +3,7 @@
 // Data: table parent_credits (migration 030). Parents' details stay in the database, never in the code.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { balances, suggestUse, creditText, usedValue, emailKey, creditForOrder } from '../shared/credits.js';
+import { balances, suggestUse, creditText, usedValue, emailKey, creditForOrder, orderCreditDays } from '../shared/credits.js';
 
 const gbp = n => `£${(+n || 0).toFixed(2)}`;
 const fmtD = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -92,20 +92,38 @@ function parentsFromOrders(orders = []) {
   return [...map.values()];
 }
 
+/**
+ * Payments › order › 💷 Give credit: credit for an order the parent cancelled. Opens Give credit filled in from
+ * the order (parent, children, what they paid, the days booked) and saves it against the order (site / order_id).
+ */
+export async function giveCreditForOrder(ctx, r) {
+  const o = r.order;
+  const { data: lines } = await sb.from('booking_lines').select('day,child,child_id,slot,refunded').eq('site', o.site).eq('order_id', +o.order_id);
+  const days = orderCreditDays(lines || []);
+  const paid = Math.round((+r.received || 0) * 100) / 100;
+  giveDialog(ctx, {
+    parent_email: emailKey(o.email), parent_name: o.parent || '', children: o.children || '',
+    gbp: paid || null, gbpHint: `Paid ${gbp(paid)} of ${gbp(r.due)}`,
+    days: paid ? null : days || null, daysHint: days ? `${days} day${days === 1 ? '' : 's'} booked (each AM or PM = ½). Fill in £ or days, or both.` : '',
+    reason: `Cancelled order #${o.number}`, site: o.site, order_id: o.order_id, order_number: o.number,
+  });
+}
+
 /** Give credit (e = null), add more for a parent ({ parent_email, … }), or edit an entry waiting to be checked (e.id). */
 function giveDialog(ctx, e) {
   const { dlg } = ctx;
   const editing = !!e?.id;
   const parents = parentsFromOrders(ctx.orders);
   dlg.innerHTML = `<form method="dialog" class="stack">
-    <h3 style="margin:0">${editing ? 'Check credit' : 'Give credit'}</h3>
+    <h3 style="margin:0">${editing ? 'Check credit' : e?.order_id ? `Give credit for order #${esc(e.order_number || e.order_id)}` : 'Give credit'}</h3>
+    ${!editing && e?.order_id ? `<p class="small muted" style="margin:0">For a parent who cancelled: the credit goes on their account (Payments › Credits) to use on a later booking. Cancel or refund the order on the website yourself.</p>` : ''}
     <label>Parent's email *<input name="email" list="crParents" value="${esc(e?.parent_email || '')}" required placeholder="start typing a name or email"></label>
     <datalist id="crParents">${parents.map(p => `<option value="${esc(p.email)}">${esc([p.name, p.children].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
     <div class="grid2">
       <label>Parent's name<input name="name" value="${esc(e?.parent_name || '')}"></label>
       <label>Children<input name="children" value="${esc(e?.children || '')}"></label>
-      <label>Credit in £<input name="gbp" type="number" min="0" step="0.01" value="${e?.gbp ? esc(String(+e.gbp)) : ''}"></label>
-      <label>Credit in days<input name="days" type="number" min="0" step="0.5" value="${e?.days ? esc(String(+e.days)) : ''}"></label>
+      <label>Credit in £<input name="gbp" type="number" min="0" step="0.01" value="${e?.gbp ? esc(String(+e.gbp)) : ''}">${e?.gbpHint ? `<span class="small muted">${esc(e.gbpHint)}</span>` : ''}</label>
+      <label>Credit in days<input name="days" type="number" min="0" step="0.5" value="${e?.days ? esc(String(+e.days)) : ''}">${e?.daysHint ? `<span class="small muted">${esc(e.daysHint)}</span>` : ''}</label>
       <label>Date given<input name="date" type="date" value="${esc(String(e?.given_on || new Date().toISOString().slice(0, 10)))}"></label>
     </div>
     <label>Reason<input name="reason" value="${esc(e?.reason || '')}" placeholder="e.g. club closed 3 Jun, child unwell 2 days"></label>
@@ -124,6 +142,7 @@ function giveDialog(ctx, e) {
     ev.preventDefault();
     const out = form.querySelector('.msgs');
     const row = {
+      ...(!editing && e?.order_id ? { site: e.site, order_id: +e.order_id, order_number: String(e.order_number || e.order_id) } : {}),
       parent_email: emailKey(form.email.value), parent_name: form.name.value.trim() || null, children: form.children.value.trim() || null,
       gbp: Math.max(0, +form.gbp.value || 0), days: Math.max(0, +form.days.value || 0), given_on: form.date.value || new Date().toISOString().slice(0, 10),
       reason: form.reason.value.trim() || null,
@@ -141,7 +160,7 @@ function giveDialog(ctx, e) {
 function historyDialog(ctx, b) {
   const { dlg } = ctx;
   if (!b) return;
-  const label = e => e.kind === 'used' ? `${KIND.used} on ${esc(ctx.sites?.[e.site] || e.site || '')} #${esc(e.order_number || e.order_id)}${e.days ? ` (${+e.days} day${+e.days === 1 ? '' : 's'} at ${gbp(e.day_value)})` : ''} = ${gbp(usedValue(e))}` : KIND[e.kind];
+  const label = e => e.kind === 'used' ? `${KIND.used} on ${esc(ctx.sites?.[e.site] || e.site || '')} #${esc(e.order_number || e.order_id)}${e.days ? ` (${+e.days} day${+e.days === 1 ? '' : 's'} at ${gbp(e.day_value)})` : ''} = ${gbp(usedValue(e))}` : e.kind === 'given' && e.order_id ? `Given for ${esc(ctx.sites?.[e.site] || e.site || '')} #${esc(e.order_number || e.order_id)} (cancelled)` : KIND[e.kind];
   dlg.innerHTML = `<form method="dialog" class="stack">
     <h3 style="margin:0">${esc(b.name || b.email)}: credit history</h3>
     <p class="small">${esc(b.email)}${b.children ? ` · ${esc(b.children)}` : ''} · now <b>${esc(creditText(b))}</b></p>
