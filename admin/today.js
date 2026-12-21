@@ -12,7 +12,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
-import { notArrivedBySession } from '../shared/checkin.js';
+import { notArrivedBySession, attendanceGroups } from '../shared/checkin.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
 import { renderTemplate } from '../shared/templates.js';
 import { clubsLoaded } from '../shared/clubs.js';
@@ -472,16 +472,12 @@ export async function attendancePane(box, ctx, force = false) {
   const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
   const notIn = notArrivedBySession(kids, A);   // not arrived yet, split into morning (AM) and afternoon (PM)
-  // Still to come: all-day and morning children together, afternoon-only below them. Children marked arrived or absent
-  // move to a section at the bottom. Each list is sorted by surname; a pill shows each child's session.
+  // Sections (attendanceGroups in shared/checkin.js): still to come (all day and morning, then afternoon only), then
+  // arrived (still at the club on top, checked out at the bottom), then absent. Names sorted by surname.
   const surname = n => { const w = String(n || '').trim().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`.toLowerCase(); };
   const bySurname = (a, b) => surname(a.name).localeCompare(surname(b.name));
-  const done = k => !!(A[k.key]?.arrived_at || A[k.key]?.absent_at);
-  // All day and morning children together (they all arrive in the morning), afternoon-only children below them
-  const groups = [['AM', kids.filter(k => k.session !== 'PM' && !done(k)).sort(bySurname)],
-    ['PM', kids.filter(k => k.session === 'PM' && !done(k)).sort(bySurname)],
-    ['Done', kids.filter(done).sort(bySurname)]].filter(([, l]) => l.length);
-  const label = { AM: 'All day and morning (AM)', PM: 'Afternoon only (PM)', Done: 'Arrived or absent' };
+  const groups = attendanceGroups(kids, A, bySurname);
+  const label = { AM: 'All day and morning (AM): still to arrive', PM: 'Afternoon only (PM): still to arrive', Here: 'Arrived: at the club, then checked out', Absent: 'Absent' };
   const sessionOf = { 'All day': 'AM + PM', AM: 'AM', PM: 'PM', Day: '' };
   // children in each session: all-day children count in both (a booking with no slot too)
   const inAM = kids.filter(k => k.session !== 'PM').length, inPM = kids.filter(k => k.session !== 'AM').length;
@@ -493,16 +489,16 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat"><div class="v">${arrived - left}</div><div class="k">Here now</div></div>
       <div class="stat" title="Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
-      <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
+      <div class="stat"><div class="v">${left}</div><div class="k">Checked out</div></div>
       ${kids.some(k => sendFor(k)) ? `<div class="stat needs"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
       <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
       <button type="button" id="attCodes" title="Email the Important Information email, with their QR check-in code, to parents of children booked on this day who haven’t had it">✉ Email Important Information</button></div>
-    ${groups.map(([g, list], i) => `<section data-group="${g}">
-      <h3>${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
+    ${groups.map(([g, list], i) => `<section class="att-group att-${g.toLowerCase()}" data-group="${g}">
+      <h3 class="att-h">${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
-        <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Departed</th><th></th></tr>
+        <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Checkout</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : ''}>
           <td>${sendNameLink(sr, k.name)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
@@ -511,7 +507,7 @@ export async function attendancePane(box, ctx, force = false) {
             : r.absent_at ? `<button class="small" data-abs="${esc(k.key)}" title="Change or undo">🚫 Absent${r.absent_note ? `<div class="muted">${esc(r.absent_note)}</div>` : ''}</button>`
             : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
-            : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Departed</button>`}</td>
+            : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Checkout</button>`}</td>
           <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-qr="${esc(k.key)}" title="Check-in code">🔳 Code</button></div></td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
@@ -697,7 +693,7 @@ function signDialog(ctx, k, kind, done, accidents = []) {
     <div class="msgs"></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
       <button class="primary">✍️ ${arrive ? 'Sign in' : 'Sign out'}</button>
-      <button type="button" id="sgNoSig">${arrive ? 'Arrived' : 'Departed'} without signature</button>
+      <button type="button" id="sgNoSig">${arrive ? 'Arrived' : 'Checkout'} without signature</button>
       <button type="button" id="sgX">Cancel</button></div></form>`;
   if (acc.length) { dlg.style.maxWidth = '720px'; dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true }); }
   dlg.showModal();

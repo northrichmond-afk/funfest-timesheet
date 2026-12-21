@@ -34,3 +34,23 @@ test('not arrived, split into morning (AM) and afternoon (PM)', async () => {
   assert.deepEqual(notArrivedBySession(kids, att), { am: 3, pm: 1, total: 4 });
   assert.deepEqual(notArrivedBySession([], {}), { am: 0, pm: 0, total: 0 });
 });
+
+test('attending children sections: to come AM / PM, here (checked out at the bottom), absent', async () => {
+  const { attendanceGroups } = await import('../shared/checkin.js');
+  const kids = [
+    { key: 'a', name: 'Amy', session: 'All day' }, { key: 'b', name: 'Ben', session: 'PM' }, { key: 'c', name: 'Cal', session: 'AM' },
+    { key: 'd', name: 'Dot', session: 'AM' }, { key: 'e', name: 'Eve', session: 'All day' }, { key: 'f', name: 'Fay', session: 'AM' },
+    { key: 'g', name: 'Gus', session: 'PM' },
+  ];
+  const att = {
+    c: { arrived_at: '2026-12-22T08:10:00Z', departed_at: '2026-12-22T12:05:00Z' },
+    d: { arrived_at: '2026-12-22T08:00:00Z' },
+    e: { arrived_at: '2026-12-22T08:20:00Z', departed_at: '2026-12-22T11:30:00Z' },
+    f: { absent_at: '2026-12-22T09:00:00Z' },
+  };
+  const g = attendanceGroups(kids, att);
+  assert.deepEqual(g.map(([k, l]) => [k, l.map(x => x.key)]), [
+    ['AM', ['a']], ['PM', ['b', 'g']], ['Here', ['d', 'e', 'c']], ['Absent', ['f']],
+  ]);
+  assert.deepEqual(attendanceGroups([], {}), []);
+});

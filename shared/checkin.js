@@ -55,3 +55,23 @@ export function notArrivedBySession(kids = [], att = {}) {
   const pm = waiting.filter(k => k.session === 'PM').length;
   return { am: waiting.length - pm, pm, total: waiting.length };
 }
+
+/**
+ * Attending children sections, in order:
+ *  AM: still to come, all-day and morning children;  PM: still to come, afternoon-only children;
+ *  Here: arrived (still at the club first, by surname; checked out below them, in the order they left);  Absent.
+ * Empty sections are left out. sortName: compare two children by name (surname order).
+ */
+export function attendanceGroups(kids = [], att = {}, sortName = (a, b) => String(a.name).localeCompare(String(b.name))) {
+  const r = k => att[k.key] || {};
+  const absent = k => !!(r(k).absent_at && !r(k).arrived_at);
+  const toCome = k => !r(k).arrived_at && !absent(k);
+  const here = kids.filter(k => r(k).arrived_at);
+  return [
+    ['AM', kids.filter(k => toCome(k) && k.session !== 'PM').sort(sortName)],
+    ['PM', kids.filter(k => toCome(k) && k.session === 'PM').sort(sortName)],
+    ['Here', [...here.filter(k => !r(k).departed_at).sort(sortName),
+      ...here.filter(k => r(k).departed_at).sort((a, b) => String(r(a).departed_at).localeCompare(String(r(b).departed_at)) || sortName(a, b))]],
+    ['Absent', kids.filter(absent).sort(sortName)],
+  ].filter(([, l]) => l.length);
+}

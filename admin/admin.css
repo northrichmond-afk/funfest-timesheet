@@ -76,3 +76,12 @@ tr.needs > td:first-child { box-shadow: inset 4px 0 0 #e8590c; }
 
 /* Attending children: a SEND child's name is a green link to their SEND details */
 a.send-name, a.send-name:visited { color: #047857; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Attending children: coloured section headings with space between sections */
+.att-group { margin-top: 1.6rem; }
+.att-group:first-of-type { margin-top: 1rem; }
+.att-group .att-h { margin: 0 0 .5rem; padding: .45rem .8rem; border-radius: 8px; border-left: 6px solid; font-size: 1.02rem; }
+.att-am .att-h { background: #eff6ff; border-color: #2563eb; color: #1e3a8a; }
+.att-pm .att-h { background: #f5f3ff; border-color: #7c3aed; color: #4c1d95; }
+.att-here .att-h { background: #ecfdf5; border-color: #059669; color: #065f46; }
+.att-absent .att-h { background: #f3f4f6; border-color: #6b7280; color: #374151; }
