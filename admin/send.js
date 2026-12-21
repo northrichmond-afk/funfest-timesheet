@@ -33,9 +33,16 @@ export function sendButton(r) {
   return `<button type="button" class="small pill ${cls}" data-send="${esc(r.site)}|${esc(r.order_number)}" title="${esc(t)}">SEND</button>`;
 }
 
+/** Attending children: the child's name as a green link to their SEND details (no SEND pill, no details line). */
+export function sendNameLink(r, name) {
+  if (!r) return `<strong>${esc(name)}</strong>`;
+  const tip = r.status === 'received' ? 'SEND: details received. Tap to read them' : 'SEND booking: details not received yet. Tap to open';
+  return `<a href="#" class="send-name" data-send="${esc(r.site)}|${esc(r.order_number)}" title="${esc(tip)}"><strong>${esc(name)}</strong></a>`;
+}
+
 /** Wire the SEND buttons inside root to open the details. */
 export function bindSendButtons(root, dlg, reqs, again) {
-  root.querySelectorAll('[data-send]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); sendDialog(dlg, reqs.get(b.dataset.send), again, reqs); });
+  root.querySelectorAll('[data-send]').forEach(b => b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); sendDialog(dlg, reqs.get(b.dataset.send), again, reqs); });
 }
 
 /** What was asked and what the parent told us; the admin types the details in. */
