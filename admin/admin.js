@@ -481,7 +481,7 @@ async function tabRota() {
         <button id="clear" class="danger">Clear this venue's week</button>
       </div>
       <div class="msg small" id="rotaEmpty" ${people.some(plannedHere) ? 'hidden' : ''}>Nobody is on the rota at ${esc(siteName(rotaSite))} this week yet: pick staff from <b>Active staff</b> below.</div>
-      <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Leave both times empty for no shift. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
+      <p class="muted small">${club ? `Showing the days with bookings at ${esc(clubLabel(club))} and active staff only.` : 'This venue isn\'t linked to a club, so every day is shown (Clubs tab › edit venue).'} Press <b>✕ Not working</b> under a day to take someone off just that day (or <b>＋ Add day</b> to put it back), then <b>Save rota</b>. Cells planned at another venue are shown greyed out. Use <b>⧉ Copy rota day…</b> (or <b>⧉ Copy…</b> under a day) to copy shifts from the previous rota day or any rota day into the days you choose.</p>
       ${days.length ? '' : `<div class="msg warn">No bookings this week. <button id="nextOpen">Go to the next week with bookings</button></div>`}
       <div class="table-wrap" ${days.length ? '' : 'hidden'}><table class="rota">
         <tr><th>Staff</th>${days.map(d => `<th>${dayLabel(d)}${locked(d) ? ' 🔒' : `<br><button type="button" class="copyday small" data-day="${d}" title="Copy the shifts from another rota day into this day">⧉ Copy…</button>`}</th>`).join('')}</tr>
@@ -495,9 +495,10 @@ async function tabRota() {
               const pl = planOf(p.id, d);
               if (pl && pl.site_id !== rotaSite) return `<td><div class="other">${esc(siteName(pl.site_id))}<br>${pl.expected_start.slice(0,5)}–${pl.expected_end.slice(0,5)}</div></td>`;
               const dis = locked(d) ? 'disabled' : '';
-              return `<td><div class="cell" data-day="${d}">
+              return `<td><div class="cell ${pl ? '' : 'off'}" data-day="${d}">
                 <input type="time" class="s" value="${pl ? pl.expected_start.slice(0,5) : ''}" ${dis}>
-                <input type="time" class="e" value="${pl ? pl.expected_end.slice(0,5) : ''}" ${dis}></div></td>`;
+                <input type="time" class="e" value="${pl ? pl.expected_end.slice(0,5) : ''}" ${dis}>
+                ${dis ? '' : `<button type="button" class="small daybtn"></button>`}</div></td>`;
             }).join('')}</tr>`;
         }).join('')}
       </table></div>
@@ -529,9 +530,24 @@ async function tabRota() {
     td.classList.toggle('bad', n < +td.dataset.need);
     td.classList.toggle('ok', n >= +td.dataset.need && +td.dataset.need > 0);
   });
+  // ✕ on a day takes the person off that day only; ＋ puts the day back with the default hours (Setup › Staff rules)
+  const dayState = c => {
+    const on = !!(c.querySelector('.s').value || c.querySelector('.e').value);
+    c.classList.toggle('off', !on);
+    const b = c.querySelector('.daybtn');
+    if (b) { b.textContent = on ? '✕ Not working' : '＋ Add day'; b.title = on ? 'Not working this day (clears the times)' : `Working this day (${defaultHours().start}–${defaultHours().end})`; }
+  };
+  const allDayStates = () => view.querySelectorAll('.rota .cell').forEach(dayState);
+  view.querySelector('table.rota')?.addEventListener('click', e => {
+    const b = e.target.closest('.daybtn'); if (!b) return;
+    const c = b.closest('.cell'), st = c.querySelector('.s'), en = c.querySelector('.e');
+    if (st.value || en.value) { st.value = ''; en.value = ''; } else { const dh = defaultHours(); st.value = dh.start; en.value = dh.end; }
+    dayState(c); updateCover();
+  });
+  view.querySelector('table.rota')?.addEventListener('input', e => { const c = e.target.closest('.cell'); if (c) dayState(c); });
   view.querySelector('table.rota')?.addEventListener('input', updateCover);
   const drawPool = () => {
-    updateCover();
+    updateCover(); allDayStates();
     for (const where of ['here', 'other']) {
       const box = view.querySelector(`[data-pool="${where}"]`);
       const off = [...view.querySelectorAll('tr[data-staff][hidden]')].map(tr => byId.get(tr.dataset.staff)).filter(p => p && (worksHere(p) === (where === 'here')));
@@ -567,15 +583,15 @@ async function tabRota() {
         if (!c.querySelector('.s').disabled) { c.querySelector('.s').value = $('tS').value; c.querySelector('.e').value = $('tE').value; }
       });
     });
-    updateCover();
-    toast('Filled. Clear any days people aren\'t working, then Save.');
+    updateCover(); allDayStates();
+    toast('Filled. Press ✕ Not working on any days people aren\'t working, then Save.');
   };
   if ($('nextOpen')) $('nextOpen').onclick = async () => {
     const d = club && await nextBookedDay(club, week[6]);
     if (!d) return toast('No later bookings found.');
     rotaWeek = mondayOf(d); tabRota();
   };
-  $('clear').onclick = () => { view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = ''); updateCover(); };
+  $('clear').onclick = () => { view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = ''); updateCover(); allDayStates(); };
   // ── Copy a rota day into one or more days of this week (this venue) ──
   // Days in this week are read from the grid (so unsaved changes count); other days from the saved rota.
   const gridShifts = d => [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {
