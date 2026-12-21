@@ -57,3 +57,13 @@ test('history: deleted shifts show the shift and the reason', () => {
   assert.equal(rows[0].who, 'Sam Staff');
   assert.equal(rows[0].detail, 'Mon 21 Dec 2026 08:00–18:00 · School A · reason: Clocked in by mistake');
 });
+
+test('history: mobile phone hand-ins are listed under Mobile phones', () => {
+  const rows = historyRows({ phone: [{ at: '2026-12-21T08:02:00Z', staff_id: 's1', site_id: 'v1', event: 'asked_yes' },
+    { at: '2026-12-21T12:30:00Z', staff_id: 's1', site_id: 'v1', event: 'check_out' }] },
+  { staffName: id => (id === 's1' ? 'Sam Staff' : '—'), siteName: () => 'School A' });
+  assert.deepEqual(rows.map(r => [r.kind, r.who, r.what, r.detail]), [
+    ['Mobile phones', 'Sam Staff', 'Phone taken out from reception', 'School A'],
+    ['Mobile phones', 'Sam Staff', 'Phone handed in at the start of the shift', 'School A'],
+  ]);
+});
