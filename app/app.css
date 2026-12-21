@@ -49,3 +49,5 @@ main { max-width: 520px; }
 .bell { position: relative; background: transparent; border: 0; font-size: 1.25rem; padding: .1rem .45rem; margin-right: .3rem; cursor: pointer; line-height: 1; }
 .bell .dot { position: absolute; top: -.25rem; right: -.2rem; min-width: 1.15em; padding: 0 .3em; border-radius: 999px; background: var(--pink); color: #fff; font-size: .65rem; line-height: 1.5; font-weight: 700; }
 .bell.quiet { opacity: .55; }
+/* Start / End break: bigger than an ordinary button, smaller than the round Start shift button */
+#brkBtn { min-width: 180px; padding: .8rem 1.6rem; font-size: 1.1rem; font-weight: 700; border-radius: 999px; }
