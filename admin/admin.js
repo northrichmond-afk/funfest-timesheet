@@ -110,7 +110,7 @@ function renderClubPicker() {
   if (!el || !clubs.length) return;
   const cur = curClub();
   setSelectedClub(cur);
-  el.innerHTML = `Admin · <select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
+  el.innerHTML = `<select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
     `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
   el.querySelector('#clubPick').onchange = e => {
     setSelectedClub(e.target.value); applyClub();
