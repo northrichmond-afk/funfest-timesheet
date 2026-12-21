@@ -1744,7 +1744,6 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
         <label class="row" style="align-items:center;gap:.5rem"><input type="checkbox" name="staffScanAnyDay" value="true" style="width:auto" ${org.details?.staffScanAnyDay ? 'checked' : ''}> Let staff pick another day on the Children tab (for testing only; turn off for normal use)</label>
         <div><button class="primary">Save</button></div>
       </form>
-      <p class="small muted">Staff app link to share: <a href="${INVITE_URL}">${INVITE_URL}</a></p>
     </div>`;
   const form = box.querySelector('form');
   const readGroups = () => [...form.querySelectorAll('tr[data-g]')].map(tr => ({
