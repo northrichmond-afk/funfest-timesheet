@@ -24,14 +24,15 @@ test('roles: Play Leader and Play Worker replace Staff (migration 062)', () => {
   assert.equal(canUse({ job_role: 'play_leader' }, 'children', { play_leader: ['today', 'children'], staff: ['today'] }), true);
 });
 
-test('roles: the title at the top shows the role', async () => {
-  const el = { textContent: '', title: '' };
+test('the header strip shows no role or name (only who is signed in, on hover)', async () => {
+  const el = { textContent: 'old', title: '' };
   globalThis.document = { getElementById: () => el };
   const { setRoleTitle } = await import('../shared/ui.js');
-  setRoleTitle({ name: 'Karuna Mukunthan', role: 'staff', job_role: 'manager' });
-  assert.equal(document.getElementById('roleTitle').textContent, 'Manager · Karuna');
-  setRoleTitle({ name: 'Sam', role: 'admin' });
-  assert.equal(document.getElementById('roleTitle').textContent, 'Admin · Sam');
+  setRoleTitle({ name: 'Karuna Mukunthan', email: 'k@example.com', role: 'staff', job_role: 'manager' });
+  assert.equal(el.textContent, '');
+  assert.equal(el.title, 'Signed in as Karuna Mukunthan (k@example.com)');
+  setRoleTitle(null);
+  assert.equal(el.title, '');
 });
 
 test('roles: admin pages need an explicit tick (unlike staff app tabs)', async () => {
