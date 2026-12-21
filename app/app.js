@@ -14,6 +14,7 @@ import { renderChildren } from './children.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
 import { myRota } from '../shared/myrota.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
+import { PHONE_ASK, phoneStatus, phoneLabel, phoneByEntry } from '../shared/phone.js';
 
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
@@ -198,6 +199,9 @@ async function renderToday() {
   // Breaks the staff member records (recorded only; pay uses the unpaid break rule)
   const { data: breaks } = open && !pendingOut ? await sb.from('shift_breaks').select('*').eq('time_entry_id', open.id) : { data: [] };
   const brk = breakSummary(breaks);
+  // Mobile phone: handed in at reception or with them (phone_events, migration 068)
+  const { data: phoneRows } = open && !pendingOut ? await sb.from('phone_events').select('*').eq('time_entry_id', open.id).then(r => r, () => ({ data: [] })) : { data: [] };
+  const ph = phoneStatus(phoneRows);
 
   pane.innerHTML = `
     ${sites?.length ? `<div id="here" class="here card"><span class="muted">📍 Finding your location…</span></div>` : ''}
@@ -210,6 +214,11 @@ async function renderToday() {
       <button id="clock" class="clock-btn ${onShift ? 'end' : 'start'}">${onShift ? 'End shift' : 'Start shift'}</button>
       ${onShift ? `<div class="muted">On shift since ${localTime(startedAt)}${open?.sites ? ` at ${esc(open.sites.name)}` : ''}</div>
                    <div class="elapsed" id="elapsed"></div>` : ''}
+      ${open && !pendingOut ? `<div class="phonebox">
+        <div class="msg ${ph.status === 'in' ? 'ok' : 'warn'} small">${ph.status === 'in' ? `📱 Your phone is at reception (since ${localTime(ph.since)})`
+          : ph.status === 'out' ? `📱 Your phone is with you${ph.since ? ` (since ${localTime(ph.since)})` : ''}` : '📱 Your phone hasn’t been handed in yet'}</div>
+        <button id="phoneBtn" class="${ph.status === 'in' ? '' : 'primary'}">${ph.status === 'in' ? '📱 Take phone out' : '📱 Hand phone in at reception'}</button>
+      </div>` : ''}
       ${open && !pendingOut ? `<div class="breakbox">
         ${brk.open ? `<div class="msg warn">☕ On a break since ${localTime(brk.open.started_at)}</div>` : ''}
         <button id="brkBtn" class="${brk.open ? 'primary' : ''}">${brk.open ? 'End break' : '☕ Start break'}</button>
@@ -231,6 +240,19 @@ async function renderToday() {
     tick(); timer = setInterval(tick, 30000);
   }
   document.getElementById('clock').onclick = (ev) => clockAction(onShift ? 'clock_out' : 'clock_in', ev.target);
+  const pb = document.getElementById('phoneBtn');
+  if (pb) pb.onclick = async () => {
+    pb.disabled = true;
+    try {
+      const res = await rpc('staff_phone', { p_event: ph.status === 'in' ? 'check_out' : 'check_in' });
+      if (!res.ok) { toast(res.error); pb.disabled = false; return; }
+      toast(res.status === 'in' ? 'Phone handed in ✔' : 'Phone taken out: remember to hand it back in');
+      render();
+    } catch (e) {
+      pb.disabled = false;
+      toast(isNetworkError(e) ? 'No signal: try again when you have signal.' : e.message);
+    }
+  };
   const bb = document.getElementById('brkBtn');
   if (bb) bb.onclick = async () => {
     bb.disabled = true;
@@ -244,6 +266,32 @@ async function renderToday() {
       toast(isNetworkError(e) ? 'No signal: try again when you have signal.' : e.message);
     }
   };
+}
+
+/** After Start shift: ask the member of staff to hand their phone in at reception (Ofsted / EYFS mobile phone
+ *  policy). Their answer (Yes / No) is recorded with the shift (staff_phone, migration 068). */
+function askPhone() {
+  return new Promise(resolve => {
+    dlg.innerHTML = `<form method="dialog" class="stack" style="text-align:center">
+      <div style="font-size:2.5rem">📱</div>
+      <h2 style="margin:0">Mobile phone</h2>
+      <p>${esc(PHONE_ASK)}</p>
+      <p class="small muted">Have you handed your phone in at reception?</p>
+      <div class="row" style="justify-content:center"><button class="primary" value="yes">Yes, handed in</button><button value="no">No</button></div>
+    </form>`;
+    dlg.returnValue = '';
+    dlg.showModal();
+    dlg.addEventListener('close', async () => {
+      const answer = dlg.returnValue;   // closed without an answer: nothing recorded (the Today screen offers Hand phone in)
+      if (answer !== 'yes' && answer !== 'no') return resolve();
+      const yes = answer === 'yes';
+      try {
+        const res = await rpc('staff_phone', { p_event: yes ? 'asked_yes' : 'asked_no' });
+        if (res && !res.ok && !/Already answered/.test(res.error || '')) toast(res.error);
+      } catch (e) { if (!isNetworkError(e)) toast(e.message); }
+      resolve();
+    }, { once: true });
+  });
 }
 
 async function clockAction(action, btn) {
@@ -279,6 +327,7 @@ async function clockAction(action, btn) {
     }
     toast(action === 'clock_in' ? `Shift started at ${res.site} ✔` :
           res.entry.status === 'flagged' ? 'Shift ended. Your manager will review it.' : 'Shift ended ✔');
+    if (action === 'clock_in') await askPhone();
     render();
   } catch (e) {
     if (isNetworkError(e)) {
@@ -313,6 +362,8 @@ async function renderHours() {
   const ids = (entries || []).map(e => e.id);
   const { data: brkRows } = ids.length ? await sb.from('shift_breaks').select('*').in('time_entry_id', ids) : { data: [] };
   const breaksOf = byEntry(brkRows);
+  const { data: phRows } = ids.length ? await sb.from('phone_events').select('*').in('time_entry_id', ids).then(r => r, () => ({ data: [] })) : { data: [] };
+  const phoneOf = phoneByEntry(phRows);
   const planById = Object.fromEntries((plans || []).map(p => [p.id, p]));
   const reqByEntry = Object.fromEntries((requests || []).map(r => [r.time_entry_id, r.status]));
 
@@ -335,6 +386,7 @@ async function renderHours() {
           <strong>${new Date(e.actual_start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</strong>
           <div class="small muted">${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'} · ${esc(e.sites?.name || '')}</div>
           ${breaksOf[e.id] ? `<div class="small muted">${esc(breakLabel(breaksOf[e.id]))}</div>` : ''}
+          ${phoneOf[e.id] ? `<div class="small muted">${esc(phoneLabel(phoneOf[e.id]))}</div>` : ''}
           <div>${status}</div>
         </div>
         <div style="text-align:right">

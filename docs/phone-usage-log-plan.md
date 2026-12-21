@@ -1,6 +1,6 @@
 # Plan: Logging phone use during shifts
 
-Status: plan only, not built (Nov 2026).
+Status: a first part is built (Dec 2026, migration 068): staff are asked to hand their phone in at reception when they start a shift (Yes / No recorded), and can record taking it out and handing it back in while on shift. The rest below is still a plan.
 
 **Request:** when a member of staff has started a shift and then uses their phone while on shift, record the time of use in a log.
 

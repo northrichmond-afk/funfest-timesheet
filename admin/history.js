@@ -2,7 +2,9 @@
 //  • Attending children: arrived / collected / absent, and undos (table attendance_log, written by the database
 //    itself, migration 042) for the club picked in the header.
 //  • Shift changes: times and venues changed on Timesheets or Staff shifts (table adjustments).
+//  • Mobile phones: handed in at reception / taken out, and the answer when the shift started (phone_events, migration 068).
 //  • Deletions: clubs whose data was deleted on Setup, staff accounts and shifts deleted on Timesheets (table data_deletions, migrations 043 / 045 / 066).
+import { PHONE_EVENT } from '../shared/phone.js';
 import { esc } from '../shared/ui.js';
 import { localTime, londonDateTime } from '../shared/hours.js';
 
@@ -15,7 +17,7 @@ const PILL = { arrived: 'ok', departed: 'info', absent: 'warn', deleted: 'bad' }
 let range = null;   // { from, to }: kept while the admin pages are open
 
 /** Rows of the history for one day: [{ at, kind, who, what, detail, by }], newest first (pure, tested). */
-export function historyRows({ attendance = [], adjustments = [], deletions = [] }, { staffName = () => '—', siteName = () => '—' } = {}) {
+export function historyRows({ attendance = [], adjustments = [], deletions = [], phone = [] }, { staffName = () => '—', siteName = () => '—' } = {}) {
   const fmtVal = (field, v) => (field.startsWith('actual') && v ? localTime(v) : v || '—');
   return [
     ...attendance.map(a => ({ at: a.at, kind: 'Attending children', who: a.child_name, action: a.action,
@@ -27,6 +29,8 @@ export function historyRows({ attendance = [], adjustments = [], deletions = [] 
       detail: `${j.field_changed === 'created' ? '' : `${fmtVal(j.field_changed, j.old_value)} → `}${fmtVal(j.field_changed, j.new_value)}${j.reason ? ` · ${j.reason}` : ''}`
         + (j.time_entries?.site_id && j.field_changed !== 'venue' ? ` · ${siteName(j.time_entries.site_id)}` : ''),
       by: staffName(j.changed_by) })),
+    ...phone.map(p => ({ at: p.at, kind: 'Mobile phones', who: staffName(p.staff_id), action: p.event,
+      what: PHONE_EVENT[p.event] || p.event, detail: p.site_id ? siteName(p.site_id) : '', by: staffName(p.staff_id) })),
     ...deletions.map(x => ({ at: x.at, kind: 'Deletions', who: x.target_name || x.target, action: 'deleted',
       what: x.kind === 'staff' ? 'Staff account deleted' : x.kind === 'shift' ? 'Shift deleted' : 'Club data deleted',
       detail: x.kind === 'shift'
@@ -62,7 +66,7 @@ export async function tabHistory(ctx) {
   const span = Math.round((new Date(dTo) - new Date(dFrom)) / 864e5) + 1;
   view.innerHTML = `<div class="card">
     <h2>History</h2>
-    <p class="small muted">Who did what: children marked arrived, collected or absent (and undone) at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, changes to shift times and venues, and deletions. Pick one day or a date range, and search by name or detail.</p>
+    <p class="small muted">Who did what: children marked arrived, collected or absent (and undone) at ${esc(ctx.clubLabel(ctx.club) || 'this club')}, changes to shift times and venues, mobile phones handed in at reception or taken out, and deletions. Pick one day or a date range, and search by name or detail.</p>
     <div class="toolbar">
       <button type="button" id="hPrev" title="Move back">‹</button>
       <label>From<input type="date" id="hFrom" value="${dFrom}"></label>
@@ -74,7 +78,7 @@ export async function tabHistory(ctx) {
     </div>
     <div class="toolbar">
       <input type="search" id="hQ" placeholder="Search: child, staff, details, who did it" value="${esc(query)}" style="min-width:16rem;flex:1">
-      <label>Show<select id="hKind"><option value="">Everything</option><option>Attending children</option><option>Shift changes</option><option>Deletions</option></select></label>
+      <label>Show<select id="hKind"><option value="">Everything</option><option>Attending children</option><option>Shift changes</option><option>Mobile phones</option><option>Deletions</option></select></label>
     </div>
     <h3>${oneDay ? esc(dayLabel(dFrom)) : `${esc(shortDay(dFrom))} to ${esc(shortDay(dTo))} <span class="small muted">(${span} days)</span>`}</h3>
     <div id="hBody"><p class="muted">Loading…</p></div>
@@ -91,17 +95,19 @@ export async function tabHistory(ctx) {
   kindBox.value = kindSel;
 
   const from = londonDateTime(dFrom, '00:00').toISOString(), to = londonDateTime(addDays(dTo, 1), '00:00').toISOString();
-  const [att, adj, del] = await Promise.all([
+  const [att, adj, del, ph] = await Promise.all([
     sb.from('attendance_log').select('*').eq('club', ctx.club).gte('at', from).lt('at', to).order('at', { ascending: false }).limit(LIMIT),
     sb.from('adjustments').select('*, time_entries(staff_id, site_id)').gte('changed_at', from).lt('changed_at', to).order('changed_at', { ascending: false }).limit(LIMIT),
     sb.from('data_deletions').select('*').gte('at', from).lt('at', to),
+    sb.from('phone_events').select('*').gte('at', from).lt('at', to).order('at', { ascending: false }).limit(LIMIT).then(r => r, () => ({ data: [] })),
   ]);
   if (range.from !== dFrom || range.to !== dTo) return;   // moved on while loading
   const body = view.querySelector('#hBody');
   const notSetUp = att.error && /attendance_log|schema cache/i.test(att.error.message);
   const cut = (att.data || []).length >= LIMIT || (adj.data || []).length >= LIMIT;
   const adjustments = (adj.data || []).filter(j => !j.time_entries?.site_id || ctx.clubSiteIds.has(j.time_entries.site_id));
-  const rows = historyRows({ attendance: att.data || [], adjustments, deletions: del.data || [] }, ctx);
+  const phone = (ph.data || []).filter(p => !p.site_id || ctx.clubSiteIds.has(p.site_id));
+  const rows = historyRows({ attendance: att.data || [], adjustments, deletions: del.data || [], phone }, ctx);
   const draw = () => {
     kindSel = kindBox.value; query = qBox.value;
     const show = searchRows(rows.filter(r => !kindSel || r.kind === kindSel), query);
