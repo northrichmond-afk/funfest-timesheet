@@ -120,6 +120,11 @@ export function childrenByGroup(lines = []) {
   return out;
 }
 
+/** All age groups added up for one day of childrenByGroup: { am, pm } (a missing day gives 0 / 0). */
+export function kidsTotal(day) {
+  return Object.values(day || {}).reduce((t, g) => ({ am: t.am + (g.am || 0), pm: t.pm + (g.pm || 0) }), { am: 0, pm: 0 });
+}
+
 /** Staff needed for `children` at one staff member per `ratio` children (0 children → 0 staff). */
 export const staffNeeded = (children, ratio) => (children > 0 ? Math.ceil(children / Math.max(1, ratio || 1)) : 0);
 

@@ -21,7 +21,7 @@ import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, accidentsPane, nextBookedDay } from './today.js';
 import { sendChildrenPane } from './sendchildren.js';
-import { openDays, liveLines, childrenByGroup, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
+import { openDays, liveLines, childrenByGroup, kidsTotal, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
 import { staffFilesCard, openStaffDetails } from './stafffiles.js';
@@ -237,14 +237,14 @@ async function onShiftGate(tab) {
   runTab(tab);
 }
 function runTab(tab) {
-  ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
+  ({ today: tabToday, rota: () => { todayTab = 'rota'; go('today'); }, entries: tabEntries, requests: tabRequests, reports: tabReports,
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────
 
 // ── Dashboard (sub-tabs: Staff shifts, Attending children, Accident forms, Activities) ──
-const TODAY_TABS = [['shifts', 'Staff shifts'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities'], ['send', 'SEND']];
+const TODAY_TABS = [['shifts', 'Staff shifts'], ['rota', 'Rota'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities'], ['send', 'SEND']];
 let todayTab = 'children';   // Attending children opens first
 function todayTabsHTML() {
   return `<div class="subtabs">${TODAY_TABS.map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -254,6 +254,7 @@ function wireTodayTabs() {
 }
 async function tabToday() {
   if (todayTab === 'shifts') return todayShifts();
+  if (todayTab === 'rota') return tabRota();
   if (todayTab === 'send') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();
@@ -336,7 +337,7 @@ async function todayShifts() {
           return `<tr><td>${esc(staffName(p.staff_id))}</td><td>${esc(siteName(p.site_id))}</td>
             <td>${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}</td><td>${status}</td>${btn}</tr>`;
         }).join('')}</table></div>`
-        : `<p class="muted">Nobody is on the rota at ${esc(clubLabel(curClub()))} on ${dayLabel(d)}. Add shifts on <b>Admin › Rota</b>.</p>`}
+        : `<p class="muted">Nobody is on the rota at ${esc(clubLabel(curClub()))} on ${dayLabel(d)}. Add shifts on <b>Dashboard › Rota</b>.</p>`}
     </div>
     <div class="card"><h2>On shift now</h2>
       ${open.length ? `<table><tr><th>Staff</th><th>Venue</th><th>Started</th><th class="num">So far</th><th></th></tr>
@@ -443,7 +444,7 @@ const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); 
 async function tabRota() {
   if (!rotaWeek) rotaWeek = mondayOf(await nextBookingDay());
   try { sessionStorage.setItem(ROTA_WEEK_KEY, rotaWeek); } catch { /* storage off: just not remembered */ }
-  if (!state.sites.length) { view.innerHTML = `<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › + Add venue under the club.</div>`; return; }
+  if (!state.sites.length) { view.innerHTML = `${todayTabsHTML()}<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › + Add venue under the club.</div>`; wireTodayTabs(); return; }
   if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
   const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
   const club = state.sites.find(s => s.id === rotaSite)?.club_slug;
@@ -478,10 +479,12 @@ async function tabRota() {
   const kidRow = g => `<tr class="rota-kids"><td>Kids ${g} <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(kids[d]?.[g].am ?? 0, kids[d]?.[g].pm ?? 0)}</td>`).join('')}</tr>`;
   const kidsGrid = club && Object.keys(kids).length ? `
         ${AGE_GROUPS.map(kidRow).join('')}
+        <tr class="rota-kids total"><td><b>Total children</b> <span class="muted">(AM / PM)</span></td>${days.map(d => { const t = kidsTotal(kids[d]); return `<td><b>${ampm(t.am, t.pm)}</b></td>`; }).join('')}</tr>
         <tr class="rota-kids need"><td title="${AGE_GROUPS.map(g => `1 staff per ${RATIO[g]} aged ${g}`).join(', ')} (Setup › Staff rules), for each group">Staff needed <span class="muted">(AM / PM)</span></td>${days.map(d => `<td>${ampm(need(d, 'am'), need(d, 'pm'))}</td>`).join('')}</tr>
         <tr class="rota-kids have"><td title="Staff on the rota below working that session (AM: starting before ${amBefore}, PM: finishing after ${pmAfter})">On rota <span class="muted">(AM / PM)</span></td>${days.map(d => `<td><span class="am" data-cover="${d}|am" data-need="${need(d, 'am')}"></span><span class="sep">/</span><span class="pm" data-cover="${d}|pm" data-need="${need(d, 'pm')}"></span></td>`).join('')}</tr>` : '';
 
-  view.innerHTML = `
+  if (state.tab !== 'today' || todayTab !== 'rota') return;   // moved to another page while loading
+  view.innerHTML = `${todayTabsHTML()}
     <div class="card">
       <div class="toolbar">
         <label>Venue<select id="site">${siteOptions(rotaSite)}</select></label>
@@ -528,6 +531,7 @@ async function tabRota() {
     </div>`;
 
   const $ = id => document.getElementById(id);
+  wireTodayTabs();
   $('site').onchange = e => { rotaSite = e.target.value; rememberRotaSite(rotaSite); tabRota(); };
   $('week').onchange = e => { rotaWeek = mondayOf(e.target.value); tabRota(); };
   $('prev').onclick = () => { rotaWeek = addDays(rotaWeek, -7); tabRota(); };
