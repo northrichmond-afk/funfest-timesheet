@@ -23,3 +23,14 @@ test('check-in codes: one per family (parent email), old per-child codes still w
   assert.deepEqual(familyChildren([a, b, c], { family_key: 'child:c3' }).map(k => k.key), ['c3']);
   assert.equal(nextStep({}), 'arrive'); assert.equal(nextStep({ arrived_at: 'x' }), 'depart'); assert.equal(nextStep({ arrived_at: 'x', departed_at: 'y' }), null);
 });
+
+test('not arrived, split into morning (AM) and afternoon (PM)', async () => {
+  const { notArrivedBySession } = await import('../shared/checkin.js');
+  const kids = [
+    { key: 'a', session: 'All day' }, { key: 'b', session: 'AM' }, { key: 'c', session: 'PM' },
+    { key: 'd', session: 'PM' }, { key: 'e', session: 'AM' }, { key: 'f', session: 'Day' },
+  ];
+  const att = { e: { arrived_at: 't' }, d: { absent_at: 't' } };
+  assert.deepEqual(notArrivedBySession(kids, att), { am: 3, pm: 1, total: 4 });
+  assert.deepEqual(notArrivedBySession([], {}), { am: 0, pm: 0, total: 0 });
+});

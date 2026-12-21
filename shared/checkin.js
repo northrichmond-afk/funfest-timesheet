@@ -47,3 +47,11 @@ export function parentInfoVars(c = {}) {
   return { qr_code: QR_MARK, club: c.name || '', venue: d.venue || c.premises || '', whatsapp: d.whatsapp || '',
     hours_phone: d.hoursPhone || d.phone || '', club_email: d.email || '' };
 }
+
+/** Attending children › Not arrived, by when they're due: all-day and morning children in the morning (AM),
+ *  afternoon-only children in the afternoon (PM). A child marked arrived or absent doesn't count. */
+export function notArrivedBySession(kids = [], att = {}) {
+  const waiting = kids.filter(k => !att[k.key]?.arrived_at && !att[k.key]?.absent_at);
+  const pm = waiting.filter(k => k.session === 'PM').length;
+  return { am: waiting.length - pm, pm, total: waiting.length };
+}
