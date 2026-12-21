@@ -18,20 +18,24 @@ let day = '';   // '' = today; another day only while Setup's testing switch is 
 const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 const pDay = () => (day && day !== todayISO() ? day : null);
 
-/** The clubs this person can check children in at: their venues' clubs (admins: every club). */
+/** The clubs this person can see children at: admins every club; everyone else only the club they're on shift at
+ *  right now (my_onshift_club_slugs, migration 069; the database checks it too). */
 export async function staffClubs(me) {
-  const [{ data: sites }, { data: clubs }] = await Promise.all([
-    sb.from('sites').select('id,club_slug').eq('active', true),
+  const [{ data: clubs }, onShift] = await Promise.all([
     sb.from('clubs').select('slug,label,name,sort,active').order('sort').order('name'),
+    me.role === 'admin' ? Promise.resolve(null) : rpc('my_onshift_club_slugs').catch(() => []),
   ]);
-  const mine = new Set([me.default_site_id, ...(me.site_ids || [])].filter(Boolean));
-  const slugs = new Set((sites || []).filter(s => me.role === 'admin' || mine.has(s.id)).map(s => s.club_slug).filter(Boolean));
-  return (clubs || []).filter(c => c.active !== false && slugs.has(c.slug)).map(c => ({ slug: c.slug, label: c.label || c.name }));
+  const ok = onShift ? new Set(onShift) : null;
+  return (clubs || []).filter(c => c.active !== false && (!ok || ok.has(c.slug))).map(c => ({ slug: c.slug, label: c.label || c.name }));
 }
 
 export async function renderChildren(pane, me, dlg) {
   const clubs = await staffClubs(me).catch(() => []);
-  if (!clubs.length) { pane.innerHTML = '<div class="card msg warn">You’re not linked to a club’s venue yet. Ask your manager.</div>'; return; }
+  if (!clubs.length) {
+    pane.innerHTML = `<div class="card stack"><h2>Children</h2>
+      <div class="msg info">🔒 The children’s register can only be seen while you’re on shift. Start your shift at your club on the <b>Today</b> tab, then come back here.</div></div>`;
+    return;
+  }
   if (!clubs.some(c => c.slug === club)) club = clubs[0].slug;
   if (!org.id) await loadOrg(sb).catch(() => {});
   const anyDay = me.role === 'admin' || org.details?.staffScanAnyDay === true;
