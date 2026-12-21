@@ -36,3 +36,9 @@ test('copySources: previous rota day skips closed days; list is newest first wit
   assert.equal(copySources(['2026-12-09'], '2026-12-08').previous, null);
   assert.deepEqual(copySources([], '2026-12-08'), { previous: null, days: [] });
 });
+
+test('rota: total children of all age groups (AM / PM)', async () => {
+  const { kidsTotal } = await import('../shared/bookings.js');
+  assert.deepEqual(kidsTotal({ '3-4': { am: 2, pm: 1 }, '5-7': { am: 5, pm: 4 }, '8-12': { am: 3, pm: 0 } }), { am: 10, pm: 5 });
+  assert.deepEqual(kidsTotal(undefined), { am: 0, pm: 0 });
+});
