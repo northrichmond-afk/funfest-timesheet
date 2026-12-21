@@ -7,14 +7,15 @@
 --    (asked_no, check_out). Shown on Timesheets and in Admin › History (the audit).
 create table if not exists phone_events (
   id uuid primary key default gen_random_uuid(),
+  seq bigint generated always as identity,   -- order of events (two can share a time)
   org_id uuid not null default current_org_id() references orgs(id),
   staff_id uuid not null references staff(id) on delete cascade,
   time_entry_id uuid not null references time_entries(id) on delete cascade,
   site_id uuid references sites(id) on delete set null,
   event text not null check (event in ('asked_yes', 'asked_no', 'check_in', 'check_out')),
-  at timestamptz not null default now()
+  at timestamptz not null default clock_timestamp()
 );
-create index if not exists phone_events_entry on phone_events (time_entry_id, at);
+create index if not exists phone_events_entry on phone_events (time_entry_id, seq);
 create index if not exists phone_events_org_at on phone_events (org_id, at);
 alter table phone_events enable row level security;
 drop policy if exists phone_events_read on phone_events;
@@ -36,7 +37,7 @@ begin
   if p_event not in ('asked_yes', 'asked_no', 'check_in', 'check_out') then raise exception 'Unknown phone event'; end if;
   select * into e from time_entries where staff_id = me and actual_end is null and org_id = current_org_id();
   if e.id is null then return json_build_object('ok', false, 'error', 'You''re not on shift'); end if;
-  select event into last from phone_events where time_entry_id = e.id order by at desc limit 1;
+  select event into last from phone_events where time_entry_id = e.id order by seq desc limit 1;
   if p_event in ('asked_yes', 'asked_no') and last is not null then
     return json_build_object('ok', false, 'error', 'Already answered for this shift');
   end if;
