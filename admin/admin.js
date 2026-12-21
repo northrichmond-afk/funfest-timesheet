@@ -222,6 +222,21 @@ function go(tab) {
   document.querySelector('#navAdmin .navtop')?.classList.toggle('active', !!document.querySelector(`#navAdmin [data-tab="${tab}"]`));
   view.innerHTML = '<p class="center muted">Loading…</p>';
   renderClubPicker();   // Setup may have added, renamed or removed a club
+  // Managers / Deputies (limited mode): orders only for a club they're on shift at (migration 069; the database checks it too)
+  if (state.limited && ['payments', 'invoices'].includes(tab)) return onShiftGate(tab);
+  runTab(tab);
+}
+async function onShiftGate(tab) {
+  const slugs = await rpc('my_onshift_club_slugs').catch(() => null);
+  if (state.tab !== tab) return;   // moved on while checking
+  if (Array.isArray(slugs) && !slugs.includes(curClub())) {
+    view.innerHTML = `<div class="card stack"><h2>${tab === 'payments' ? 'Payments' : 'Invoices'}</h2>
+      <div class="msg info">🔒 Orders and payments for ${esc(clubLabel(curClub()) || 'this club')} can only be seen while you’re on shift there. Start your shift in the staff app first${slugs.length ? `, or pick ${esc(slugs.map(clubLabel).join(' / '))} at the top` : ''}.</div></div>`;
+    return;
+  }
+  runTab(tab);
+}
+function runTab(tab) {
   ({ today: tabToday, rota: tabRota, entries: tabEntries, requests: tabRequests, reports: tabReports,
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
