@@ -485,7 +485,7 @@ export async function attendancePane(box, ctx, force = false) {
   const skippedNote = reg.skipped ? `<p class="msg info small">No bookings on ${esc(new Date(reg.skipped + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}, so showing the next booked day: <b>${esc(new Date(reg.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b>.</p>` : '';
   body.innerHTML = skippedNote + (kids.length ? `
     <div class="stats">
-      <div class="stat"><div class="v">${kids.length}</div><div class="k">Booked</div></div>
+      <div class="stat" title="Booked: all children; AM = all-day and morning children, PM = all-day and afternoon children"><div class="v">${kids.length} <span class="muted" style="font-size:.6em">(${inAM} AM · ${inPM} PM)</span></div><div class="k">Booked</div></div>
       <div class="stat"><div class="v">${arrived - left}</div><div class="k">Here now</div></div>
       <div class="stat" title="Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
