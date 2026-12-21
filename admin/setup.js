@@ -34,7 +34,7 @@ export const SECTIONS = [
   ['locks', '10. Locked pay periods'],
 ];
 
-/** The checklist at the top: [title, done, section, how]. */
+/** The checklist (Onboarding Status, at the bottom of Setup): [title, done, section, how]. */
 export function setupSteps(s) {
   const d = s.org?.details || {};
   return [
@@ -68,18 +68,24 @@ export async function tabSetup(ctx) {
   const { sb, view } = ctx;
   view.innerHTML = `
     <div class="card" id="suTop"><h2>Setup</h2><p class="muted">Loading…</p></div>
-    ${SECTIONS.map(([k, t]) => `<details id="su-${k}" class="setup-section card"><summary><h2 class="setup-h">${esc(t)}</h2></summary><div class="su-body"><p class="muted">Loading…</p></div></details>`).join('')}`;   // closed until opened
+    ${SECTIONS.map(([k, t]) => `<details id="su-${k}" class="setup-section card"><summary><h2 class="setup-h">${esc(t)}</h2></summary><div class="su-body"><p class="muted">Loading…</p></div></details>`).join('')}
+    <div class="card" id="suStatus"><h2>Onboarding Status</h2><p class="muted">Loading…</p></div>`;   // sections closed until opened
   const body = k => view.querySelector(`#su-${k} .su-body`);
   const status = {};
   const drawTop = () => {
     const steps = setupSteps(status), done = steps.filter(s => s[1]).length;
+    // top: title, how far along, and links to each section; the ticked list itself is at the bottom (Onboarding Status)
     view.querySelector('#suTop').innerHTML = `
-      <h2>Setup <span class="small muted">(${done} of ${steps.length} done)</span></h2>
-      <p class="small muted">Everything about your business and clubs, in the order a new club is set up.</p>
-      <ol class="setup">${steps.map(([t, ok, sec, how]) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} <b>${esc(t)}</b>
-        ${ok ? '' : `<div class="small muted">${esc(how)}${sec ? ` <a href="#" data-goto="${sec}">Go there ↓</a>` : ''}</div>`}</li>`).join('')}</ol>
+      <h2>Setup</h2>
+      <p class="small muted">Everything about your business and clubs, in the order a new club is set up.
+        <a href="#" id="suToStatus">Onboarding status: ${done} of ${steps.length} done ↓</a></p>
       <p class="small">${SECTIONS.map(([k, t]) => `<a href="#" data-goto="${k}">${esc(t)}</a>`).join(' · ')}</p>`;
-    view.querySelectorAll('#suTop [data-goto]').forEach(a => a.onclick = e => {
+    view.querySelector('#suStatus').innerHTML = `
+      <h2>Onboarding Status <span class="small muted">(${done} of ${steps.length} done)</span></h2>
+      <ol class="setup">${steps.map(([t, ok, sec, how]) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} <b>${esc(t)}</b>
+        ${ok ? '' : `<div class="small muted">${esc(how)}${sec ? ` <a href="#" data-goto="${sec}">Go there ↑</a>` : ''}</div>`}</li>`).join('')}</ol>`;
+    view.querySelector('#suToStatus').onclick = e => { e.preventDefault(); view.querySelector('#suStatus').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    view.querySelectorAll('#suTop [data-goto], #suStatus [data-goto]').forEach(a => a.onclick = e => {
       e.preventDefault();
       const sec = view.querySelector(`#su-${a.dataset.goto}`);
       if (sec) { sec.open = true; sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
