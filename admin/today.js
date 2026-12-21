@@ -12,6 +12,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
+import { notArrivedBySession } from '../shared/checkin.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
 import { renderTemplate } from '../shared/templates.js';
 import { clubsLoaded } from '../shared/clubs.js';
@@ -470,6 +471,7 @@ export async function attendancePane(box, ctx, force = false) {
   const arrived = kids.filter(k => A[k.key]?.arrived_at).length;
   const absent = kids.filter(k => A[k.key]?.absent_at && !A[k.key]?.arrived_at).length;
   const left = kids.filter(k => A[k.key]?.departed_at).length;
+  const notIn = notArrivedBySession(kids, A);   // not arrived yet, split into morning (AM) and afternoon (PM)
   // Still to come: all-day and morning children together, afternoon-only below them. Children marked arrived or absent
   // move to a section at the bottom. Each list is sorted by surname; a pill shows each child's session.
   const surname = n => { const w = String(n || '').trim().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`.toLowerCase(); };
@@ -489,7 +491,7 @@ export async function attendancePane(box, ctx, force = false) {
     <div class="stats">
       <div class="stat"><div class="v">${kids.length}</div><div class="k">Booked</div></div>
       <div class="stat"><div class="v">${arrived - left}</div><div class="k">Here now</div></div>
-      <div class="stat"><div class="v">${kids.length - arrived - absent}</div><div class="k">Not arrived</div></div>
+      <div class="stat" title="Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Gone home</div></div>
       ${kids.some(k => sendFor(k)) ? `<div class="stat needs"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
