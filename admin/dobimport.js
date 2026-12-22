@@ -61,7 +61,8 @@ export async function dobCardHtml() {
         <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Fun Fest Hub: dates of birth</a></li>
         <li>Open <a href="${HO_REGISTERS}" target="_blank" rel="noopener">head office Registers</a> (signed in), pick the <b>location</b> top left and the <b>day</b>
           (after new orders come in, the day those children start).</li>
-        <li>Click the bookmark. It opens each register in turn, then opens Fun Fest Hub and saves the dates of birth (keep both tabs open until it says done).</li>
+        <li>Click the bookmark. It opens each register in turn, then opens Fun Fest Hub and saves the dates of birth (keep both tabs open until it says done).
+          Use the browser you're <b>signed in to Fun Fest Hub</b> in, and allow pop-ups for the head office site: the bookmark warns you if either stops it.</li>
       </ol>
       <div><a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open head office Registers</a></div>
     </div></details>`;

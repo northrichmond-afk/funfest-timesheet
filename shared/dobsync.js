@@ -57,7 +57,10 @@ export function dobBookmarklet(target, adminOrigin) {
     + `const S=ms=>new Promise(r=>setTimeout(r,ms)),L=(e,t)=>e.children.length===0&&e.textContent.trim()===t;`
     + `const eyes=[...document.querySelectorAll('ion-icon[name="eye-outline"]')].filter(e=>!e.closest('ion-modal'));`
     + `if(!eyes.length){alert('No registers on this page: open Registers, pick the location and the day, then click the bookmark again');return}`
-    + `let ready=false,data=null,sent=false;const w=window.open(A,'ffdob');const send=()=>{if(ready&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
+    + `let ready=false,data=null,sent=false;const w=window.open(A,'ffdob');`
+    + `if(!w){alert('Your browser blocked Fun Fest Hub from opening. Allow pop-ups for this site, then click the bookmark again.');return}`
+    + `const send=()=>{if(ready&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
+    + `setTimeout(()=>{if(!ready)alert('Fun Fest Hub did not answer. Make sure you are signed in to Fun Fest Hub (admin) in this browser, then click the bookmark again.')},45000);`
     + `addEventListener('message',e=>{if(e.origin!==O)return;if(e.data==='ff-ready'){ready=true;send()}if(e.data&&e.data.type==='ff-done')document.title='Fun Fest Hub: '+e.data.saved+' dates of birth saved'});`
     + `const close=async()=>{const m=document.querySelector('ion-modal');if(m){await m.dismiss?.();await S(400)}};`
     + `const read=()=>{const o=[];for(const l of [...document.querySelectorAll('ion-modal ion-col')].filter(e=>L(e,'Child Name'))){let b=l.parentElement;`
