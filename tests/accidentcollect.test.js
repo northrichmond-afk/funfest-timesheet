@@ -69,3 +69,35 @@ test('2021 accident form: the questions, read back from a form, and the rows the
   assert.equal(rows.Injury, 'Graze', 'older forms still show their injury answer');
   assert.deepEqual(officeRows({ ofsted_reportable: false, office_action: 'RA updated' }), [['Reportable to Ofsted', 'No'], ['Action taken', 'RA updated']]);
 });
+
+test('accident forms linked to the child by register key; staff / witness names picked from the staff at the club', async () => {
+  const { accidentsFor, childChoices, toggleName, linkedStaff } = await import('../shared/accidents.js');
+  const forms = [
+    { id: 1, child_name: 'A. Patel', child_key: 'k1', occurred_at: '2026-12-14T09:00:00Z' },
+    { id: 2, child_name: 'Ava Patel', occurred_at: '2026-12-14T10:00:00Z' },
+    { id: 3, child_name: 'Leo', child_key: 'k9', occurred_at: '2026-12-14T11:00:00Z' },
+  ];
+  assert.deepEqual(accidentsFor(forms, ['Ava Patel'], ['k1']).map(a => a.id), [1, 2]);
+  assert.deepEqual(accidentsFor(forms, ['Ava Patel']).map(a => a.id), [2], 'no key given: names only');
+  const c = childChoices([{ name: 'Zoe Test', key: 'z' }, { name: 'Ava Test', key: 'a' }, { name: 'Max Test', key: 'm' }], ['z']);
+  assert.deepEqual(c.map(x => [x.name, x.here]), [['Zoe Test', true], ['Ava Test', false], ['Max Test', false]], 'arrived children first');
+  assert.equal(c[0].key, 'z');
+  assert.equal(toggleName('', 'Sam Example'), 'Sam Example');
+  assert.equal(toggleName('Sam Example', 'Jo Test'), 'Sam Example, Jo Test');
+  assert.equal(toggleName('Sam Example, jo  test', 'Jo Test'), 'Sam Example');
+  const staff = [{ id: 's1', name: 'Sam Example' }, { id: 's2', name: 'Jo Test' }];
+  assert.deepEqual(linkedStaff('sam example, Someone Else', staff), ['s1']);
+  assert.deepEqual(linkedStaff('', staff), []);
+});
+
+test('accident form: every text box has a clear Paste button; pasted text is added to what is there', async () => {
+  const { accidentFormHTML, officeFormHTML, withPasted } = await import('../shared/accidents.js');
+  const html = accidentFormHTML({});
+  for (const k of ['child_name', 'location', 'lead_up', 'what_happened', 'first_aid', 'witnesses']) assert.match(html, new RegExp(`data-paste="${k}"`), k);
+  assert.match(officeFormHTML({}), /data-paste="office_action"/);
+  assert.doesNotMatch(html, /data-paste="occurred_at"/);
+  assert.equal(withPasted('', ' Fell over '), 'Fell over');
+  assert.equal(withPasted('Playground', 'near the slide', false), 'Playground near the slide');
+  assert.equal(withPasted('Line one\n', 'Line two', true), 'Line one\nLine two');
+  assert.equal(withPasted('Keep', '   '), 'Keep');
+});

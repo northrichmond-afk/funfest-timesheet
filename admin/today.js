@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, wirePaste } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -112,6 +112,7 @@ function editAccident(ctx, a, done, { full = false } = {}) {
     ${wasSigned && full ? `<div class="msg warn small">The parent signed this form on ${esc(fmtWhen(a.signed_at))}. Their signature stays; the form will show that it was edited after they signed, by you, today.</div>` : ''}
     <p class="small muted">Please refer to the accident / incident policy and critical incident policy, and follow all procedures.</p>
     ${signed ? accidentViewHTML(a) : `${accidentFormHTML(a || { club: defaultClub(CLUB_OPTIONS.map(([k]) => k)), witnesses: ctx.me?.name })}
+      <input type="hidden" name="child_key" value="${esc(a?.child_key || '')}"><input type="hidden" name="staff_ids" value="${esc((a?.staff_ids || []).join(','))}">
       ${sigBox('sgStaff', 'Staff / witness signature', !!a?.staff_signature)}`}
     <fieldset class="stack" style="border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem">
       <legend class="small" style="font-weight:600">Manager and office use</legend>
@@ -129,10 +130,15 @@ function editAccident(ctx, a, done, { full = false } = {}) {
   const pads = Object.fromEntries([...form.querySelectorAll('canvas')].map(c => [c.id, signaturePad(c)]));
   form.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
   dlg.querySelector('#accX').onclick = () => dlg.close();
-  if (!signed) { pickFromBooked(form); wireBodyMap(form); }
+  if (!signed) { pickFromBooked(form, ctx); wireBodyMap(form); }
+  wirePaste(form);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
+    if (!signed) {   // links to the child (register key) and the staff picked (migration 070)
+      row.child_key = row.involved === 'Child' ? (form.elements.child_key.value || null) : null;
+      row.staff_ids = form.elements.staff_ids.value.split(',').filter(Boolean);
+    }
     if (pads.sgStaff && !pads.sgStaff.isEmpty()) row.staff_signature = pads.sgStaff.toDataURL();
     if (!pads.sgMgr.isEmpty()) row.manager_signature = pads.sgMgr.toDataURL();
     if (wasSigned) row.pdf_synced_at = null;   // file the PDF again with the changes
@@ -151,33 +157,88 @@ function editAccident(ctx, a, done, { full = false } = {}) {
 
 // Child's name: type to search the children booked that day at the club (the accident's date, else today);
 // picking one fills the age group. Any name can still be typed.
-function pickFromBooked(form) {
+// The people at the club that day, offered on the form: children booked (those who arrived first) for the name, staff
+// on the rota or clocked in for the staff / witness field. Picking one links the form to them (child_key, staff_ids).
+function pickFromBooked(form, ctx) {
   const name = form.querySelector('[name=child_name]'), group = form.querySelector('[name=child_age_group]');
   const clubSel = form.querySelector('[name=club]'), when = form.querySelector('[name=occurred_at]');
+  const involved = form.querySelector('[name=involved]'), wit = form.querySelector('[name=witnesses]');
+  const keyIn = form.elements.child_key, idsIn = form.elements.staff_ids;
   const list = document.createElement('datalist'); list.id = 'dl_child_name_booked';
   const hint = document.createElement('div'); hint.className = 'small muted';
   name.setAttribute('list', list.id); name.setAttribute('autocomplete', 'off');
   name.after(list); name.closest('label').after(hint);
-  let choices = [], ask = 0;
+  const chips = document.createElement('div'); chips.className = 'acc-staff small';
+  wit.closest('label').after(chips);
+  let kids = [], staff = [], ask = 0;
+  // staff linked to the form: the ones picked whose names are still typed in, plus a member of staff who was involved
+  const ids = new Set(idsIn.value.split(',').filter(Boolean));
+  const syncIds = () => {
+    const keep = new Set(linkedStaff(wit.value, staff));
+    const inv = involved.value === 'Member of staff' && staff.find(s => findChild([s], name.value));
+    if (inv) keep.add(inv.id);
+    // keep links to people not in today's list (an older form opened later)
+    for (const id of ids) if (!staff.some(s => s.id === id)) keep.add(id);
+    idsIn.value = [...keep].join(',');
+  };
+  const drawList = () => {
+    const staffMode = involved.value === 'Member of staff';
+    list.innerHTML = staffMode ? staff.map(s => `<option value="${esc(s.name)}">staff</option>`).join('')
+      : involved.value === 'Child' ? kids.map(c => `<option value="${esc(c.name)}">${esc([c.ageGroup, c.here ? 'at the club' : ''].filter(Boolean).join(' · '))}</option>`).join('') : '';
+  };
+  const drawChips = () => {
+    chips.innerHTML = staff.length ? `Staff at the club that day (tap to add or remove): ${staff.map(s => `<button type="button" class="small${linkedStaff(wit.value, [s]).length ? ' primary' : ''}" data-sid="${esc(s.id)}">${esc(s.name)}</button>`).join(' ')}` : '';
+    chips.querySelectorAll('[data-sid]').forEach(b => b.onclick = () => {
+      const s = staff.find(x => x.id === b.dataset.sid);
+      wit.value = toggleName(wit.value, s.name);
+      ids.delete(s.id); syncIds(); drawChips();
+    });
+  };
   const load = async () => {
     const club = clubSel?.value || reg.club, day = (when?.value || '').slice(0, 10) || isoDay(), n = ++ask;
     if (!club) return;
-    hint.textContent = 'Finding the children booked that day…';
+    hint.textContent = 'Finding the children and staff at the club that day…';
     try {
-      const kids = await bookedChildren(club, day);
+      const [booked, arrived, onDay] = await Promise.all([bookedChildren(club, day), arrivedKeys(club, day), staffOnDay(club, day, ctx)]);
       if (n !== ask) return;
-      choices = childChoices(kids);
-      list.innerHTML = choices.map(c => `<option value="${esc(c.name)}">${esc(c.ageGroup)}</option>`).join('');
-      hint.textContent = choices.length ? `${choices.length} children booked ${day === isoDay() ? 'today' : 'that day'}: start typing a name to pick one.` : `No children booked ${day === isoDay() ? 'today' : 'that day'} at this club.`;
-    } catch (e) { if (n === ask) hint.textContent = `Couldn't load the booked children: ${e.message}`; }
+      kids = childChoices(booked, arrived); staff = onDay;
+      drawList(); drawChips(); syncIds();
+      const here = kids.filter(c => c.here).length, when2 = day === isoDay() ? 'today' : 'that day';
+      hint.textContent = kids.length ? `${kids.length} children booked ${when2}${here ? ` (${here} arrived, listed first)` : ''}: start typing a name to pick one.` : `No children booked ${when2} at this club.`;
+    } catch (e) { if (n === ask) hint.textContent = `Couldn't load the children and staff: ${e.message}`; }
   };
   name.addEventListener('input', () => {
-    const c = findChild(choices, name.value);
+    const c = involved.value === 'Child' ? findChild(kids, name.value) : null;
+    keyIn.value = c?.key || '';
     if (c && c.ageGroup && !group.value) group.value = c.ageGroup;
+    syncIds();
   });
+  involved.addEventListener('change', () => { keyIn.value = ''; drawList(); syncIds(); });
+  wit.addEventListener('input', () => { syncIds(); drawChips(); });
   clubSel?.addEventListener('change', load);
   when?.addEventListener('change', load);
   load();
+}
+
+// Register keys of the children who arrived at the club that day
+async function arrivedKeys(club, day) {
+  const { data } = await sb.from('attendance').select('child_key,arrived_at').eq('club', club).eq('day', day);
+  return (data || []).filter(r => r.arrived_at).map(r => r.child_key);
+}
+// Staff at the club that day: on its rota or clocked in at one of its venues (London day), by name
+async function staffOnDay(club, day, ctx) {
+  const { data: sites } = await sb.from('sites').select('id').eq('club_slug', club);
+  const sids = (sites || []).map(x => x.id);
+  if (!sids.length) return [];
+  const next = d => { const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
+  const prev = d => { const t = new Date(`${d}T12:00:00Z`); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); };
+  const [{ data: plans }, { data: ents }] = await Promise.all([
+    sb.from('planned_shifts').select('staff_id').eq('shift_date', day).in('site_id', sids),
+    sb.from('time_entries').select('staff_id,actual_start').in('site_id', sids).gte('actual_start', prev(day)).lt('actual_start', next(next(day))),
+  ]);
+  const londonDay = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+  const ids = new Set([...(plans || []).map(p => p.staff_id), ...(ents || []).filter(e => londonDay(e.actual_start) === day).map(e => e.staff_id)]);
+  return [...ids].map(id => ({ id, name: ctx.staffName(id) })).filter(s => s.name && s.name !== '—').sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // 👁 View: the whole form as filled in (before or after the parent signs), with its signatures and the office-use part
@@ -540,7 +601,7 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
     () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null })));
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
-    const k = kid(b.dataset.dep), forms = await openAccidents(reg.club, [k.name]);
+    const k = kid(b.dataset.dep), forms = await openAccidents(reg.club, [k.name], [k.key]);
     signDialog(ctx, k, 'depart', async (who, sig, signForms) => {
       if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig, signForms.comments);
       save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig });
@@ -560,7 +621,7 @@ export async function attendancePane(box, ctx, force = false) {
       onAction: async (action, keys) => {
         const chosen = list.filter(k => keys.includes(k.key)), arrive = action === 'arrive';
         const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
-        const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name));
+        const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name), chosen.map(k => k.key));
         signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
           if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig, signForms.comments);
           const now = new Date().toISOString();
@@ -664,10 +725,10 @@ function parentDialog(ctx, k) {
 
 // Drop-off / collection: the parent (or whoever brings or collects the child) signs on the club device
 // Unsigned accident forms for these children at the club (shown at collection; migration 058)
-async function openAccidents(club, names) {
+async function openAccidents(club, names, keys = []) {
   const { data, error } = await sb.from('accident_reports').select('*').eq('club', club).is('signed_at', null);
   if (error) { toast(`Couldn't check accident forms: ${error.message}`, 6000); return []; }
-  return accidentsFor(data, names);
+  return accidentsFor(data, names, keys);
 }
 // The collecting parent's name and signature from the sign-out step go on the forms too
 async function signAccidentsAtCollection(ctx, forms, who, sig, comments) {

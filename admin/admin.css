@@ -86,3 +86,6 @@ a.send-name, a.send-name:visited { color: #047857; text-decoration: underline; t
 .att-pm .att-h { background: #f5f3ff; border-color: #7c3aed; color: #4c1d95; }
 .att-here .att-h { background: #ecfdf5; border-color: #059669; color: #065f46; }
 .att-absent .att-h { background: #f3f4f6; border-color: #6b7280; color: #374151; }
+/* Accident form: a clear 📋 Paste button under each text box */
+.paste-btn { align-self: flex-start; margin-top: -.35rem; padding: .35rem .8rem; font-size: .9rem; font-weight: 600; background: #eff6ff; border: 1px solid #2563eb; color: #1e40af; border-radius: 8px; }
+.paste-btn:hover { background: #dbeafe; }
