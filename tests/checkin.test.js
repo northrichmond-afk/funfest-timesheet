@@ -71,3 +71,12 @@ test('out for now (e.g. a doctor’s appointment) and back: own section, trips k
   assert.deepEqual(b.outs.map(o => [o.out_at, o.back_at, o.reason, o.back_by]), [['2026-12-22T10:15:00Z', '2026-12-22T11:40:00Z', 'Doctor', 'Sam Example']]);
   assert.deepEqual(outsText({ ...b, out_at: '2026-12-22T14:05:00Z', out_reason: 'Other' }), ['Out 10:15–11:40 (Doctor)', 'Out since 14:05 (Other)']);
 });
+
+test('group checkout: the other children on the same booking still at the club', async () => {
+  const { bookingSiblings } = await import('../shared/checkin.js');
+  const kids = [{ key: 'a', orders: ['101'] }, { key: 'b', orders: ['101', '102'] }, { key: 'c', orders: ['102'] }, { key: 'd', orders: ['103'] }, { key: 'e', orders: [101] }];
+  const here = new Set(['a', 'b', 'd', 'e']);
+  assert.deepEqual(bookingSiblings(kids, kids[0], k => here.has(k.key)).map(k => k.key), ['b', 'e']);
+  assert.deepEqual(bookingSiblings(kids, kids[2], k => here.has(k.key)).map(k => k.key), ['b'], 'c has gone home or not arrived: only b');
+  assert.deepEqual(bookingSiblings(kids, kids[3], () => true), []);
+});

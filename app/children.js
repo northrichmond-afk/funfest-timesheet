@@ -6,7 +6,7 @@
 import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
-import { parseScan, outsText } from '../shared/checkin.js';
+import { parseScan, outsText, bookingSiblings } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
 import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
@@ -94,6 +94,13 @@ export async function renderChildren(pane, me, dlg) {
     });
     list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => {
       const k = kids.find(x => x.key === b.dataset.mark);
+      // checkout: other children on the same booking still at the club come up too (all ticked; untick to leave one)
+      const sibs = k.arrived_at ? bookingSiblings(kids, k, o => o.arrived_at && !o.departed_at) : [];
+      if (sibs.length) {
+        const group = [k, ...sibs];
+        return familyDialog(dlg, { title: `Checkout: ${k.name} and the other children on the same booking`, children: group,
+          onAction: (action, keys) => markDialog(dlg, { action, kids: group.filter(c => keys.includes(c.key)) }, refresh) });
+      }
       markDialog(dlg, { key: k.key, action: k.arrived_at ? 'depart' : 'arrive', kids: [k] }, refresh);
     });
   };
@@ -164,7 +171,7 @@ function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
         toast(`Accident form${acc.length === 1 ? '' : 's'} signed ✓`);
       }
       if (code) await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });
-      else await rpc('staff_mark_child', { p_club: club, p_key: key, p_action: action, p_who: who(), p_signature: sig, p_day: pDay() });
+      else for (const k of (key ? [{ key }] : kids)) await rpc('staff_mark_child', { p_club: club, p_key: k.key, p_action: action, p_who: who(), p_signature: sig, p_day: pDay() });
       dlg.close(); toast(`${names} signed ${arrive ? 'in' : 'out'}`); after();
     } catch (e) { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   };

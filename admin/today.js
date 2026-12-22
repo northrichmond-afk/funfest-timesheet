@@ -12,7 +12,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
-import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText } from '../shared/checkin.js';
+import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
 import { renderTemplate } from '../shared/templates.js';
@@ -604,8 +604,31 @@ export async function attendancePane(box, ctx, force = false) {
     () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [] })));
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
     () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null })));
+  // Sign several children in or out together (one signature): used by the QR scan and the group checkout
+  const signMany = async (chosen, arrive) => {
+    const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
+    const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name), chosen.map(k => k.key));
+    signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
+      if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig, signForms.comments);
+      const now = new Date().toISOString();
+      const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
+        ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
+          : { departed_at: now, collected_by: by || null, departure_signature: sig }) }));
+      const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
+      if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
+      attendancePane(box, ctx);
+    }, forms);
+  };
+  const stillHere = o => !!(A[o.key]?.arrived_at && !A[o.key]?.departed_at);
+  const famRow = k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) });
+  // Checkout: if other children on the same booking are still at the club, offer them too (all ticked; untick to leave one)
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
-    const k = kid(b.dataset.dep), forms = await openAccidents(reg.club, [k.name], [k.key]);
+    const k = kid(b.dataset.dep), sibs = bookingSiblings(kids, k, stillHere);
+    if (sibs.length) {
+      return familyDialog(ctx.dlg, { title: `Checkout: ${k.name} and the other children on the same booking`, children: [k, ...sibs].map(famRow),
+        onAction: (action, keys) => signMany([k, ...sibs].filter(c => keys.includes(c.key)), action === 'arrive') });
+    }
+    const forms = await openAccidents(reg.club, [k.name], [k.key]);
     signDialog(ctx, k, 'depart', async (who, sig, signForms) => {
       if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig, signForms.comments);
       save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig });
@@ -626,22 +649,8 @@ export async function attendancePane(box, ctx, force = false) {
     if (reg.day !== isoDay() && !window.confirm(`You’re looking at ${reg.day}, not today. Scan children in for that day?`)) return; // eslint-disable-line no-alert
     scanDialog(ctx, reg.club, kids, (list, parent) => familyDialog(ctx.dlg, {
       title: list.length > 1 ? `${parent || 'Family'}: ${list.length} children` : list[0].name,
-      children: list.map(k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) })),
-      onAction: async (action, keys) => {
-        const chosen = list.filter(k => keys.includes(k.key)), arrive = action === 'arrive';
-        const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
-        const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name), chosen.map(k => k.key));
-        signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
-          if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig, signForms.comments);
-          const now = new Date().toISOString();
-          const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
-            ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
-              : { departed_at: now, collected_by: by || null, departure_signature: sig }) }));
-          const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
-          if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
-          attendancePane(box, ctx);
-        }, forms);
-      },
+      children: list.map(famRow),
+      onAction: (action, keys) => signMany(list.filter(k => keys.includes(k.key)), action === 'arrive'),
     }));
   });
   if (send.size) bindSendButtons(body, ctx.dlg, send, () => attendancePane(box, ctx));
