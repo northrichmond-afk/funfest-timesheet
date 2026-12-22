@@ -184,6 +184,11 @@ async function boot() {
   applyClub();
   setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
+  if (location.hash === '#dob-import') {               // opened by the head office dates-of-birth bookmark
+    const { listenForDobs } = await import('./dobimport.js');
+    listenForDobs();
+    return;
+  }
   if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
     listenForPonchoPay(() => go('payments'));
     return go('payments');
