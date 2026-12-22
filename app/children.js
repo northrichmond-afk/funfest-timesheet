@@ -6,7 +6,8 @@
 import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
-import { parseScan } from '../shared/checkin.js';
+import { parseScan, outsText } from '../shared/checkin.js';
+import { outDialog } from '../shared/outdialog.js';
 import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { accidentSignBlock } from '../shared/accidents.js';
@@ -70,16 +71,27 @@ export async function renderChildren(pane, me, dlg) {
   const drawList = () => {
     const term = q.value.trim().toLowerCase();
     const shownKids = kids.filter(k => !term || k.name.toLowerCase().split(/\s+/).some(w => w.startsWith(term)) || k.name.toLowerCase().includes(term));
-    const groups = [['Still to arrive', k => !k.arrived_at && !k.absent], ['Here now', k => k.arrived_at && !k.departed_at], ['Gone home', k => k.departed_at], ['Absent', k => k.absent]];
+    const groups = [['Still to arrive', k => !k.arrived_at && !k.absent], ['Out for now (coming back)', k => k.arrived_at && !k.departed_at && k.out_at],
+      ['Here now', k => k.arrived_at && !k.departed_at && !k.out_at], ['Gone home', k => k.departed_at], ['Absent', k => k.absent]];
     list.className = '';
     list.innerHTML = !kids.length ? '<p class="muted">No children booked on this day.</p>' : !shownKids.length ? '<p class="muted">No child matches that name.</p>'
       : groups.map(([title, test]) => { const g = shownKids.filter(test); return g.length ? `<h3>${title} <span class="small muted">(${g.length})</span></h3>
         ${g.map(k => `<div class="kid${k.needs ? ' needs' : ''}">
           <div><b>${esc(k.name)}</b> <span class="small muted">${esc([k.age_group, k.session].filter(Boolean).join(' · '))}</span>
             ${k.needs ? `<div class="needs-note">⚠ ${esc(k.needs_note || 'SEND booking: ask your manager about this child’s needs')}</div>` : ''}
-            ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Out ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}</div>
-          ${k.departed_at || k.absent ? '' : `<button class="${k.arrived_at ? '' : 'primary'} small" data-mark="${esc(k.key)}">${k.arrived_at ? 'Sign out' : 'Sign in'}</button>`}
+            ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Gone home ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}
+            ${outsText(k).map(t => `<div class="small${k.out_at ? ' warn-text' : ' muted'}">↔ ${esc(t)}${k.out_at && k.out_by && t.startsWith('Out since') ? ` with ${esc(k.out_by)}` : ''}</div>`).join('')}</div>
+          <div class="kid-btns">${k.departed_at || k.absent ? '' : k.out_at ? `<button class="primary small" data-back="${esc(k.key)}">▶ Back</button>`
+            : `<button class="${k.arrived_at ? '' : 'primary'} small" data-mark="${esc(k.key)}">${k.arrived_at ? 'Sign out' : 'Sign in'}</button>${k.arrived_at ? `<button class="small" data-out="${esc(k.key)}">⏸ Out for now</button>` : ''}`}</div>
         </div>`).join('')}` : ''; }).join('');
+    // ⏸ Out for now / ▶ Back (migration 071): e.g. a doctor's appointment, then back at the club
+    list.querySelectorAll('[data-out],[data-back]').forEach(b => b.onclick = () => {
+      const back = !!b.dataset.back, k = kids.find(x => x.key === (b.dataset.back || b.dataset.out));
+      outDialog(dlg, { name: k.name, mode: back ? 'back' : 'out', who: back ? (k.out_by || '') : '', since: hm(k.out_at), reason: k.out_reason }, async (who, reason, sig) => {
+        await rpc('staff_out_child', { p_club: club, p_key: k.key, p_action: back ? 'back' : 'out', p_who: who, p_reason: reason, p_signature: sig, p_day: pDay() });
+        toast(`${k.name} ${back ? 'is back' : 'signed out for now'}`); refresh();
+      });
+    });
     list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => {
       const k = kids.find(x => x.key === b.dataset.mark);
       markDialog(dlg, { key: k.key, action: k.arrived_at ? 'depart' : 'arrive', kids: [k] }, refresh);

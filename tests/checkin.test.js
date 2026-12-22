@@ -54,3 +54,19 @@ test('attending children sections: to come AM / PM, here (checked out at the bot
   ]);
   assert.deepEqual(attendanceGroups([], {}), []);
 });
+
+test('out for now (e.g. a doctor’s appointment) and back: own section, trips kept', async () => {
+  const { attendanceGroups, outPatch, backPatch, outsText } = await import('../shared/checkin.js');
+  const kids = [{ key: 'a', name: 'Amy', session: 'All day' }, { key: 'b', name: 'Ben', session: 'All day' }, { key: 'c', name: 'Cal', session: 'All day' }];
+  const att = { a: { arrived_at: '2026-12-22T08:00:00Z', out_at: '2026-12-22T10:00:00Z' }, b: { arrived_at: '2026-12-22T08:05:00Z' },
+    c: { arrived_at: '2026-12-22T08:10:00Z', departed_at: '2026-12-22T15:00:00Z', out_at: '2026-12-22T10:00:00Z' } };
+  const g = Object.fromEntries(attendanceGroups(kids, att));
+  assert.deepEqual(g.Out.map(k => k.key), ['a']);
+  assert.deepEqual(g.Here.map(k => k.key), ['b', 'c'], 'checked out wins over out for now');
+  const p = outPatch({ who: 'Sam Example', reason: 'Doctor', sig: null, at: '2026-12-22T10:15:00Z' });
+  assert.equal(p.out_at, '2026-12-22T10:15:00Z'); assert.equal(p.out_by, 'Sam Example');
+  const b = backPatch({ ...p, outs: [] }, { who: 'Sam Example', at: '2026-12-22T11:40:00Z' });
+  assert.equal(b.out_at, null);
+  assert.deepEqual(b.outs.map(o => [o.out_at, o.back_at, o.reason, o.back_by]), [['2026-12-22T10:15:00Z', '2026-12-22T11:40:00Z', 'Doctor', 'Sam Example']]);
+  assert.deepEqual(outsText({ ...b, out_at: '2026-12-22T14:05:00Z', out_reason: 'Other' }), ['Out 10:15–11:40 (Doctor)', 'Out since 14:05 (Other)']);
+});

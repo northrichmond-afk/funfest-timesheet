@@ -59,6 +59,7 @@ export function notArrivedBySession(kids = [], att = {}) {
 /**
  * Attending children sections, in order:
  *  AM: still to come, all-day and morning children;  PM: still to come, afternoon-only children;
+ *  Out: signed out for now (e.g. a doctor's appointment), coming back, in the order they went;
  *  Here: arrived (still at the club first, by surname; checked out below them, in the order they left);  Absent.
  * Empty sections are left out. sortName: compare two children by name (surname order).
  */
@@ -66,12 +67,33 @@ export function attendanceGroups(kids = [], att = {}, sortName = (a, b) => Strin
   const r = k => att[k.key] || {};
   const absent = k => !!(r(k).absent_at && !r(k).arrived_at);
   const toCome = k => !r(k).arrived_at && !absent(k);
-  const here = kids.filter(k => r(k).arrived_at);
+  const out = k => !!(r(k).arrived_at && !r(k).departed_at && r(k).out_at);
+  const here = kids.filter(k => r(k).arrived_at && !out(k));
   return [
     ['AM', kids.filter(k => toCome(k) && k.session !== 'PM').sort(sortName)],
     ['PM', kids.filter(k => toCome(k) && k.session === 'PM').sort(sortName)],
+    ['Out', kids.filter(out).sort((a, b) => String(r(a).out_at).localeCompare(String(r(b).out_at)) || sortName(a, b))],
     ['Here', [...here.filter(k => !r(k).departed_at).sort(sortName),
       ...here.filter(k => r(k).departed_at).sort((a, b) => String(r(a).departed_at).localeCompare(String(r(b).departed_at)) || sortName(a, b))]],
     ['Absent', kids.filter(absent).sort(sortName)],
   ].filter(([, l]) => l.length);
+}
+
+// ── Signed out for a while (e.g. a doctor's appointment) and back again (migration 071) ──
+export const OUT_REASONS = ['Doctor / dentist / hospital appointment', 'Parent took them out for a while', 'School or club activity', 'Other'];
+const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+/** The fields that sign a child out for now. */
+export const outPatch = ({ who, reason, sig, at = new Date().toISOString() }) =>
+  ({ out_at: at, out_by: who || null, out_reason: reason || null, out_signature: sig || null });
+/** The fields that bring a signed-out child back: the trip moves into `outs` and the out fields are cleared (pure, tested). */
+export function backPatch(r = {}, { who, sig, at = new Date().toISOString() } = {}) {
+  const trip = { out_at: r.out_at, back_at: at, reason: r.out_reason || null, out_by: r.out_by || null, back_by: who || null,
+    out_signature: r.out_signature || null, back_signature: sig || null };
+  return { outs: [...(Array.isArray(r.outs) ? r.outs : []), trip], out_at: null, out_by: null, out_reason: null, out_signature: null };
+}
+/** "Out 10:15–11:40 (Doctor…)" for each finished trip, plus "Out since 14:05" while out (London times). */
+export function outsText(r = {}) {
+  const t = (Array.isArray(r.outs) ? r.outs : []).map(o => `Out ${hhmm(o.out_at)}–${hhmm(o.back_at)}${o.reason ? ` (${o.reason})` : ''}`);
+  if (r.out_at) t.push(`Out since ${hhmm(r.out_at)}${r.out_reason ? ` (${r.out_reason})` : ''}`);
+  return t;
 }

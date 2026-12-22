@@ -44,6 +44,8 @@ main { max-width: 520px; }
 .kid { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: .4rem; background: #fff; }
 .kid.needs { background: #fff4e0; box-shadow: inset 4px 0 0 #e8590c; }
 .kid .needs-note { margin-top: .2rem; font-size: .8rem; font-weight: 600; color: #b8430a; }
+.kid .kid-btns { display: flex; flex-direction: column; gap: .3rem; align-items: stretch; }
+.kid .warn-text { color: #b8430a; font-weight: 600; }
 
 /* 🔔 Notifications, top right next to Sign out (all roles) */
 .bell { position: relative; background: transparent; border: 0; font-size: 1.25rem; padding: .1rem .45rem; margin-right: .3rem; cursor: pointer; line-height: 1; }
