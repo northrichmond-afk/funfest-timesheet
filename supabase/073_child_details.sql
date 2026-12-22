@@ -21,3 +21,12 @@ create policy child_details_admin on child_details for all to authenticated
 drop policy if exists child_details_org on child_details;
 create policy child_details_org on child_details as restrictive for all to authenticated
   using (org_id = (select current_org_id())) with check (org_id = (select current_org_id()));
+
+-- fill it from the accident forms already filed that are linked to a child (child_key) and have a date of birth
+-- (the newest form per child wins). Forms without a link are found by name when the next form is started.
+insert into child_details (org_id, club, child_key, child_name, date_of_birth, updated_at, updated_by)
+select distinct on (org_id, club, child_key) org_id, club, child_key, child_name, date_of_birth, now(), 'from accident forms'
+from accident_reports
+where involved = 'Child' and child_key is not null and date_of_birth is not null
+order by org_id, club, child_key, occurred_at desc
+on conflict (org_id, club, child_key) do nothing;

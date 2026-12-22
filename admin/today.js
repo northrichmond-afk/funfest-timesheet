@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameMatch } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -218,10 +218,17 @@ function pickFromBooked(form, ctx) {
     syncIds();
     // date of birth kept from an earlier form for this child (migration 073)
     if (c?.key && dob && !dob.value) {
-      const { data } = await sb.from('child_details').select('date_of_birth').eq('club', clubSel?.value || reg.club).eq('child_key', c.key).maybeSingle();
-      if (data?.date_of_birth && !dob.value && keyIn.value === c.key) {
-        dob.value = data.date_of_birth;
-        hint.textContent = `Date of birth filled in from ${c.name}'s last accident form: check it's right.`;
+      const club = clubSel?.value || reg.club;
+      const { data } = await sb.from('child_details').select('date_of_birth').eq('club', club).eq('child_key', c.key).maybeSingle();
+      let found = data?.date_of_birth;
+      if (!found) {   // else from an accident form already filed for this child (by register key, else by name)
+        const { data: old } = await sb.from('accident_reports').select('child_key,child_name,date_of_birth,occurred_at')
+          .eq('club', club).eq('involved', 'Child').not('date_of_birth', 'is', null).order('occurred_at', { ascending: false }).limit(500);
+        found = (old || []).find(r => r.child_key === c.key || accidentNameMatch(r.child_name, c.name))?.date_of_birth;
+      }
+      if (found && !dob.value && keyIn.value === c.key) {
+        dob.value = found;
+        hint.textContent = `Date of birth filled in from ${c.name}'s earlier accident form: check it's right.`;
       }
     }
   });
