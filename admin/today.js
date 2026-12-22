@@ -213,9 +213,10 @@ function pickFromBooked(form, ctx) {
   const dob = form.querySelector('[name=date_of_birth]');
   // date of birth kept from an earlier form for this child (migration 073): by register key, else by name, so it also
   // works when the form's date isn't a day the child was booked
-  let dobAsk = 0;
+  let dobAsk = 0, autoDob = '';   // autoDob: the date this form filled in itself (cleared when the name changes)
   const fillDob = async c => {
     const typed = name.value.trim(), n = ++dobAsk;
+    if (dob && autoDob && dob.value === autoDob) { dob.value = ''; autoDob = ''; hint.textContent = ''; }   // another child now: not theirs
     if (!dob || dob.value || involved.value !== 'Child' || typed.split(/\s+/).length < 2) return;
     const club = clubSel?.value || reg.club;
     const [{ data: kept }, { data: old }] = await Promise.all([
@@ -227,7 +228,7 @@ function pickFromBooked(form, ctx) {
     const same = r => (c?.key && r.child_key === c.key) || accidentNameKey(r.child_name) === accidentNameKey(typed);
     const found = (kept || []).find(same)?.date_of_birth || (old || []).find(same)?.date_of_birth;
     if (found) {
-      dob.value = found;
+      dob.value = found; autoDob = found;
       hint.textContent = `Date of birth filled in from ${typed}'s earlier record: check it's right.`;
     }
   };
