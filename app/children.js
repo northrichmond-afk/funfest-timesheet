@@ -95,10 +95,11 @@ export async function renderChildren(pane, me, dlg) {
     list.querySelectorAll('[data-mark]').forEach(b => b.onclick = () => {
       const k = kids.find(x => x.key === b.dataset.mark);
       // checkout: other children on the same booking still at the club come up too (all ticked; untick to leave one)
-      const sibs = k.arrived_at ? bookingSiblings(kids, k, o => o.arrived_at && !o.departed_at) : [];
+      // sign in: the other children on the same booking not arrived yet come up too
+      const sibs = k.arrived_at ? bookingSiblings(kids, k, o => o.arrived_at && !o.departed_at) : bookingSiblings(kids, k, o => !o.arrived_at && !o.absent);
       if (sibs.length) {
         const group = [k, ...sibs];
-        return familyDialog(dlg, { title: `Checkout: ${k.name} and the other children on the same booking`, children: group,
+        return familyDialog(dlg, { title: `${k.arrived_at ? 'Checkout' : 'Arriving'}: ${k.name} and the other children on the same booking`, children: group,
           onAction: (action, keys) => markDialog(dlg, { action, kids: group.filter(c => keys.includes(c.key)) }, refresh) });
       }
       markDialog(dlg, { key: k.key, action: k.arrived_at ? 'depart' : 'arrive', kids: [k] }, refresh);
