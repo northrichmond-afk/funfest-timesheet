@@ -60,7 +60,7 @@ export function notArrivedBySession(kids = [], att = {}) {
  * Attending children sections, in order:
  *  AM: still to come, all-day and morning children;  PM: still to come, afternoon-only children;
  *  Out: signed out for now (e.g. a doctor's appointment), coming back, in the order they went;
- *  Here: arrived (still at the club first, by surname; checked out below them, in the order they left);  Absent.
+ *  Here: arrived and still at the club, by surname;  Gone: checked out, in the order they left;  Absent.
  * Empty sections are left out. sortName: compare two children by name (surname order).
  */
 export function attendanceGroups(kids = [], att = {}, sortName = (a, b) => String(a.name).localeCompare(String(b.name))) {
@@ -73,8 +73,8 @@ export function attendanceGroups(kids = [], att = {}, sortName = (a, b) => Strin
     ['AM', kids.filter(k => toCome(k) && k.session !== 'PM').sort(sortName)],
     ['PM', kids.filter(k => toCome(k) && k.session === 'PM').sort(sortName)],
     ['Out', kids.filter(out).sort((a, b) => String(r(a).out_at).localeCompare(String(r(b).out_at)) || sortName(a, b))],
-    ['Here', [...here.filter(k => !r(k).departed_at).sort(sortName),
-      ...here.filter(k => r(k).departed_at).sort((a, b) => String(r(a).departed_at).localeCompare(String(r(b).departed_at)) || sortName(a, b))]],
+    ['Here', here.filter(k => !r(k).departed_at).sort(sortName)],
+    ['Gone', here.filter(k => r(k).departed_at).sort((a, b) => String(r(a).departed_at).localeCompare(String(r(b).departed_at)) || sortName(a, b))],
     ['Absent', kids.filter(absent).sort(sortName)],
   ].filter(([, l]) => l.length);
 }

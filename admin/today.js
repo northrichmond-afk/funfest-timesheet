@@ -536,11 +536,11 @@ export async function attendancePane(box, ctx, force = false) {
   const outNow = kids.filter(k => A[k.key]?.arrived_at && !A[k.key]?.departed_at && A[k.key]?.out_at).length;   // out for now (migration 071)
   const notIn = notArrivedBySession(kids, A);   // not arrived yet, split into morning (AM) and afternoon (PM)
   // Sections (attendanceGroups in shared/checkin.js): still to come (all day and morning, then afternoon only), then
-  // arrived (still at the club on top, checked out at the bottom), then absent. Names sorted by surname.
+  // out for now, arrived and at the club, checked out (own heading), then absent. Names sorted by surname.
   const surname = n => { const w = String(n || '').trim().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`.toLowerCase(); };
   const bySurname = (a, b) => surname(a.name).localeCompare(surname(b.name));
   const groups = attendanceGroups(kids, A, bySurname);
-  const label = { AM: 'All day and morning (AM): still to arrive', PM: 'Afternoon only (PM): still to arrive', Out: 'Out for now: coming back (e.g. a doctor’s appointment)', Here: 'Arrived: at the club, then checked out', Absent: 'Absent' };
+  const label = { AM: 'All day and morning (AM): still to arrive', PM: 'Afternoon only (PM): still to arrive', Out: 'Out for now: coming back (e.g. a doctor’s appointment)', Here: 'Arrived: at the club now', Gone: 'Checked out: gone home (in the order they left)', Absent: 'Absent' };
   const sessionOf = { 'All day': 'AM + PM', AM: 'AM', PM: 'PM', Day: '' };
   // children in each session: all-day children count in both (a booking with no slot too)
   const inAM = kids.filter(k => k.session !== 'PM').length, inPM = kids.filter(k => k.session !== 'AM').length;
