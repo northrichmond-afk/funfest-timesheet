@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, wirePaste } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -131,6 +131,7 @@ function editAccident(ctx, a, done, { full = false } = {}) {
   form.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
   dlg.querySelector('#accX').onclick = () => dlg.close();
   if (!signed) { pickFromBooked(form, ctx); wireBodyMap(form); }
+  wirePaste(form);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };

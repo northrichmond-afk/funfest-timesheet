@@ -49,10 +49,37 @@ export function toLocalInput(ts) {
 }
 export const fmtWhen = ts => new Date(ts).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+// A clear "📋 Paste" button under each text box: puts what was copied (e.g. from a WhatsApp message or notes) into it
+const pasteBtn = k => `<button type="button" class="paste-btn" data-paste="${k}" title="Paste what you copied into this box">📋 Paste</button>`;
+/** Pasted text added to what's in a box: on a new line in a text area, after a space in a one-line box (pure, tested). */
+export function withPasted(cur, text, multiline) {
+  const t = String(text || '').trim(), c = String(cur || '').replace(/\s+$/, '');
+  if (!t) return String(cur || '');
+  if (!c) return t;
+  return multiline ? `${c}\n${t}` : `${c} ${t.replace(/\s+/g, ' ')}`;
+}
+/** Wires the 📋 Paste buttons of a form (reads the clipboard; the browser may ask once to allow it). */
+export function wirePaste(form) {
+  form.querySelectorAll('[data-paste]').forEach(b => b.onclick = async () => {
+    const box = form.elements[b.dataset.paste];
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) { b.textContent = 'Nothing copied'; setTimeout(() => { b.textContent = '📋 Paste'; }, 1500); return; }
+      box.value = withPasted(box.value, text, box.tagName === 'TEXTAREA');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.focus();
+      b.textContent = '✓ Pasted'; setTimeout(() => { b.textContent = '📋 Paste'; }, 1500);
+    } catch {
+      box.focus();
+      b.textContent = 'Press and hold the box, then Paste'; setTimeout(() => { b.textContent = '📋 Paste'; }, 3000);
+    }
+  });
+}
+
 function fieldHTML([k, label, type, x = {}], r) {
   const v = k === 'occurred_at' ? toLocalInput(r.occurred_at) : (r[k] ?? '');
   const req = x.required ? ' required' : '';
-  if (type === 'textarea') return `<label>${esc(label)}<textarea name="${k}" rows="${x.rows || 3}"${req} placeholder="${esc(x.placeholder || '')}">${esc(v)}</textarea></label>`;
+  if (type === 'textarea') return `<label>${esc(label)}<textarea name="${k}" rows="${x.rows || 3}"${req} placeholder="${esc(x.placeholder || '')}">${esc(v)}</textarea></label>${pasteBtn(k)}`;
   if (type === 'select') return `<label>${esc(label)}<select name="${k}">${x.blank === false ? '' : '<option value="">—</option>'}${x.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
   if (type === 'yesno') return `<label>${esc(label)}<select name="${k}"><option value="">—</option><option value="yes" ${v === true ? 'selected' : ''}>Yes</option><option value="no" ${v === false ? 'selected' : ''}>No</option></select></label>`;
   if (type === 'checkbox') return `<label class="check"><input type="checkbox" name="${k}" ${v === true ? 'checked' : ''}> <span>${esc(label)}${x.help ? ` (<a href="${esc(x.help)}" target="_blank" rel="noopener">NHS: minor head injury</a>)` : ''}</span></label>`;
@@ -64,7 +91,7 @@ function fieldHTML([k, label, type, x = {}], r) {
       <button type="button" data-bodymap="${k}">🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}</button></div>`;
   }
   const list = x.list ? ` list="dl_${k}"` : '';
-  return `<label>${esc(label)}<input type="${type}" name="${k}" value="${esc(v)}"${req}${list} placeholder="${esc(x.placeholder || '')}">${x.list ? `<datalist id="dl_${k}">${x.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}</label>`;
+  return `<label>${esc(label)}<input type="${type}" name="${k}" value="${esc(v)}"${req}${list} placeholder="${esc(x.placeholder || '')}">${x.list ? `<datalist id="dl_${k}">${x.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}</label>${type === 'text' ? pasteBtn(k) : ''}`;
 }
 
 export function accidentFormHTML(r = {}, { clubs = true } = {}) {

@@ -89,3 +89,15 @@ test('accident forms linked to the child by register key; staff / witness names 
   assert.deepEqual(linkedStaff('sam example, Someone Else', staff), ['s1']);
   assert.deepEqual(linkedStaff('', staff), []);
 });
+
+test('accident form: every text box has a clear Paste button; pasted text is added to what is there', async () => {
+  const { accidentFormHTML, officeFormHTML, withPasted } = await import('../shared/accidents.js');
+  const html = accidentFormHTML({});
+  for (const k of ['child_name', 'location', 'lead_up', 'what_happened', 'first_aid', 'witnesses']) assert.match(html, new RegExp(`data-paste="${k}"`), k);
+  assert.match(officeFormHTML({}), /data-paste="office_action"/);
+  assert.doesNotMatch(html, /data-paste="occurred_at"/);
+  assert.equal(withPasted('', ' Fell over '), 'Fell over');
+  assert.equal(withPasted('Playground', 'near the slide', false), 'Playground near the slide');
+  assert.equal(withPasted('Line one\n', 'Line two', true), 'Line one\nLine two');
+  assert.equal(withPasted('Keep', '   '), 'Keep');
+});
