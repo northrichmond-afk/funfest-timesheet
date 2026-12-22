@@ -135,6 +135,10 @@ function editAccident(ctx, a, done, { full = false } = {}) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const row = { ...(signed ? {} : readAccidentForm(form)), ...readAccidentForm(form, OFFICE_FIELDS) };
+    if (row.date_of_birth && row.date_of_birth >= isoDay()) {   // e.g. Safari set today when the box was tapped
+      form.querySelector('.msgs').innerHTML = '<div class="msg bad">The date of birth is today or later: please correct it, or clear the box if you don’t know it.</div>';
+      form.querySelector('[name=date_of_birth]')?.focus(); return;
+    }
     if (!signed) {   // links to the child (register key) and the staff picked (migration 070)
       row.child_key = row.involved === 'Child' ? (form.elements.child_key.value || null) : null;
       row.staff_ids = form.elements.staff_ids.value.split(',').filter(Boolean);
@@ -211,12 +215,17 @@ function pickFromBooked(form, ctx) {
     } catch (e) { if (n === ask) hint.textContent = `Couldn't load the children and staff: ${e.message}`; }
   };
   const dob = form.querySelector('[name=date_of_birth]');
+  // iPad / iPhone Safari draws an empty date box with today's date in it: hide that and say it's empty
+  const dobNote = document.createElement('div'); dobNote.className = 'small muted'; dobNote.textContent = 'Not filled in yet: tap to enter the date of birth.';
+  dob?.closest('label')?.after(dobNote);
+  const dobLook = () => { if (!dob) return; dob.classList.toggle('is-empty', !dob.value); dobNote.hidden = !!dob.value; };
+  dob?.addEventListener('input', dobLook); dob?.addEventListener('change', dobLook); dobLook();
   // date of birth kept from an earlier form for this child (migration 073): by register key, else by name, so it also
   // works when the form's date isn't a day the child was booked
   let dobAsk = 0, autoDob = '';   // autoDob: the date this form filled in itself (cleared when the name changes)
   const fillDob = async c => {
     const typed = name.value.trim(), n = ++dobAsk;
-    if (dob && autoDob && dob.value === autoDob) { dob.value = ''; autoDob = ''; hint.textContent = ''; }   // another child now: not theirs
+    if (dob && autoDob && dob.value === autoDob) { dob.value = ''; autoDob = ''; hint.textContent = ''; dobLook(); }   // another child now: not theirs
     if (!dob || dob.value || involved.value !== 'Child' || typed.split(/\s+/).length < 2) return;
     const club = clubSel?.value || reg.club;
     const [{ data: kept }, { data: old }] = await Promise.all([
@@ -228,7 +237,7 @@ function pickFromBooked(form, ctx) {
     const same = r => (c?.key && r.child_key === c.key) || accidentNameKey(r.child_name) === accidentNameKey(typed);
     const found = (kept || []).find(same)?.date_of_birth || (old || []).find(same)?.date_of_birth;
     if (found) {
-      dob.value = found; autoDob = found;
+      dob.value = found; autoDob = found; dobLook();
       hint.textContent = `Date of birth filled in from ${typed}'s earlier record: check it's right.`;
     }
   };
