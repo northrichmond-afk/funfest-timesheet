@@ -20,6 +20,12 @@ export const familyKey = k => {
   const e = String(k?.parent?.email || '').trim().toLowerCase();
   return e || `order:${(k?.orders || [])[0] ?? ''}`;
 };
+/** The other children on the same booking (sharing an order number) who are still at the club, for a group checkout:
+ *  arrived, not checked out (out for now counts as still to check out) (pure, tested). here(k) says if k is still at the club. */
+export function bookingSiblings(kids, k, here) {
+  const mine = new Set((k?.orders || []).map(String));
+  return (kids || []).filter(o => o.key !== k.key && (o.orders || []).some(n => mine.has(String(n))) && here(o));
+}
 /** The children (of those booked) that a code covers; old per-child codes have family_key "child:<key>" (pure, tested). */
 export function familyChildren(kids, rec) {
   const fk = String(rec?.family_key || '');
