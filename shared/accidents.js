@@ -197,3 +197,12 @@ export function wireBodyMap(form) {
     b.textContent = `🩹 ${m.length ? 'Change the body map' : 'Mark on the body map'}`;
   });
 }
+
+// ── Details kept about a child between forms (migration 073: child_details) ──
+/** The child_details row to keep from a saved accident form: only for a child picked from the register (child_key)
+ *  with a date of birth; else null (pure, tested). */
+export function childDetailsFrom(row, by) {
+  if (!row || row.involved !== 'Child' || !row.child_key || !row.club || !row.date_of_birth) return null;
+  return { club: row.club, child_key: row.child_key, child_name: row.child_name || null, date_of_birth: row.date_of_birth,
+    updated_at: new Date().toISOString(), updated_by: by || null };
+}
