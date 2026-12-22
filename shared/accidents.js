@@ -143,9 +143,10 @@ export function accidentNameMatch(form, child) {
   const fw = f.split(' '), cw = c.split(' ');
   return fw.length >= 2 && fw.every(w => cw.includes(w));
 }
-/** The unsigned forms (any order) that belong to any of these children, oldest first. */
-export const accidentsFor = (forms, names) => (forms || [])
-  .filter(a => !a.signed_at && (a.involved || 'Child') === 'Child' && (names || []).some(n => accidentNameMatch(a.child_name, n)))
+/** The unsigned forms (any order) that belong to any of these children (by register key, else by name), oldest first. */
+export const accidentsFor = (forms, names, keys = []) => (forms || [])
+  .filter(a => !a.signed_at && (a.involved || 'Child') === 'Child'
+    && ((a.child_key && (keys || []).includes(a.child_key)) || (names || []).some(n => accidentNameMatch(a.child_name, n))))
   .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
 
 /** The part of the sign-out step that shows the forms and asks the parent to confirm they've read them. */
@@ -162,9 +163,23 @@ export function accidentSignBlock(forms) {
 }
 
 // ── Picking the child on a new accident form from the day's booked children ──
-/** Children booked that day as {name, ageGroup}, by name (pure, tested). */
-export const childChoices = kids => [...new Map((kids || []).map(k => [accidentNameKey(k.name), { name: k.name, ageGroup: k.ageGroup || '' }])).values()]
-  .sort((a, b) => a.name.localeCompare(b.name));
+/** Children booked that day as {name, ageGroup, key, here}: those who arrived at the club that day first, then by name
+ *  (pure, tested). arrived: the register keys of the children who arrived that day. */
+export const childChoices = (kids, arrived = []) => [...new Map((kids || []).map(k => [accidentNameKey(k.name),
+  { name: k.name, ageGroup: k.ageGroup || '', key: k.key || null, here: !!(k.key && arrived.includes(k.key)) }])).values()]
+  .sort((a, b) => (b.here - a.here) || a.name.localeCompare(b.name));
+
+// ── Staff / witness: names picked from the staff at the club that day ──
+/** Adds the name to a comma-separated list, or takes it out if it's there (case and spaces ignored). */
+export function toggleName(list, name) {
+  const parts = String(list || '').split(',').map(x => x.trim()).filter(Boolean);
+  const i = parts.findIndex(p => accidentNameKey(p) === accidentNameKey(name));
+  if (i >= 0) parts.splice(i, 1); else parts.push(String(name).trim());
+  return parts.join(', ');
+}
+/** The ids of the picked staff whose names are still in the list (so a name deleted by hand drops its link). */
+export const linkedStaff = (list, staff) => (staff || [])
+  .filter(s => String(list || '').split(',').some(p => accidentNameKey(p) === accidentNameKey(s.name))).map(s => s.id);
 /** The booked child whose name is exactly what was typed (case and spaces ignored), else null. */
 export const findChild = (choices, typed) => (choices || []).find(c => accidentNameKey(c.name) === accidentNameKey(typed)) || null;
 

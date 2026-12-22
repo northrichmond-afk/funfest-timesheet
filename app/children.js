@@ -121,7 +121,7 @@ async function scan(dlg, after) {
 async function markDialog(dlg, opts, after) {
   let acc = [];
   if (opts.action !== 'arrive') {
-    try { acc = await rpc('staff_accidents_unsigned', { p_club: club, p_names: opts.kids.map(c => c.name) }) || []; }
+    try { acc = await rpc('staff_accidents_unsigned', { p_club: club, p_names: opts.kids.map(c => c.name), p_keys: opts.kids.map(c => c.key).filter(Boolean) }) || []; }
     catch (e) { if (!/function|schema cache/i.test(e.message)) toast(`Couldn't check accident forms: ${e.message}`, 6000); }
   }
   markForm(dlg, opts, acc, after);
