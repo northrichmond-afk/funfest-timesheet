@@ -596,8 +596,6 @@ export async function attendancePane(box, ctx, force = false) {
     if (error) toast(error.message, 6000);
     attendancePane(box, ctx);
   };
-  body.querySelectorAll('[data-arr]').forEach(b => b.onclick = () => signDialog(ctx, kid(b.dataset.arr), 'arrive',
-    (who, sig) => save(kid(b.dataset.arr), { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig, absent_at: null, absent_note: null })));
   body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => absentDialog(ctx, kid(b.dataset.abs), A[b.dataset.abs],
     note => save(kid(b.dataset.abs), note === null ? { absent_at: null, absent_note: null } : { absent_at: A[b.dataset.abs]?.absent_at || new Date().toISOString(), absent_note: note || null })));
   body.querySelectorAll('[data-unarr]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.unarr), A[b.dataset.unarr], 'arrive',
@@ -621,6 +619,16 @@ export async function attendancePane(box, ctx, force = false) {
   };
   const stillHere = o => !!(A[o.key]?.arrived_at && !A[o.key]?.departed_at);
   const famRow = k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) });
+  // Arrived: if other children on the same booking haven't arrived yet, offer them too (all ticked; untick to leave one)
+  const toCome = o => !A[o.key]?.arrived_at && !A[o.key]?.absent_at;
+  body.querySelectorAll('[data-arr]').forEach(b => b.onclick = () => {
+    const k = kid(b.dataset.arr), sibs = bookingSiblings(kids, k, toCome);
+    if (sibs.length) {
+      return familyDialog(ctx.dlg, { title: `Arriving: ${k.name} and the other children on the same booking`, children: [k, ...sibs].map(famRow),
+        onAction: (action, keys) => signMany([k, ...sibs].filter(c => keys.includes(c.key)), action === 'arrive') });
+    }
+    signDialog(ctx, k, 'arrive', (who, sig) => save(k, { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig, absent_at: null, absent_note: null }));
+  });
   // Checkout: if other children on the same booking are still at the club, offer them too (all ticked; untick to leave one)
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
     const k = kid(b.dataset.dep), sibs = bookingSiblings(kids, k, stillHere);
