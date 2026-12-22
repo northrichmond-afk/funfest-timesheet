@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameMatch } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -144,6 +144,9 @@ function editAccident(ctx, a, done, { full = false } = {}) {
     if (wasSigned) row.pdf_synced_at = null;   // file the PDF again with the changes
     const { error } = a ? await sb.from('accident_reports').update(row).eq('id', a.id) : await sb.from('accident_reports').insert(row);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
+    // keep the child's date of birth for their next form (migration 073); a failure here doesn't stop the form
+    const kept = childDetailsFrom({ ...a, ...row }, ctx.me?.name);
+    if (kept) { const { error: e2 } = await sb.from('child_details').upsert(kept, { onConflict: 'org_id,club,child_key' }); if (e2) console.warn('child_details', e2.message); }
     dlg.close(); toast('Saved');
     if (wasSigned) await fileSigned(ctx, false);
     done();
@@ -207,11 +210,27 @@ function pickFromBooked(form, ctx) {
       hint.textContent = kids.length ? `${kids.length} children booked ${when2}${here ? ` (${here} arrived, listed first)` : ''}: start typing a name to pick one.` : `No children booked ${when2} at this club.`;
     } catch (e) { if (n === ask) hint.textContent = `Couldn't load the children and staff: ${e.message}`; }
   };
-  name.addEventListener('input', () => {
+  const dob = form.querySelector('[name=date_of_birth]');
+  name.addEventListener('input', async () => {
     const c = involved.value === 'Child' ? findChild(kids, name.value) : null;
     keyIn.value = c?.key || '';
     if (c && c.ageGroup && !group.value) group.value = c.ageGroup;
     syncIds();
+    // date of birth kept from an earlier form for this child (migration 073)
+    if (c?.key && dob && !dob.value) {
+      const club = clubSel?.value || reg.club;
+      const { data } = await sb.from('child_details').select('date_of_birth').eq('club', club).eq('child_key', c.key).maybeSingle();
+      let found = data?.date_of_birth;
+      if (!found) {   // else from an accident form already filed for this child (by register key, else by name)
+        const { data: old } = await sb.from('accident_reports').select('child_key,child_name,date_of_birth,occurred_at')
+          .eq('club', club).eq('involved', 'Child').not('date_of_birth', 'is', null).order('occurred_at', { ascending: false }).limit(500);
+        found = (old || []).find(r => r.child_key === c.key || accidentNameMatch(r.child_name, c.name))?.date_of_birth;
+      }
+      if (found && !dob.value && keyIn.value === c.key) {
+        dob.value = found;
+        hint.textContent = `Date of birth filled in from ${c.name}'s earlier accident form: check it's right.`;
+      }
+    }
   });
   involved.addEventListener('change', () => { keyIn.value = ''; drawList(); syncIds(); });
   wit.addEventListener('input', () => { syncIds(); drawChips(); });

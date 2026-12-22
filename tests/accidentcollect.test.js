@@ -90,3 +90,13 @@ test('accident forms linked to the child by register key; staff / witness names 
   assert.deepEqual(linkedStaff('', staff), []);
 });
 
+
+test('child details kept from an accident form: date of birth for a child picked from the register', async () => {
+  const { childDetailsFrom } = await import('../shared/accidents.js');
+  const row = { involved: 'Child', club: 'club-a', child_key: 'k1', child_name: 'Ava Test', date_of_birth: '2018-05-04' };
+  const kept = childDetailsFrom(row, 'Sam Example');
+  assert.equal(kept.child_key, 'k1'); assert.equal(kept.date_of_birth, '2018-05-04'); assert.equal(kept.updated_by, 'Sam Example');
+  assert.equal(childDetailsFrom({ ...row, child_key: null }), null, 'name typed by hand: not kept');
+  assert.equal(childDetailsFrom({ ...row, date_of_birth: '' }), null);
+  assert.equal(childDetailsFrom({ ...row, involved: 'Member of staff' }), null);
+});
