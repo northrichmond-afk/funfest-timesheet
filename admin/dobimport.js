@@ -1,0 +1,74 @@
+// Fun Fest Hub side of the head office dates-of-birth bookmark (shared/dobsync.js): opened as #dob-import,
+// it says it's ready, takes the children's names and D.O.B.s and keeps them in child_details (migration 073)
+// for children who don't have a date of birth yet.
+import { sb } from '../shared/supabase.js';
+import { esc, toast } from '../shared/ui.js';
+import { clubsLoaded } from '../shared/clubs.js';
+import { HO_ORIGIN, HO_REGISTERS, HO_BY, registerDay, clubForLocation, dobRows, dobBookmarklet } from '../shared/dobsync.js';
+
+const clubList = () => clubsLoaded.flatMap(c => [[c.slug, c.name], [c.slug, c.label]]).filter(([, n]) => n);
+
+export function listenForDobs(onDone) {
+  let done = false;
+  window.addEventListener('message', async e => {
+    if (e.origin !== HO_ORIGIN || done || e.data?.type !== 'ff-dob') return;
+    done = true;
+    const box = document.getElementById('view');
+    try {
+      const list = Array.isArray(e.data.children) ? e.data.children : [];
+      const club = clubForLocation(e.data.location, clubList());
+      const day = registerDay(e.data.title);
+      if (!club) throw new Error(`No club here matches head office's location “${e.data.location || '?'}”`);
+      box.innerHTML = `<div class="card"><p>Saving dates of birth for ${list.length} children…</p></div>`;
+      const [{ data: kids }, { data: have }] = await Promise.all([
+        day ? sb.from('booking_lines').select('child,child_id').eq('site', club).eq('day', day).eq('refunded', false) : { data: [] },
+        sb.from('child_details').select('child_key').eq('club', club).not('date_of_birth', 'is', null),
+      ]);
+      const rows = dobRows(list, kids, club, new Set((have || []).map(r => r.child_key)));
+      if (rows.length) {
+        const { error } = await sb.from('child_details').upsert(rows, { onConflict: 'org_id,club,child_key' });
+        if (error) throw new Error(error.message);
+      }
+      e.source?.postMessage({ type: 'ff-done', saved: rows.length }, HO_ORIGIN);
+      box.innerHTML = `<div class="card"><h2>Dates of birth from head office</h2>
+        <p>${esc(e.data.location || club)}${day ? `, ${esc(day)}` : ''}: read ${list.length} children; <b>${rows.length}</b> new date${rows.length === 1 ? '' : 's'} of birth saved
+        (${list.length - rows.length} already known or without a date). Accident forms fill them in from now on.</p></div>`;
+      toast(`${rows.length} dates of birth saved ✓`, 6000);
+    } catch (err) {
+      e.source?.postMessage({ type: 'ff-error', message: err.message }, HO_ORIGIN);
+      box.innerHTML = `<div class="card msg bad">Head office dates of birth: ${esc(err.message)}</div>`;
+    }
+    onDone?.();
+  });
+  const ping = () => { if (done) return; try { window.opener?.postMessage('ff-ready', HO_ORIGIN); } catch { /* opener gone */ } setTimeout(ping, 1500); };
+  ping();
+}
+
+/** Setup › Connections card: how to use the bookmark, and how many dates of birth came from head office. */
+export async function dobCardHtml() {
+  const [{ count }, { data: last }] = await Promise.all([
+    sb.from('child_details').select('*', { count: 'exact', head: true }).eq('updated_by', HO_BY),
+    sb.from('child_details').select('updated_at').eq('updated_by', HO_BY).order('updated_at', { ascending: false }).limit(1),
+  ]);
+  const when = last?.[0]?.updated_at ? new Date(last[0].updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
+  return `<details class="card" id="hoDob">
+    <summary><b>Head office registers</b> <span class="small muted">children's dates of birth · ${count || 0} saved · last ${esc(when)}</span></summary>
+    <div class="stack" style="max-width:720px;margin-top:.8rem">
+      <p class="small muted">Head office's management site has the children's dates of birth, but no way for the app to read it. A bookmark does it for you:
+        it reads only each child's <b>name</b> and <b>date of birth</b> from that day's registers (not notes or contacts) and keeps the date of birth for children
+        who don't have one yet, so accident forms fill it in.</p>
+      <ol class="small">
+        <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Fun Fest Hub: dates of birth</a></li>
+        <li>Open <a href="${HO_REGISTERS}" target="_blank" rel="noopener">head office Registers</a> (signed in), pick the <b>location</b> top left and the <b>day</b>
+          (after new orders come in, the day those children start).</li>
+        <li>Click the bookmark. It opens each register in turn, then opens Fun Fest Hub and saves the dates of birth (keep both tabs open until it says done).</li>
+      </ol>
+      <div><a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open head office Registers</a></div>
+    </div></details>`;
+}
+export function bindDobCard(root) {
+  const a = root.querySelector('#hoBm');
+  if (!a) return;
+  a.href = dobBookmarklet(`${location.origin}${location.pathname}#dob-import`, location.origin);
+  a.onclick = e => { e.preventDefault(); toast('Drag this button onto your bookmarks bar, then click it on the head office Registers page.', 6000); };
+}
