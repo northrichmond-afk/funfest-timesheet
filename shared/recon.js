@@ -474,13 +474,16 @@ export function reconcile({ orders = [], payments = [], payouts = [], bank = [],
   // are used up by the reports' totals (oldest first), so they aren't left as unexplained money.
   const apBy = new Map();
   for (const u of autopay) apBy.set(`${u.site}|${u.order_id}`, pounds((apBy.get(`${u.site}|${u.order_id}`) || 0) + (+u.amount || 0)));
-  {
-    let left = pounds(autopay.reduce((a, u) => a + (+u.amount || 0), 0)) + pounds(opts.autopayUnlinked || 0);
-    for (const c of credits.filter(x => x.kind === 'voucher' && bankVoucherKey(x.description) === 'brighthorizons' && x.left > 0.004).sort((a, b) => a.date.localeCompare(b.date))) {
+  // per provider: Bright Horizons reports use up BRIGHTHORIZONS credits, Computershare payment histories COMPUTERSHARE ones
+  for (const [key, label] of [['brighthorizons', 'Bright Horizons AutoPay reports'], ['computershare', 'Computershare payment history']]) {
+    const mine = u => voucherKey(u.provider || 'Bright Horizons') === key;
+    const unlinked = typeof opts.autopayUnlinked === 'object' && opts.autopayUnlinked ? (opts.autopayUnlinked[key] || 0) : (key === 'brighthorizons' ? opts.autopayUnlinked || 0 : 0);
+    let left = pounds(autopay.filter(mine).reduce((a, u) => a + (+u.amount || 0), 0)) + pounds(unlinked);
+    for (const c of credits.filter(x => x.kind === 'voucher' && bankVoucherKey(x.description) === key && x.left > 0.004).sort((a, b) => a.date.localeCompare(b.date))) {
       if (left <= 0.004) break;
       const t = Math.min(c.left, left);
       c.left = pounds(c.left - t); left = pounds(left - t);
-      c.used = c.used || { type: 'autopay', ref: 'Bright Horizons AutoPay reports' };
+      c.used = c.used || { type: 'autopay', ref: label };
     }
   }
   const creditBy = new Map();

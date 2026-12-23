@@ -73,3 +73,66 @@ export function autopayUses(lines = []) {
   }
   return [...map.values()];
 }
+
+/** Which kind of report the rows are: 'brighthorizons' (Reservation Number…) or 'computershare' (Advice Number / Amount Paid
+ *  / Pay Date, Computershare's voucher "Payment History" CSV), else null. */
+export function reportKind(rows = []) {
+  const heads = rows.slice(0, 15).map(r => (r || []).map(c => String(c ?? '').toLowerCase()).join('|'));
+  if (heads.some(h => /reservation\s*number/.test(h))) return 'brighthorizons';
+  if (heads.some(h => /advice number/.test(h) && /amount paid/.test(h))) return 'computershare';
+  return null;
+}
+
+/**
+ * Computershare's voucher "Payment History" CSV → lines [{ reservation (advice number), child: '', care_date (pay date),
+ * unit: 'Voucher payment', rate: null, amount }]. One line per payment into the bank; it has no child or parent, so it is
+ * linked to an order by hand (or by suggestComputershare). The bank's sort code / account number columns are not kept.
+ * Payments whose status says cancelled / returned / stopped are left out.
+ */
+export function parseComputershare(rows = []) {
+  const h = rows.findIndex(r => (r || []).some(c => /advice number/i.test(String(c ?? ''))));
+  if (h < 0) throw new Error('This doesn’t look like a Computershare payment history: no “Advice Number” column.');
+  const head = rows[h].map(c => String(c ?? '').trim().toLowerCase());
+  const col = re => head.findIndex(c => re.test(c));
+  const C = { adv: col(/advice number/), amount: col(/amount paid|amount/), date: col(/pay date|date/), status: col(/pay status|status/), txn: col(/transaction number/) };
+  const out = [];
+  for (const r of rows.slice(h + 1)) {
+    if (!r || !r[C.adv]) continue;
+    if (C.status >= 0 && /cancel|return|stop|void|reject/i.test(String(r[C.status] ?? ''))) continue;
+    const care_date = cellDate(r[C.date]), amount = money(r[C.amount]);
+    if (!care_date || amount == null || amount <= 0) continue;
+    out.push({ reservation: String(r[C.adv]).trim(), child: '', care_date, unit: 'Voucher payment', rate: null, amount });
+  }
+  return out;
+}
+
+/**
+ * The order a Computershare payment most likely pays: a live order paid by childcare voucher (Computershare, or any
+ * voucher) whose total is the payment's amount, made in the 120 days before the payment. Only when exactly one
+ * order fits (a Computershare one first); else null. orders: [{ order_id, number, status, total, created_at, payment_title }]
+ */
+export function suggestComputershare(line, orders = []) {
+  const pay = new Date(line.care_date + 'T23:59:59Z').getTime();
+  const fits = orders.filter(o => !DEAD.includes(o.status) && /voucher|computershare/i.test(o.payment_title || '')
+    && Math.abs((+o.total || 0) - line.amount) < 0.005 && o.created_at
+    && new Date(o.created_at).getTime() <= pay && pay - new Date(o.created_at).getTime() <= 120 * 864e5);
+  const cs = fits.filter(o => /computershare/i.test(o.payment_title || ''));
+  const pick = cs.length === 1 ? cs[0] : !cs.length && fits.length === 1 ? fits[0] : null;
+  return pick ? { order_id: pick.order_id, order_number: String(pick.number) } : null;
+}
+
+/** A CSV file's text → rows of cells (strings kept as typed, so "0011828656" and "22/12/2026" stay as they are). */
+export function csvRows(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const t = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}

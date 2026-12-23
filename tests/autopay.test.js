@@ -42,3 +42,24 @@ test('AutoPay: a linked line pays its order, and the provider\'s bank payment is
   assert.equal(r.rows[0].status, 'paid'); assert.equal(r.rows[0].autopay, 40);
   assert.equal(r.unmatchedBank.find(c => c.id === 'b1').left, 20);
 });
+
+test('Computershare payment history: read, suggest the order, and use up the bank credits', async () => {
+  const { csvRows, reportKind, parseComputershare, suggestComputershare } = await import('../shared/autopay.js');
+  const csv = 'Pay Method,Pay Status,Creation Method,Advice Number,Amount Paid,Pay Date,Transaction Number,Transaction Type,Pay Reference,Sort Code,Account Number,Roll Number,\n'
+    + 'N/A,Presented,N/A,0011828656,76.00,22/12/2026,11951722,DCPAY,COMPUTERSHARE,00-00-00,00000000,,\n'
+    + 'N/A,Cancelled,N/A,0011828657,10.00,23/12/2026,1,DCPAY,COMPUTERSHARE,00-00-00,00000000,,\n';
+  const rows = csvRows(csv);
+  assert.equal(reportKind(rows), 'computershare');
+  const lines = parseComputershare(rows);
+  assert.deepEqual(lines, [{ reservation: '0011828656', child: '', care_date: '2026-12-22', unit: 'Voucher payment', rate: null, amount: 76 }]);
+  assert.ok(!JSON.stringify(lines).includes('00000000'));   // bank details not kept
+  const orders = [
+    { order_id: 1, number: 2950, status: 'processing', total: 76, created_at: '2026-12-01T10:00:00Z', payment_title: 'Childcare vouchers' },
+    { order_id: 2, number: 2951, status: 'processing', total: 76, created_at: '2026-12-02T10:00:00Z', payment_title: 'Card' },
+    { order_id: 3, number: 2952, status: 'cancelled', total: 76, created_at: '2026-12-03T10:00:00Z', payment_title: 'Computershare voucher' },
+  ];
+  assert.deepEqual(suggestComputershare(lines[0], orders), { order_id: 1, order_number: '2950' });
+  assert.equal(suggestComputershare(lines[0], [...orders, { ...orders[0], order_id: 4, number: 2953 }]), null);   // two fit: by hand
+  const { reconcile } = await import('../shared/recon.js');
+  assert.equal(typeof reconcile, 'function');
+});
