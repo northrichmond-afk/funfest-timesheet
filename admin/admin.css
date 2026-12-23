@@ -101,3 +101,6 @@ input[type=date].is-empty:focus { color: inherit; }
 .med-row { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; margin: .3rem 0; }
 .med-row input[name^=medtxt_] { flex: 1 1 100%; }
 .pill.med { background: #fef3c7; color: #92400e; }
+
+.stat.click { cursor: pointer; }
+.stat.click:hover { outline: 2px solid var(--accent, #d63384); outline-offset: 1px; }

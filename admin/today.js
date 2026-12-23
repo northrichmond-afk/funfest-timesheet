@@ -595,14 +595,14 @@ export async function attendancePane(box, ctx, force = false) {
   const skippedNote = reg.skipped ? `<p class="msg info small">No bookings on ${esc(new Date(reg.skipped + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}, so showing the next booked day: <b>${esc(new Date(reg.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b>.</p>` : '';
   body.innerHTML = skippedNote + (kids.length ? `
     <div class="stats">
-      <div class="stat" title="Booked: all children; AM = all-day and morning children, PM = all-day and afternoon children"><div class="v">${kids.length} <span class="muted" style="font-size:.6em">(${inAM} AM · ${inPM} PM)</span></div><div class="k">Booked</div></div>
-      <div class="stat"><div class="v">${arrived - left - outNow}</div><div class="k">Here now</div></div>
-      ${outNow ? `<div class="stat"><div class="v">${outNow}</div><div class="k">Out for now</div></div>` : ''}
-      <div class="stat" title="Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
-      <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
-      <div class="stat"><div class="v">${left}</div><div class="k">Checked out</div></div>
-      ${kids.some(k => hasMedical(reg.details, k)) ? `<div class="stat medical"><div class="v">${kids.filter(k => hasMedical(reg.details, k)).length}</div><div class="k">⚕ Medical needs</div></div>` : ''}
-      ${kids.some(k => sendFor(k)) ? `<div class="stat needs"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
+      <div class="stat click" data-stat="all" title="Click for the list. Booked: all children; AM = all-day and morning children, PM = all-day and afternoon children"><div class="v">${kids.length} <span class="muted" style="font-size:.6em">(${inAM} AM · ${inPM} PM)</span></div><div class="k">Booked</div></div>
+      <div class="stat click" data-stat="Here" title="Click for the list"><div class="v">${arrived - left - outNow}</div><div class="k">Here now</div></div>
+      ${outNow ? `<div class="stat click" data-stat="Out" title="Click for the list"><div class="v">${outNow}</div><div class="k">Out for now</div></div>` : ''}
+      <div class="stat click" data-stat="notin" title="Click for the list. Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
+      <div class="stat click" data-stat="Absent" title="Click for the list"><div class="v">${absent}</div><div class="k">Absent</div></div>
+      <div class="stat click" data-stat="Gone" title="Click for the list"><div class="v">${left}</div><div class="k">Checked out</div></div>
+      ${kids.some(k => hasMedical(reg.details, k)) ? `<div class="stat medical click" data-stat="medical" title="Click for the list"><div class="v">${kids.filter(k => hasMedical(reg.details, k)).length}</div><div class="k">⚕ Medical needs</div></div>` : ''}
+      ${kids.some(k => sendFor(k)) ? `<div class="stat needs click" data-stat="send" title="Click for the list"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
       <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
@@ -705,6 +705,14 @@ export async function attendancePane(box, ctx, force = false) {
     const k = kid(b.dataset.cd);
     childDetailsDialog(ctx, { club: reg.club, key: k.key, name: k.name }, () => attendancePane(box, ctx));
   });
+  // A summary count opens the list of those children (Here now, Absent, …)
+  const groupOf = Object.fromEntries(groups);
+  const statLists = {
+    all: ['Booked', [...kids].sort(bySurname)], Here: ['Here now', groupOf.Here || []], Out: ['Out for now', groupOf.Out || []],
+    notin: ['Not arrived', [...(groupOf.AM || []), ...(groupOf.PM || [])]], Absent: ['Absent', groupOf.Absent || []], Gone: ['Checked out', groupOf.Gone || []],
+    medical: ['⚕ Medical needs', kids.filter(k => hasMedical(reg.details, k)).sort(bySurname)], send: ['⚠ SEND / allergy needs', kids.filter(k => sendFor(k)).sort(bySurname)],
+  };
+  body.querySelectorAll('[data-stat]').forEach(el => el.onclick = () => { const [title, list] = statLists[el.dataset.stat] || []; if (title) statListDialog(ctx, title, list, A, reg.details); });
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par), () => codeDialog(ctx, reg.club, kid(b.dataset.par), kids)));
   body.querySelectorAll('[data-cmt]').forEach(b => b.onclick = () => commentsDialog(ctx, kid(b.dataset.cmt), A[b.dataset.cmt],
     list => save(kid(b.dataset.cmt), { comments: list })));
@@ -787,6 +795,25 @@ function lateFeeDialog(ctx, club, day, k, r) {
       toast(`Late collection email sent to ${f.to.trim()}`); dlg.close();
     } catch (e) { btn.disabled = false; toast(e.message, 7000); }
   };
+}
+
+// The children behind a summary count, in a pop-up (name, age group, session, and the time / note that fits)
+function statListDialog(ctx, title, list, A, details) {
+  const dlg = ctx.dlg;
+  const sess = { 'All day': 'AM + PM', AM: 'AM', PM: 'PM' };
+  const info = k => { const r = A[k.key] || {};
+    return r.absent_at ? (r.absent_note || '') : r.departed_at ? `Out ${hm(r.departed_at)}${r.collected_by ? ` · ${r.collected_by}` : ''}`
+      : r.out_at ? `Out since ${hm(r.out_at)}${r.out_reason ? ` · ${r.out_reason}` : ''}` : r.arrived_at ? `In ${hm(r.arrived_at)}` : ''; };
+  dlg.innerHTML = `<div class="stack" style="min-width:min(520px,100%)">
+    <h2>${esc(title)} <span class="small muted">(${list.length})</span></h2>
+    ${list.length ? `<div class="table-wrap" style="max-height:60vh;overflow:auto"><table class="small">
+      <tr><th>#</th><th>Child</th><th>Age group</th><th>Session</th><th></th></tr>
+      ${list.map((k, i) => `<tr${hasMedical(details, k) ? ' class="medical"' : ''}><td class="muted">${i + 1}</td><td><b>${esc(k.name)}</b></td><td>${esc(k.ageGroup || '')}</td>
+        <td>${esc(sess[k.session] || '')}</td><td class="muted">${esc(info(k))}</td></tr>`).join('')}
+    </table></div>` : '<p class="muted">No children.</p>'}
+    <form method="dialog"><button class="primary">Close</button></form>
+  </div>`;
+  dlg.showModal();
 }
 
 // 💬 Comments on a child's day (migration 076): earlier comments, and a new one that starts as "Parent was called"
