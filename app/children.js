@@ -8,6 +8,7 @@ import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
 import { parseScan, outsText, bookingSiblings } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
+import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineOutBlock, medicineOutOk } from '../shared/medicine.js';
 import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { accidentSignBlock } from '../shared/accidents.js';
@@ -80,7 +81,9 @@ export async function renderChildren(pane, me, dlg) {
           <div><b>${esc(k.name)}</b> <span class="small muted">${esc([k.age_group, k.session].filter(Boolean).join(' · '))}</span>
             ${k.needs ? `<div class="needs-note">⚠ ${esc(k.needs_note || 'SEND booking: ask your manager about this child’s needs')}</div>` : ''}
             ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Gone home ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}
-            ${outsText(k).map(t => `<div class="small${k.out_at ? ' warn-text' : ' muted'}">↔ ${esc(t)}${k.out_at && k.out_by && t.startsWith('Out since') ? ` with ${esc(k.out_by)}` : ''}</div>`).join('')}</div>
+            ${outsText(k).map(t => `<div class="small${k.out_at ? ' warn-text' : ' muted'}">↔ ${esc(t)}${k.out_at && k.out_by && t.startsWith('Out since') ? ` with ${esc(k.out_by)}` : ''}</div>`).join('')}
+            ${k.medical ? `<div class="small warn-text">⚕ ${esc(k.medical)}</div>` : ''}
+            ${k.medicine_in_at ? `<div class="small${k.medicine_returned_at ? ' muted' : ' warn-text'}">💊 ${esc(k.medicine || 'medicine')}${k.medicine_returned_at ? ' · given back' : ': give back at collection'}</div>` : ''}</div>
           <div class="kid-btns">${k.departed_at || k.absent ? '' : k.out_at ? `<button class="primary small" data-back="${esc(k.key)}">▶ Back</button>`
             : `<button class="${k.arrived_at ? '' : 'primary'} small" data-mark="${esc(k.key)}">${k.arrived_at ? 'Sign out' : 'Sign in'}</button>${k.arrived_at ? `<button class="small" data-out="${esc(k.key)}">⏸ Out for now</button>` : ''}`}</div>
         </div>`).join('')}` : ''; }).join('');
@@ -139,19 +142,23 @@ async function scan(dlg, after) {
 // When a child goes home, any unsigned accident form for them at this club is shown for the parent to read; the same
 // signature signs it (staff_accidents_unsigned / staff_sign_accidents, migration 058).
 async function markDialog(dlg, opts, after) {
-  let acc = [];
+  let acc = [], due = [];
   if (opts.action !== 'arrive') {
     try { acc = await rpc('staff_accidents_unsigned', { p_club: club, p_names: opts.kids.map(c => c.name), p_keys: opts.kids.map(c => c.key).filter(Boolean) }) || []; }
     catch (e) { if (!/function|schema cache/i.test(e.message)) toast(`Couldn't check accident forms: ${e.message}`, 6000); }
+    // medicine handed in at drop-off and not given back yet (migration 074)
+    try { due = await rpc('staff_medicine_due', { p_club: club, p_keys: opts.kids.map(c => c.key).filter(Boolean), p_day: pDay() }) || []; }
+    catch (e) { if (!/function|schema cache/i.test(e.message)) toast(`Couldn't check medicine: ${e.message}`, 6000); }
   }
-  markForm(dlg, opts, acc, after);
+  markForm(dlg, { ...opts, due }, acc, after);
 }
 
-function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
+function markForm(dlg, { code, key, parent, action, kids, due = [] }, acc, after) {
   const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
   dlg.innerHTML = `<form class="stack">
     <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
     ${accidentSignBlock(acc)}
+    ${arrive ? medicineInBlock(kids) : medicineOutBlock(due)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(parent || '') : ''}" autocomplete="off"></label>
     ${arrive ? '' : '<p class="small muted">Check the person collecting is allowed to collect. If you’re not sure, ask your manager before they leave.</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
@@ -162,10 +169,17 @@ function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
       <button type="button" id="sgNoSig">${arrive ? 'Arrived' : 'Gone home'} without signature</button>
       <button type="button" id="sgX">Cancel</button></div></form>`;
   dlg.showModal();
+  wireMedicineIn(dlg);
   const pad = signaturePad(dlg.querySelector('#sgPad'));
   const who = () => dlg.querySelector('[name=who]').value.trim();
   const bad = m => { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(m)}</div>`; };
+  const med = () => {   // the medicine question must be answered at drop-off; medicine must be given back at collection
+    if (arrive) { const r = readMedicineIn(dlg, kids); if (!r.ok) { bad(r.error); return null; } return r; }
+    if (!medicineOutOk(dlg)) { bad('Please give back the medicine and tick the box.'); return null; }
+    return { returned: due.map(m => m.key) };
+  };
   const save = async sig => {
+    const m = med(); if (!m) return;
     try {
       if (acc.length && sig) {
         await rpc('staff_sign_accidents', { p_club: club, p_ids: acc.map(a => a.id), p_parent: who(), p_signature: sig, p_comments: dlg.querySelector('[name=accComments]')?.value.trim() || null });
@@ -173,6 +187,8 @@ function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
       }
       if (code) await rpc('staff_scan_mark', { p_club: club, p_code: code, p_action: action, p_keys: kids.map(c => c.key), p_who: who(), p_signature: sig, p_day: pDay() });
       else for (const k of (key ? [{ key }] : kids)) await rpc('staff_mark_child', { p_club: club, p_key: k.key, p_action: action, p_who: who(), p_signature: sig, p_day: pDay() });
+      if (arrive) for (const [k, details] of Object.entries(m.given || {})) await rpc('staff_child_medicine', { p_club: club, p_keys: [k], p_action: 'in', p_details: details, p_who: who(), p_day: pDay() });
+      else if (m.returned?.length) await rpc('staff_child_medicine', { p_club: club, p_keys: m.returned, p_action: 'returned', p_details: null, p_who: who(), p_day: pDay() });
       dlg.close(); toast(`${names} signed ${arrive ? 'in' : 'out'}`); after();
     } catch (e) { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   };
@@ -186,6 +202,7 @@ function markForm(dlg, { code, key, parent, action, kids }, acc, after) {
     ev.preventDefault();
     if (acc.length && !who()) return bad('Please type the name of the person collecting (it goes on the accident form).');
     if (acc.length && !dlg.querySelector('[name=accOk]').checked) return bad('Please tick to confirm the accident form has been read.');
+    if (!med()) return;
     if (pad.isEmpty()) return bad('Please sign in the box (or use “without signature”).');
     save(pad.toDataURL());
   };
