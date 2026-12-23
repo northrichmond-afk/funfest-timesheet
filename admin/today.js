@@ -14,7 +14,7 @@ import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
-import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk } from '../shared/medicine.js';
+import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk, hasMedical } from '../shared/medicine.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
 import { renderTemplate } from '../shared/templates.js';
 import { clubsLoaded } from '../shared/clubs.js';
@@ -601,6 +601,7 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="stat" title="Not arrived yet: all-day and morning children (AM), afternoon-only children (PM)"><div class="v">${notIn.am}<span class="muted" style="font-size:.6em"> AM</span> · ${notIn.pm}<span class="muted" style="font-size:.6em"> PM</span></div><div class="k">Not arrived (${notIn.total})</div></div>
       <div class="stat"><div class="v">${absent}</div><div class="k">Absent</div></div>
       <div class="stat"><div class="v">${left}</div><div class="k">Checked out</div></div>
+      ${kids.some(k => hasMedical(reg.details, k)) ? `<div class="stat medical"><div class="v">${kids.filter(k => hasMedical(reg.details, k)).length}</div><div class="k">⚕ Medical needs</div></div>` : ''}
       ${kids.some(k => sendFor(k)) ? `<div class="stat needs"><div class="v">${kids.filter(k => sendFor(k)).length}</div><div class="k">⚠ SEND / allergy needs</div></div>` : ''}
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
@@ -610,7 +611,7 @@ export async function attendancePane(box, ctx, force = false) {
       <h3 class="att-h">${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Checkout</th><th></th></tr>
-        ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : ''}>
+        ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k), med = hasMedical(reg.details, k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : med ? ' class="medical"' : ''}>
           <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>

@@ -77,7 +77,7 @@ export async function renderChildren(pane, me, dlg) {
     list.className = '';
     list.innerHTML = !kids.length ? '<p class="muted">No children booked on this day.</p>' : !shownKids.length ? '<p class="muted">No child matches that name.</p>'
       : groups.map(([title, test]) => { const g = shownKids.filter(test); return g.length ? `<h3>${title} <span class="small muted">(${g.length})</span></h3>
-        ${g.map(k => `<div class="kid${k.needs ? ' needs' : ''}">
+        ${g.map(k => `<div class="kid${k.needs ? ' needs' : k.medical ? ' medical' : ''}">
           <div><b>${esc(k.name)}</b> <span class="small muted">${esc([k.age_group, k.session].filter(Boolean).join(' · '))}</span>
             ${k.needs ? `<div class="needs-note">⚠ ${esc(k.needs_note || 'SEND booking: ask your manager about this child’s needs')}</div>` : ''}
             ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Gone home ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}

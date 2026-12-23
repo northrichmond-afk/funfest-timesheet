@@ -44,3 +44,6 @@ export function medicineOutBlock(due) {
     <label class="inline"><input type="checkbox" name="medBack"> The medicine has been given back to the person collecting</label></fieldset>`;
 }
 export const medicineOutOk = root => !root.querySelector('[name=medBack]') || root.querySelector('[name=medBack]').checked;
+
+/** A child whose record has medical notes (child_details, migration 074): highlighted yellow on the register. */
+export const hasMedical = (details, k) => !!details?.get(k.key)?.medical_notes?.trim();

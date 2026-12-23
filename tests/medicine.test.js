@@ -28,3 +28,13 @@ test('medicine at collection: due until given back, and the box must be ticked',
   assert.equal(medicineOutOk(root({ medBack: true })), true);
   assert.equal(medicineOutOk(root({})), true, 'nothing to give back');
 });
+
+test('hasMedical: yellow highlight only for children with medical notes', async () => {
+  const { hasMedical } = await import('../shared/medicine.js');
+  const d = new Map([['a', { medical_notes: 'Nut allergy: EpiPen' }], ['b', { medical_notes: '  ' }], ['c', { date_of_birth: '2020-01-01' }]]);
+  assert.equal(hasMedical(d, { key: 'a' }), true);
+  assert.equal(hasMedical(d, { key: 'b' }), false);
+  assert.equal(hasMedical(d, { key: 'c' }), false);
+  assert.equal(hasMedical(d, { key: 'x' }), false);
+  assert.equal(hasMedical(undefined, { key: 'a' }), false);
+});
