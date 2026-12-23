@@ -38,7 +38,7 @@ export function clubForLocation(loc, clubs) {
 /** A note from head office: empty for "N/A", "none", "-", "no" and the like (pure, tested). */
 export function cleanNote(t) {
   const v = String(t || '').trim().replace(/\s+\n/g, '\n');
-  return /^(n\/?a|none|nil|no|-+|\.|no(ne)? known|nothing|0)$/i.test(v) ? '' : v;
+  return /^(n\.?\/?a\.?|not applicable|none\.?|nil|no|-+|\.|no(ne)? known|nothing|0)$/i.test(v) ? '' : v;
 }
 /** The records to save: each child read by the bookmark merged into what's kept already, filling only what's empty
  *  (pure, tested). existing: Map child_key → child_details row. */
