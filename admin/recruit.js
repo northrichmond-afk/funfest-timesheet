@@ -95,7 +95,7 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
           ${refs.map(r => `<tr><td><b>${esc(r.referee?.name || '')}</b><div class="small">${esc([r.referee?.job, r.referee?.organisation].filter(Boolean).join(', '))}</div>
               <div class="small muted">${esc(r.referee?.email || 'no email')}${r.referee?.phone ? ' · ' + esc(r.referee.phone) : ''}${r.referee?.relationship ? ' · ' + esc(r.referee.relationship) : ''}</div></td>
             <td>${status(r)}</td>
-            <td><div class="actions">${r.submitted_at ? (emailed(r) ? `<button type="button" data-rfile="${r.id}" title="${esc(r.answers.file_name || '')}">📄 Open file</button>`
+            <td><div class="actions">${r.submitted_at ? (emailed(r) ? `${r.answers.storage_path ? `<button type="button" data-rfile="${r.id}" title="${esc(r.answers.file_name || '')}">📄 Open file</button>` : ''}${r.answers.email_text ? `<button type="button" data-remailv="${r.id}">👁 View email</button>` : ''}`
                 : `<button type="button" data-rview="${r.id}">👁 View</button><button type="button" data-rprint="${r.id}">🖨 PDF</button>`)
               : `<button type="button" class="primary" data-rsend="${r.id}">📧 ${r.sent_at ? 'Send again' : 'Send request'}</button><button type="button" data-rcopy="${r.id}">Copy link</button><button type="button" data-remail="${r.id}" title="The referee sent their reference by email: attach the file here">📎 Add emailed reference</button><button type="button" data-rdel="${r.id}">Remove</button>`}</div></td></tr>`).join('')}
         </table></div>` : '<p class="muted small">No referees yet: they come from the application form when it is sent, or add one below.</p>'}
@@ -169,6 +169,8 @@ export async function recruitDialog(dlg, s, { back, onChange } = {}) {
     };
   });
   // a reference that came back by email (e.g. the referee's own form): open the saved file
+  dlg.querySelectorAll('[data-remailv]').forEach(b => b.onclick = () => { const r = one(b.dataset.remailv);
+    box.innerHTML = `<div class="card"><p class="small muted">Emailed by ${esc(r.answers.from || '')} · ${esc(r.answers.subject || '')}</p><div style="white-space:pre-wrap">${esc(r.answers.email_text)}</div></div>`; box.scrollIntoView({ behavior: 'smooth' }); });
   dlg.querySelectorAll('[data-rfile]').forEach(b => b.onclick = async () => {
     const r = one(b.dataset.rfile);
     const { data, error: e } = await sb.storage.from('staff-docs').createSignedUrl(r.answers.storage_path, 300);

@@ -262,7 +262,8 @@ function recruitmentCard({ sb }, box, onSaved) {
       <label>Data protection statements the applicant ticks (one per line)<textarea name="consents" rows="4">${esc(R.consents.join('\n'))}</textarea></label>
       <label>Declaration<textarea name="declaration" rows="4">${esc(R.declaration)}</textarea></label>
       <div class="row"><button class="primary">Save</button><button type="button" id="recReset">Use the standard wording</button></div>
-    </form></div>`;
+    </form></div><div id="recAuto"></div>`;
+  import('./recruitinbox.js').then(m => m.recruitAutoCard(box.querySelector('#recAuto'))).catch(() => {});
   const form = box.querySelector('form');
   form.onsubmit = async ev => {
     ev.preventDefault();

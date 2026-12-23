@@ -182,6 +182,7 @@ async function boot() {
   const mine = state.limited ? (await sb.rpc('my_club_slugs')).data || [] : null;   // Managers / Deputies: their clubs only
   await Promise.all([loadRef(), state.limited ? null : ensureConn(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb)]);
   applyClub();
+  if (!state.limited) import('./recruitinbox.js').then(m => m.moveRecruitFiles()).then(n => { if (n) toast(`${n} recruitment file${n === 1 ? '' : 's'} from email added to Employees`); }).catch(() => {});   // migration 078
   setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
   sb.rpc('is_platform_owner').then(({ data }) => { if (data) document.getElementById('navFranchisees')?.classList.remove('hidden'); });   // clubs from the database   // ensureConn: restore the WordPress login if the browser cleared it
   if (location.hash === '#dob-import') {               // opened by the head office dates-of-birth bookmark
