@@ -12,7 +12,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
-import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings } from '../shared/checkin.js';
+import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings, COMMENT_DEFAULT, addComment } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk, hasMedical } from '../shared/medicine.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
@@ -622,7 +622,7 @@ export async function attendancePane(box, ctx, force = false) {
             : r.out_at ? `<div class="small"><span class="pill warn">⏸ ${esc(outsText(r).slice(-1)[0])}</span>${r.out_by ? `<div class="muted">with ${esc(r.out_by)}</div>` : ''}</div>
                 <button class="primary small" data-back="${esc(k.key)}">▶ Back</button> <button class="small" data-dep="${esc(k.key)}" title="Not coming back today">Checkout</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Checkout</button>${r.arrived_at ? ` <button class="small" data-out="${esc(k.key)}" title="Leaving for a while and coming back (e.g. a doctor’s appointment)">⏸ Out for now</button>` : ''}`}</td>
-          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-qr="${esc(k.key)}" title="Check-in code">🔳 Code</button></div></td></tr>`; }).join('')}
+          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-cmt="${esc(k.key)}" title="Notes on ${esc(k.name)}'s day, e.g. Parent was called">💬 Comments${(r.comments || []).length ? ` (${r.comments.length})` : ''}</button></div>${(r.comments || []).length ? `<div class="small muted">💬 ${esc(r.comments[r.comments.length - 1].text.length > 60 ? `${r.comments[r.comments.length - 1].text.slice(0, 60)}…` : r.comments[r.comments.length - 1].text)}</div>` : ''}</td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
@@ -705,11 +705,12 @@ export async function attendancePane(box, ctx, force = false) {
     const k = kid(b.dataset.cd);
     childDetailsDialog(ctx, { club: reg.club, key: k.key, name: k.name }, () => attendancePane(box, ctx));
   });
-  body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
+  body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par), () => codeDialog(ctx, reg.club, kid(b.dataset.par), kids)));
+  body.querySelectorAll('[data-cmt]').forEach(b => b.onclick = () => commentsDialog(ctx, kid(b.dataset.cmt), A[b.dataset.cmt],
+    list => save(kid(b.dataset.cmt), { comments: list })));
   body.querySelectorAll('[data-late]').forEach(b => b.onclick = () => lateFeeDialog(ctx, reg.club, reg.day, kid(b.dataset.late), A[b.dataset.late]));
   // QR check-in (admin/checkin.js): one code per family. A scan pops up the family's children booked that day; signing
   // them in or out uses the same signature step and saves the same way as tapping Arrived / Departed.
-  body.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => codeDialog(ctx, reg.club, kid(b.dataset.qr), kids));
   body.querySelector('#attCodes')?.addEventListener('click', () => emailCodes(ctx, reg.club, kids));
   body.querySelector('#attScan')?.addEventListener('click', () => {
     if (reg.day !== isoDay() && !window.confirm(`You’re looking at ${reg.day}, not today. Scan children in for that day?`)) return; // eslint-disable-line no-alert
@@ -788,7 +789,31 @@ function lateFeeDialog(ctx, club, day, k, r) {
   };
 }
 
-function parentDialog(ctx, k) {
+// 💬 Comments on a child's day (migration 076): earlier comments, and a new one that starts as "Parent was called"
+function commentsDialog(ctx, k, r = {}, done) {
+  const dlg = ctx.dlg;
+  const list = Array.isArray(r.comments) ? r.comments : [];
+  dlg.innerHTML = `<form class="stack" id="cmtForm" style="min-width:min(460px,100%)">
+    <h2>💬 Comments: ${esc(k.name)}</h2>
+    ${list.length ? `<div class="stack small">${list.map(c => `<div class="card" style="padding:.5rem .7rem"><div>${esc(c.text)}</div>
+      <div class="muted">${c.at ? esc(hm(c.at)) : ''}${c.by ? ` · ${esc(c.by)}` : ''}</div></div>`).join('')}</div>` : '<p class="small muted" style="margin:0">No comments yet today.</p>'}
+    <label>New comment<textarea name="text" rows="3">${esc(COMMENT_DEFAULT)}</textarea></label>
+    <div class="row"><button class="primary">Save comment</button><button type="button" id="cmtClose">Close</button></div>
+  </form>`;
+  const f = dlg.querySelector('#cmtForm');
+  dlg.querySelector('#cmtClose').onclick = () => dlg.close();
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const text = f.text.value.trim();
+    if (!text) return toast('Type a comment first');
+    dlg.close();
+    done(addComment(list, text, ctx.me?.name));
+  };
+  dlg.showModal();
+  f.text.select();
+}
+
+function parentDialog(ctx, k, showCode) {
   const dlg = ctx.dlg;
   const p = k.parent;
   const tel = (p.phone || '').replace(/[^\d+]/g, '');
@@ -802,8 +827,10 @@ function parentDialog(ctx, k) {
       <tr><th>Collection password</th><td><span class="muted">Not set up yet: the source for collection details will be added.</span></td></tr>
       ${k.socialWorker ? `<tr><th>Social worker</th><td>${esc(k.socialWorker)}</td></tr>` : ''}
     </table>
-    <form method="dialog"><button class="primary">Close</button></form>
+    <div class="row"><button type="button" id="parCode" title="Show, print or email the family's check-in QR code">🔳 Check-in code</button>
+      <form method="dialog"><button class="primary">Close</button></form></div>
   </div>`;
+  dlg.querySelector('#parCode').onclick = () => { dlg.close(); showCode?.(); };
   dlg.showModal();
 }
 

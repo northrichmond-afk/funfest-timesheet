@@ -103,3 +103,11 @@ export function outsText(r = {}) {
   if (r.out_at) t.push(`Out since ${hhmm(r.out_at)}${r.out_reason ? ` (${r.out_reason})` : ''}`);
   return t;
 }
+
+/** Register comments (migration 076): the default text, and adding one ({at, by, text}, newest last). */
+export const COMMENT_DEFAULT = 'Parent was called';
+export function addComment(list, text, by, at = new Date().toISOString()) {
+  const t = String(text || '').trim();
+  const now = Array.isArray(list) ? list : [];
+  return t ? [...now, { at, by: by || null, text: t }] : now;
+}
