@@ -83,6 +83,14 @@ Total paid: {total}
 
 If you need anything else, just reply to this email.`;
 
+const ACCIDENT_BODY = `Dear {first_name},
+
+Please find attached the accident / incident form for {child} from {date}.
+
+{sign_note}
+
+If you have any questions, please reply to this email.`;
+
 const LATE_BODY = `Dear {first_name},
 
 I am writing regarding {child}’s collection on {date}, which was logged at {time} by our club manager.
@@ -184,6 +192,9 @@ export const TEMPLATES = {
   invoice: { title: 'Invoice email', when: 'Invoices › Email to parent', subject: 'Invoice / payment receipt {orders} – {club}', body: INVOICE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', orders: 'e.g. #2930', club: 'the club’s full name', for_children: '“ for Sam and Ann” (empty if no names)',
       care_dates: '“ (21st – 22nd December)” (empty if no dates)', total: 'e.g. £80.00' } },
+  accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
+    vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
+      sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
   late_collection: { title: 'Late collection', when: 'Dashboard › Attending children › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 13th October 2026', time: 'when they were collected, e.g. 6:09 PM',
       minutes: 'minutes late, e.g. 9', fee: 'e.g. £9', rate: 'the fee per minute, e.g. £1', closing_time: 'e.g. 6:00 PM (Setup › Payments)',
