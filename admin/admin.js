@@ -816,7 +816,7 @@ async function tabEntries() {
       </div>
       <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
-        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
+        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
           const c = calcEntry(e, e.planned_shifts, payRules());
           const p = e.planned_shifts;
@@ -828,7 +828,8 @@ async function tabEntries() {
             <td>${e.actual_end ? localTime(e.actual_end) : '…'}${c.earlyFinishMins ? ` <span class="pill warn">−${c.earlyFinishMins}m</span>` : ''}</td>
             <td class="num">${c.open ? '—' : fmtHours(c.shiftMins)}</td>
             <td class="num">${c.open || !c.breakMins ? '—' : c.breakMins + 'm'}</td>
-            <td class="num">${c.open ? '—' : `<strong>${fmtHours(c.paidMins)}</strong>${c.amended ? `<br><span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : ''}`}</td>
+            <td class="num">${c.open ? '—' : fmtHours(c.actualMins)}</td>
+            <td class="num">${c.open ? '—' : `<strong>${fmtHours(c.paidMins)}</strong>${c.amended ? `<br><span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : c.capped ? `<br><span class="pill warn" title="Rounded: ${fmtHours(c.roundedMins)}; the rota's hours are ${fmtHours(c.plannedMins)}">Rota limit</span>` : ''}`}</td>
             <td>${statusPill(e)}</td>
             <td class="small">${breaksOf[e.id] ? `<div>${esc(breakLabel(breaksOf[e.id]))}</div>` : ''}${phoneOf[e.id] ? `<div>${esc(phoneLabel(phoneOf[e.id]))}</div>` : ''}${esc(e.flag_reason || '')}${edited.has(e.id) ? ' <span class="pill info">Edited</span>' : ''}${e.source === 'admin' ? ' <span class="pill info">Manual</span>' : ''}</td>
             <td><div class="actions">
@@ -839,7 +840,7 @@ async function tabEntries() {
               ${e.actual_end && e.status !== 'approved' ? `<button data-ok="${e.id}">Approve</button>` : ''}
               <button data-hist="${e.id}">History</button>
             </div></td></tr>`;
-        }).join('') || '<tr><td colspan="12" class="muted">No entries for these filters.</td></tr>'}
+        }).join('') || '<tr><td colspan="13" class="muted">No entries for these filters.</td></tr>'}
       </table></div>
       ${entries.some(e => e.status !== 'approved' && e.actual_end) ? '<p><button id="okAll">Approve all closed entries shown</button></p>' : ''}
     </div>`;
@@ -871,12 +872,12 @@ async function tabEntries() {
 
 // Timesheets › Export CSV: the entries shown, one row each
 function timesheetCsvRows(entries, breaksOf = {}, phoneOf = {}) {
-  return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Calculated hours', 'Paid hours', 'Amended', 'Breaks taken (mins)', 'Break times', 'Phone', 'Status', 'Source', 'Notes'],
+  return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Actual hours', 'Calculated hours', 'Paid hours', 'Amended', 'Breaks taken (mins)', 'Break times', 'Phone', 'Status', 'Source', 'Notes'],
     ...entries.map(e => {
       const c = calcEntry(e, e.planned_shifts, payRules()), p = e.planned_shifts, b = breakSummary(breaksOf[e.id]);
       return [localDate(e.actual_start), staffName(e.staff_id), siteName(e.site_id), p?.expected_start?.slice(0, 5) ?? '', p?.expected_end?.slice(0, 5) ?? '',
         localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
-        c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', b.count ? b.mins : '', b.times, phoneLabel(phoneOf[e.id]).replace(/^📱 /, ''), e.status, e.source ?? '', e.flag_reason ?? ''];
+        c.open ? '' : decimalHours(c.actualMins), c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', b.count ? b.mins : '', b.times, phoneLabel(phoneOf[e.id]).replace(/^📱 /, ''), e.status, e.source ?? '', e.flag_reason ?? ''];
     })];
 }
 

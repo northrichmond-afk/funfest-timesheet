@@ -43,6 +43,14 @@ export function roundMinutes(mins, step) {
   return Math.round(mins / step) * step;
 }
 
+/** Paid time: rounded down to the step (e.g. 30 min), up only from 5 minutes short of the next step:
+ *  with 30, 4h 15m → 4h 00m, 4h 24m → 4h 00m, 4h 25m → 4h 30m. */
+export function roundPaid(mins, step) {
+  if (!step) return mins;
+  const rem = mins % step;
+  return mins - rem + (rem >= Math.max(1, step - 5) ? step : 0);
+}
+
 /**
  * Paid minutes for one time entry.
  * entry:   { actual_start, actual_end, paid_mins_override? }
@@ -91,7 +99,12 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   out.halfDay = fullDay != null && out.rawMins > fullDay && !bothSessions(countedStart, end);
   out.countedStart = countedStart;
   out.breakFrom = !out.breakMins ? null : planBreak ? 'rota' : 'default';
-  out.calcMins = out.paidMins = Math.max(0, roundMinutes(out.rawMins - out.breakMins, rules.rounding_mins || 0));
+  // Actual: the time worked (shift less the unpaid break), to the minute. Paid: Actual rounded down to rounding_mins
+  // (Setup › Staff rules › Rounding, e.g. 30), up only from 5 minutes short (roundPaid), and never more than the rota's hours.
+  out.actualMins = Math.max(0, out.rawMins - out.breakMins);
+  out.roundedMins = Math.max(0, roundPaid(out.actualMins, rules.rounding_mins || 0));
+  out.capped = out.plannedMins != null && out.roundedMins > out.plannedMins;
+  out.calcMins = out.paidMins = out.capped ? Math.max(0, out.plannedMins) : out.roundedMins;
   if (entry.paid_mins_override != null) { out.paidMins = entry.paid_mins_override; out.amended = true; }
   if (out.plannedMins != null) {
     out.varianceMins = out.paidMins - out.plannedMins;
@@ -122,9 +135,10 @@ export function explainEntry(entry, planned, rules = {}) {
   } else if (fullDay != null) {
     lines.push(`No unpaid break: the shift isn't more than ${fmtHours(fullDay)}.`);
   }
-  const unrounded = c.shiftMins - c.breakMins;
-  if (rules.rounding_mins && c.calcMins !== unrounded)
-    lines.push(`${fmtHours(unrounded)} rounded to the nearest ${rules.rounding_mins} min = ${fmtHours(c.calcMins)}.`);
+  lines.push(`Actual time worked: ${fmtHours(c.actualMins)}.`);
+  if (rules.rounding_mins && c.roundedMins !== c.actualMins)
+    lines.push(`${fmtHours(c.actualMins)} rounded to ${fmtHours(c.roundedMins)} (to ${rules.rounding_mins} min: down, or up from ${rules.rounding_mins - 5} min).`);
+  if (c.capped) lines.push(`Paid no more than the rota's hours: ${fmtHours(c.plannedMins)}.`);
   lines.push(`Calculated paid time: ${fmtHours(c.calcMins)} (${decimalHours(c.calcMins)} hours).`);
   if (c.amended) lines.push(`Amended by the office to ${fmtHours(c.paidMins)} (${decimalHours(c.paidMins)} hours), which is what's paid.`);
   if (c.lateMins) lines.push(`Started ${c.lateMins} min after the rota start.`);

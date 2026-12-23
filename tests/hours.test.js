@@ -20,7 +20,10 @@ test('on-time shift pays planned hours minus break', () => {
 test('early arrival not paid by default, paid when enabled', () => {
   const e = { actual_start: '2026-11-02T07:40:00Z', actual_end: '2026-11-02T18:00:00Z' };
   assert.equal(calcEntry(e, plan, { count_early_arrival: false }).paidMins, 570);
-  assert.equal(calcEntry(e, plan, { count_early_arrival: true }).paidMins, 590);
+  const c = calcEntry(e, plan, { count_early_arrival: true });
+  assert.equal(c.actualMins, 590);
+  assert.equal(c.paidMins, 570);   // paid no more than the rota's hours
+  assert.equal(c.capped, true);
 });
 
 test('lateness respects grace period; early finish detected', () => {
@@ -97,6 +100,7 @@ test('explains how the paid hours were worked out', async () => {
     'Arrived before the rota start, so the time counts from 08:00 (Setup › Staff rules › Early arrival).',
     'Shift: 10h 00m.',
     "Unpaid break: − 30 min (the default break), because it's a full day (more than 4h 00m).",
+    'Actual time worked: 9h 30m.',
     'Calculated paid time: 9h 30m (9.50 hours).',
   ]);
   const short = explainEntry({ actual_start: '2026-12-21T09:00:00Z', actual_end: '2026-12-21T12:00:00Z', paid_mins_override: 150 }, null, rules);
@@ -119,4 +123,20 @@ test('half days (morning or afternoon only) keep their break paid', async () => 
   const c = calcEntry(day('08:00', '13:00'), plan, rules);
   assert.deepEqual([c.paidMins, c.plannedMins, c.halfDay], [300, 300, true]);
   assert.ok(explainEntry(day('13:00', '18:00'), null, rules).some(l => l.startsWith('No unpaid break: a half day')));
+});
+
+test('Paid: Actual rounded to the nearest 30 min, never more than the rota', async () => {
+  const { calcEntry } = await import('../shared/hours.js');
+  const plan = { shift_date: '2026-12-21', expected_start: '09:00:00', expected_end: '15:00:00', unpaid_break_mins: 0 };
+  const r = { rounding_mins: 30, count_early_arrival: true };
+  const at = (s, e) => calcEntry({ actual_start: `2026-12-21T${s}:00Z`, actual_end: `2026-12-21T${e}:00Z` }, null, r);
+  assert.equal(at('09:00', '13:15').paidMins, 240);   // 4h15 → 4h00 (down)
+  assert.equal(at('09:00', '13:24').paidMins, 240);   // 4h24 → 4h00 (down)
+  assert.equal(at('09:00', '13:25').paidMins, 270);   // 4h25 → 4h30 (up)
+  assert.equal(at('09:00', '13:30').paidMins, 270);
+  assert.equal(at('09:00', '13:14').actualMins, 254);
+  const c = calcEntry({ actual_start: '2026-12-21T08:40:00Z', actual_end: '2026-12-21T15:20:00Z' }, plan, r);
+  assert.equal(c.actualMins, 400); assert.equal(c.paidMins, 360); assert.equal(c.capped, true);   // rota 6h (6h40 → 6h30, then the rota)
+  const o = calcEntry({ actual_start: '2026-12-21T08:40:00Z', actual_end: '2026-12-21T15:20:00Z', paid_mins_override: 390 }, plan, r);
+  assert.equal(o.paidMins, 390); assert.equal(o.amended, true);   // the office's hours still win
 });
