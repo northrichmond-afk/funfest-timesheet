@@ -111,3 +111,15 @@ export function addComment(list, text, by, at = new Date().toISOString()) {
   const now = Array.isArray(list) ? list : [];
   return t ? [...now, { at, by: by || null, text: t }] : now;
 }
+
+/** At checkout: the day's comments for the children going home ([{name, comments:[{at, by, text}]}]), shown to staff
+ *  so they can pass them on to the parent. Empty string when there are none. */
+export function commentsBlock(items = []) {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hm = t => { try { return new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }); } catch { return ''; } };
+  const rows = items.flatMap(k => (Array.isArray(k.comments) ? k.comments : []).filter(c => c?.text).map(c => ({ name: k.name, ...c })));
+  if (!rows.length) return '';
+  const many = new Set(rows.map(r => r.name)).size > 1;
+  return `<div class="msg info cmt-block"><b>💬 Comments today: please tell the parent</b>
+    <ul style="margin:.3rem 0 0;padding-left:1.1rem">${rows.map(r => `<li>${many ? `<b>${esc(r.name)}:</b> ` : ''}${esc(r.text)}<span class="muted small">${r.at ? ` · ${esc(hm(r.at))}` : ''}${r.by ? ` · ${esc(r.by)}` : ''}</span></li>`).join('')}</ul></div>`;
+}

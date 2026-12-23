@@ -6,7 +6,7 @@
 import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
-import { parseScan, outsText, bookingSiblings } from '../shared/checkin.js';
+import { parseScan, outsText, bookingSiblings, commentsBlock } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineOutBlock, medicineOutOk } from '../shared/medicine.js';
 import { signaturePad } from '../shared/signature.js';
@@ -149,6 +149,11 @@ async function markDialog(dlg, opts, after) {
     // medicine handed in at drop-off and not given back yet (migration 074)
     try { due = await rpc('staff_medicine_due', { p_club: club, p_keys: opts.kids.map(c => c.key).filter(Boolean), p_day: pDay() }) || []; }
     catch (e) { if (!/function|schema cache/i.test(e.message)) toast(`Couldn't check medicine: ${e.message}`, 6000); }
+    // the day's comments (migration 077), shown so staff can tell the parent; a QR scan's list doesn't carry them
+    if (opts.kids.some(c => !Array.isArray(c.comments))) {
+      try { const reg = await rpc('staff_register_list', { p_club: club, p_day: pDay() }); const byKey = new Map((reg?.children || []).map(c => [c.key, c.comments]));
+        opts = { ...opts, kids: opts.kids.map(c => ({ ...c, comments: Array.isArray(c.comments) ? c.comments : byKey.get(c.key) || [] })) }; } catch { /* no comments shown */ }
+    }
   }
   markForm(dlg, { ...opts, due }, acc, after);
 }
@@ -157,6 +162,7 @@ function markForm(dlg, { code, key, parent, action, kids, due = [] }, acc, after
   const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
   dlg.innerHTML = `<form class="stack">
     <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
+    ${arrive ? '' : commentsBlock(kids)}
     ${accidentSignBlock(acc)}
     ${arrive ? medicineInBlock(kids) : medicineOutBlock(due)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(parent || '') : ''}" autocomplete="off"></label>

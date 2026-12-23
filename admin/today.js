@@ -12,7 +12,7 @@ import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
-import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings, COMMENT_DEFAULT, addComment } from '../shared/checkin.js';
+import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings, COMMENT_DEFAULT, addComment, commentsBlock } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk, hasMedical } from '../shared/medicine.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
@@ -668,7 +668,7 @@ export async function attendancePane(box, ctx, force = false) {
       const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
       if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
       attendancePane(box, ctx);
-    }, forms, { kids: chosen, due: arrive ? [] : medicineDue(chosen, A) });
+    }, forms, { kids: chosen, due: arrive ? [] : medicineDue(chosen, A), comments: chosen.map(k => ({ name: k.name, comments: A[k.key]?.comments })) });
   };
   const stillHere = o => !!(A[o.key]?.arrived_at && !A[o.key]?.departed_at);
   const famRow = k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) });
@@ -693,7 +693,7 @@ export async function attendancePane(box, ctx, force = false) {
     signDialog(ctx, k, 'depart', async (who, sig, signForms, m) => {
       if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig, signForms.comments);
       save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig, ...medFields(k.key, m, who, false) });
-    }, forms, { kids: [k], due: medicineDue([k], A) });
+    }, forms, { kids: [k], due: medicineDue([k], A), comments: [{ name: k.name, comments: A[k.key]?.comments }] });
   });
   // ⏸ Out for now / ▶ Back (migration 071): leaving for a while (e.g. a doctor's appointment) and coming back
   body.querySelectorAll('[data-out]').forEach(b => b.onclick = () => { const k = kid(b.dataset.out);
@@ -887,6 +887,7 @@ function signDialog(ctx, k, kind, done, accidents = [], opts = {}) {
   const kidsMed = opts.kids || (k.key ? [k] : []), due = arrive ? [] : (opts.due || []);
   dlg.innerHTML = `<form class="stack" style="min-width:min(${acc.length ? 640 : 460}px,100%)">
     <h2>${esc(k.name)} ${arrive ? 'has arrived' : 'is going home'}</h2>
+    ${arrive ? '' : commentsBlock(opts.comments || [])}
     ${accidentSignBlock(acc)}
     ${arrive && kidsMed.length ? medicineInBlock(kidsMed) : medicineOutBlock(due)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${esc(k.parent?.name || '')}" autocomplete="off"></label>
