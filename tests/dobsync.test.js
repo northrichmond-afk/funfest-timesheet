@@ -18,6 +18,7 @@ test('head office registers: dates, day, club', () => {
 
 test('head office registers: fill only what the child record lacks, keyed like the bookings', () => {
   assert.equal(cleanNote(' N/A '), ''); assert.equal(cleanNote('none'), ''); assert.equal(cleanNote('Nut allergy: EpiPen'), 'Nut allergy: EpiPen');
+  assert.equal(cleanNote('not applicable'), ''); assert.equal(cleanNote('na'), ''); assert.equal(cleanNote('None.'), ''); assert.equal(cleanNote('Nasal spray'), 'Nasal spray');
   const kids = [{ child: 'Ava Test', child_id: 'id1' }, { child: 'Ben Example', child_id: '' }];
   const list = [
     { name: 'Ava  Test', dob: '04/05/2018', medical: 'Asthma: inhaler', send: 'N/A' },
