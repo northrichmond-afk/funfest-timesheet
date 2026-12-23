@@ -14,6 +14,7 @@ import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
+import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk } from '../shared/medicine.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
 import { renderTemplate } from '../shared/templates.js';
 import { clubsLoaded } from '../shared/clubs.js';
@@ -254,6 +255,14 @@ function pickFromBooked(form, ctx) {
   clubSel?.addEventListener('change', load);
   when?.addEventListener('change', load);
   load();
+}
+
+// ⚕ medical / SEND notes kept for a child (child_details, migration 074): pills that open the child's details
+function healthPills(cd, key) {
+  if (!cd) return '';
+  const first = t => String(t || '').trim().split('\n')[0].slice(0, 120);
+  return `${cd.medical_notes ? ` <button type="button" class="pill med" data-cd="${esc(key)}" title="${esc(first(cd.medical_notes))}">⚕ Medical</button>` : ''}`
+    + `${cd.send_notes ? ` <button type="button" class="pill warn" data-cd="${esc(key)}" title="${esc(first(cd.send_notes))}">SEND note</button>` : ''}`;
 }
 
 // Register keys of the children who arrived at the club that day
@@ -549,10 +558,13 @@ export async function attendancePane(box, ctx, force = false) {
   const body = box.querySelector('#rgBody');
   let kids, att;
   try {
-    [kids, { data: att }] = await Promise.all([
+    let cds;
+    [kids, { data: att }, { data: cds }] = await Promise.all([
       bookedChildren(reg.club, reg.day, force),
       sb.from('attendance').select('*').eq('club', reg.club).eq('day', reg.day),
+      sb.from('child_details').select('child_key,child_name,date_of_birth,medical_notes,send_notes,medical_source,send_source').eq('club', reg.club),
     ]);
+    reg.details = new Map((cds || []).map(c => [c.child_key, c]));   // children's DOB / medical / SEND notes (migration 074)
   } catch (e) { body.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; return; }
   // opening on a day with no bookings: show the next day that has some
   if (!kids.length && reg.autoNext) {
@@ -599,10 +611,10 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Checkout</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : ''}>
-          <td>${sendNameLink(sr, k.name)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}</td>
+          <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
-          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>${outsText(r).filter((_, i, a) => !r.out_at || i < a.length - 1).map(t => `<div class="small muted">↔ ${esc(t)}</div>`).join('')}`
+          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>${outsText(r).filter((_, i, a) => !r.out_at || i < a.length - 1).map(t => `<div class="small muted">↔ ${esc(t)}</div>`).join('')}${r.medicine_in_at ? `<div class="small">${r.medicine_returned_at ? `<span class="muted">💊 ${esc(r.medicine)} · given back</span>` : `<span class="pill med" title="Handed in at drop-off: give it back at collection">💊 ${esc(r.medicine)}</span>`}</div>` : ''}`
             : r.absent_at ? `<button class="small" data-abs="${esc(k.key)}" title="Change or undo">🚫 Absent${r.absent_note ? `<div class="muted">${esc(r.absent_note)}</div>` : ''}</button>`
             : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
           <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
@@ -635,23 +647,27 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => absentDialog(ctx, kid(b.dataset.abs), A[b.dataset.abs],
     note => save(kid(b.dataset.abs), note === null ? { absent_at: null, absent_note: null } : { absent_at: A[b.dataset.abs]?.absent_at || new Date().toISOString(), absent_note: note || null })));
   body.querySelectorAll('[data-unarr]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.unarr), A[b.dataset.unarr], 'arrive',
-    () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [] })));
+    () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [], medicine: null, medicine_in_at: null, medicine_in_by: null, medicine_returned_at: null, medicine_returned_to: null })));
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
     () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null })));
+  // Medicine fields to save with a sign-in / sign-out (migration 074)
+  const medFields = (key, m, by, arrive) => arrive
+    ? (m?.given?.[key] ? { medicine: m.given[key], medicine_in_at: new Date().toISOString(), medicine_in_by: by || null, medicine_returned_at: null, medicine_returned_to: null } : {})
+    : (m?.returned?.includes(key) ? { medicine_returned_at: new Date().toISOString(), medicine_returned_to: by || null } : {});
   // Sign several children in or out together (one signature): used by the QR scan and the group checkout
   const signMany = async (chosen, arrive) => {
     const who = { name: chosen.map(k => k.name).join(' and '), parent: chosen[0].parent };
     const forms = arrive ? [] : await openAccidents(reg.club, chosen.map(k => k.name), chosen.map(k => k.key));
-    signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms) => {
+    signDialog(ctx, who, arrive ? 'arrive' : 'depart', async (by, sig, signForms, m) => {
       if (signForms) await signAccidentsAtCollection(ctx, forms, by, sig, signForms.comments);
       const now = new Date().toISOString();
       const rows = chosen.map(k => ({ club: reg.club, day: reg.day, child_key: k.key, child_name: k.name, order_numbers: k.orders.join(', '),
         ...(arrive ? { arrived_at: now, dropped_off_by: by || null, arrival_signature: sig, absent_at: null, absent_note: null }
-          : { departed_at: now, collected_by: by || null, departure_signature: sig }) }));
+          : { departed_at: now, collected_by: by || null, departure_signature: sig }), ...medFields(k.key, m, by, arrive) }));
       const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'club,day,child_key' });
       if (error) toast(error.message, 6000); else toast(`${who.name} signed ${arrive ? 'in' : 'out'}`);
       attendancePane(box, ctx);
-    }, forms);
+    }, forms, { kids: chosen, due: arrive ? [] : medicineDue(chosen, A) });
   };
   const stillHere = o => !!(A[o.key]?.arrived_at && !A[o.key]?.departed_at);
   const famRow = k => ({ key: k.key, name: k.name, arrived_at: A[k.key]?.arrived_at, departed_at: A[k.key]?.departed_at, absent: !!(A[k.key]?.absent_at && !A[k.key]?.arrived_at) });
@@ -663,7 +679,7 @@ export async function attendancePane(box, ctx, force = false) {
       return familyDialog(ctx.dlg, { title: `Arriving: ${k.name} and the other children on the same booking`, children: [k, ...sibs].map(famRow),
         onAction: (action, keys) => signMany([k, ...sibs].filter(c => keys.includes(c.key)), action === 'arrive') });
     }
-    signDialog(ctx, k, 'arrive', (who, sig) => save(k, { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig, absent_at: null, absent_note: null }));
+    signDialog(ctx, k, 'arrive', (who, sig, _f, m) => save(k, { arrived_at: new Date().toISOString(), dropped_off_by: who || null, arrival_signature: sig, absent_at: null, absent_note: null, ...medFields(k.key, m, who, true) }), [], { kids: [k] });
   });
   // Checkout: if other children on the same booking are still at the club, offer them too (all ticked; untick to leave one)
   body.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
@@ -673,16 +689,21 @@ export async function attendancePane(box, ctx, force = false) {
         onAction: (action, keys) => signMany([k, ...sibs].filter(c => keys.includes(c.key)), action === 'arrive') });
     }
     const forms = await openAccidents(reg.club, [k.name], [k.key]);
-    signDialog(ctx, k, 'depart', async (who, sig, signForms) => {
+    signDialog(ctx, k, 'depart', async (who, sig, signForms, m) => {
       if (signForms) await signAccidentsAtCollection(ctx, forms, who, sig, signForms.comments);
-      save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig });
-    }, forms);
+      save(k, { departed_at: new Date().toISOString(), collected_by: who || null, departure_signature: sig, ...medFields(k.key, m, who, false) });
+    }, forms, { kids: [k], due: medicineDue([k], A) });
   });
   // ⏸ Out for now / ▶ Back (migration 071): leaving for a while (e.g. a doctor's appointment) and coming back
   body.querySelectorAll('[data-out]').forEach(b => b.onclick = () => { const k = kid(b.dataset.out);
     outDialog(ctx.dlg, { name: k.name, mode: 'out', who: k.parent?.name || '' }, async (who, reason, sig) => save(k, outPatch({ who, reason, sig }))); });
   body.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { const k = kid(b.dataset.back), r = A[b.dataset.back] || {};
     outDialog(ctx.dlg, { name: k.name, mode: 'back', who: r.out_by || '', since: hm(r.out_at), reason: r.out_reason }, async (who, reason, sig) => save(k, backPatch(r, { who, sig }))); });
+  body.querySelectorAll('[data-cd]').forEach(b => b.onclick = async () => {
+    const { childDetailsDialog } = await import('./childdetails.js');
+    const k = kid(b.dataset.cd);
+    childDetailsDialog(ctx, { club: reg.club, key: k.key, name: k.name }, () => attendancePane(box, ctx));
+  });
   body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par)));
   body.querySelectorAll('[data-late]').forEach(b => b.onclick = () => lateFeeDialog(ctx, reg.club, reg.day, kid(b.dataset.late), A[b.dataset.late]));
   // QR check-in (admin/checkin.js): one code per family. A scan pops up the family's children booked that day; signing
@@ -702,7 +723,7 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
     const k = kid(b.dataset.undo), r = A[b.dataset.undo] || {};
     if (!window.confirm(`Undo ${r.arrived_at ? `“arrived”${r.departed_at ? ' and “departed”' : ''}` : '“absent”'} for ${k.name}? Any signature taken is removed.`)) return; // eslint-disable-line no-alert
-    save(k, { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, absent_at: null, absent_note: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [] });
+    save(k, { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, absent_at: null, absent_note: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [], medicine: null, medicine_in_at: null, medicine_in_by: null, medicine_returned_at: null, medicine_returned_to: null });
   });
 }
 
@@ -803,13 +824,17 @@ async function signAccidentsAtCollection(ctx, forms, who, sig, comments) {
 }
 
 // done(who, signature, signForms): signForms is { comments } when accident forms were shown, read and signed, else false
-function signDialog(ctx, k, kind, done, accidents = []) {
+// opts.kids: the children being signed in / out ({ key, name }); opts.due: medicine to give back at collection.
+// done(who, signature, accidentForms, medicine) — medicine: { given: { key: details } } at drop-off.
+function signDialog(ctx, k, kind, done, accidents = [], opts = {}) {
   const dlg = ctx.dlg;
   const arrive = kind === 'arrive', acc = arrive ? [] : accidents;
+  const kidsMed = opts.kids || (k.key ? [k] : []), due = arrive ? [] : (opts.due || []);
   dlg.innerHTML = `<form class="stack" style="min-width:min(${acc.length ? 640 : 460}px,100%)">
     <h2>${esc(k.name)} ${arrive ? 'has arrived' : 'is going home'}</h2>
     ${accidentSignBlock(acc)}
-    <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${esc(k.parent.name || '')}" autocomplete="off"></label>
+    ${arrive && kidsMed.length ? medicineInBlock(kidsMed) : medicineOutBlock(due)}
+    <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${esc(k.parent?.name || '')}" autocomplete="off"></label>
     ${arrive ? '' : '<p class="small muted">Check the person collecting is on the child’s collection list (👪 Parent shows the booking details).</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
       <canvas id="sgPad" class="sigpad"></canvas><button type="button" id="sgClear" class="small">Clear</button></div>
@@ -820,24 +845,33 @@ function signDialog(ctx, k, kind, done, accidents = []) {
       <button type="button" id="sgX">Cancel</button></div></form>`;
   if (acc.length) { dlg.style.maxWidth = '720px'; dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true }); }
   dlg.showModal();
+  wireMedicineIn(dlg);
   const pad = signaturePad(dlg.querySelector('#sgPad'));
   const who = () => dlg.querySelector('[name=who]').value.trim();
   const bad = m => { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${m}</div>`; };
+  // the medicine question must be answered at drop-off; medicine handed in must be given back at collection
+  const med = () => {
+    if (arrive) { const r = kidsMed.length ? readMedicineIn(dlg, kidsMed) : { ok: true, given: {} }; if (!r.ok) { bad(esc(r.error)); return null; } return r; }
+    if (!medicineOutOk(dlg)) { bad('Please give back the medicine and tick the box.'); return null; }
+    return { returned: due.map(m => m.key) };
+  };
   dlg.querySelector('#sgClear').onclick = () => pad.clear();
   dlg.querySelector('#sgX').onclick = () => dlg.close();
   dlg.querySelector('#sgNoSig').onclick = () => {
     if (acc.length && !window.confirm('Sign out without a signature? The accident form stays unsigned (sign it later on Dashboard › Accident forms).')) return; // eslint-disable-line no-alert
-    dlg.close(); done(who(), null, false);
+    const m = med(); if (!m) return;
+    dlg.close(); done(who(), null, false, m);
   };
   dlg.querySelector('form').onsubmit = (ev) => {
     ev.preventDefault();
     if (acc.length && !who()) return bad('Please type the name of the person collecting (it goes on the accident form).');
     if (acc.length && !dlg.querySelector('[name=accOk]').checked) return bad('Please tick to confirm the accident form has been read.');
+    const m = med(); if (!m) return;
     if (pad.isEmpty()) return bad('Please sign in the box (or use “without signature”).');
     const sig = pad.toDataURL();
     const comments = dlg.querySelector('[name=accComments]')?.value.trim() || '';
     dlg.close();
-    done(who(), sig, acc.length > 0 ? { comments } : false);
+    done(who(), sig, acc.length > 0 ? { comments } : false, m);
   };
 }
 

@@ -55,3 +55,8 @@ main { max-width: 520px; }
 #brkBtn { min-width: 180px; padding: .8rem 1.6rem; font-size: 1.1rem; font-weight: 700; border-radius: 999px; }
 .phonebox { margin-top: .8rem; display: grid; gap: .4rem; justify-items: center; }
 #phoneBtn { min-width: 180px; padding: .7rem 1.4rem; font-size: 1.05rem; font-weight: 700; border-radius: 999px; }
+/* Medicine at drop-off / collection (shared/medicine.js) */
+.med-block { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: .5rem .8rem; }
+.med-block.med-due { border-color: #f97316; background: #fff7ed; }
+.med-row { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; margin: .3rem 0; }
+.med-row input[name^=medtxt_] { flex: 1 1 100%; }

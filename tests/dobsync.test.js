@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseUkDate, registerDay, clubForLocation, dobRows, dobBookmarklet } from '../shared/dobsync.js';
+import { parseUkDate, registerDay, clubForLocation, mergeChildDetails, cleanNote, dobBookmarklet } from '../shared/dobsync.js';
 
 test('head office registers: dates, day, club', () => {
   assert.equal(parseUkDate('21/01/2021'), '2021-01-21');
@@ -16,13 +16,22 @@ test('head office registers: dates, day, club', () => {
   assert.equal(clubForLocation('Elsewhere', clubs), null);
 });
 
-test('head office registers: only new dates of birth, keyed like the bookings', () => {
+test('head office registers: fill only what the child record lacks, keyed like the bookings', () => {
+  assert.equal(cleanNote(' N/A '), ''); assert.equal(cleanNote('none'), ''); assert.equal(cleanNote('Nut allergy: EpiPen'), 'Nut allergy: EpiPen');
   const kids = [{ child: 'Ava Test', child_id: 'id1' }, { child: 'Ben Example', child_id: '' }];
-  const list = [{ name: 'Ava  Test', dob: '04/05/2018' }, { name: 'Ben Example', dob: '01/02/2019' }, { name: 'Cal New', dob: 'n/a' }, { name: 'Dee Known', dob: '02/03/2017' }];
-  const rows = dobRows(list, kids, 'club-a', new Set(['dee known']), 'T');
-  assert.deepEqual(rows.map(r => [r.child_key, r.date_of_birth]), [['id1', '2018-05-04'], ['ben example', '2019-02-01']]);
-  assert.equal(rows[0].updated_by, 'head office registers');
-  const bm = dobBookmarklet('https://example.com/admin/#dob-import', 'https://example.com');
-  assert.match(bm, /^javascript:/);
-  assert.doesNotMatch(decodeURIComponent(bm), /Medical|SEND Notes|Security Word/, 'reads names and dates of birth only');
+  const list = [
+    { name: 'Ava  Test', dob: '04/05/2018', medical: 'Asthma: inhaler', send: 'N/A' },
+    { name: 'Ben Example', dob: '01/02/2019', medical: '', send: '' },
+    { name: 'Cal New', dob: 'n/a', medical: '', send: '' },
+    { name: 'Dee Known', dob: '02/03/2017', medical: 'Hay fever', send: 'Needs quiet space' },
+  ];
+  const existing = new Map([['dee known', { child_key: 'dee known', child_name: 'Dee Known', date_of_birth: '2017-03-02', medical_notes: 'Typed by admin', medical_source: 'admin', send_notes: null }]]);
+  const rows = mergeChildDetails(list, kids, 'club-a', existing, 'T');
+  const by = Object.fromEntries(rows.map(r => [r.child_key, r]));
+  assert.deepEqual(Object.keys(by).sort(), ['ben example', 'dee known', 'id1']);
+  assert.equal(by.id1.date_of_birth, '2018-05-04'); assert.equal(by.id1.medical_notes, 'Asthma: inhaler'); assert.equal(by.id1.medical_source, 'head office'); assert.equal(by.id1.send_notes, null);
+  assert.equal(by['dee known'].medical_notes, 'Typed by admin', 'never overwrites'); assert.equal(by['dee known'].send_notes, 'Needs quiet space'); assert.equal(by['dee known'].send_source, 'head office');
+  const bm = decodeURIComponent(dobBookmarklet('https://example.com/admin/#dob-import', 'https://example.com'));
+  assert.match(bm, /Medical Notes/); assert.match(bm, /SEND Notes/);
+  assert.doesNotMatch(bm, /Security Word|CONTACT INFO/i, 'never security words or contacts');
 });

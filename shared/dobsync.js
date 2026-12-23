@@ -1,7 +1,8 @@
-// Dates of birth from head office's registers (manage.fun-fest.co.uk › Registers). Head office's system has no way in
-// for the app, so a bookmark does it: signed in there, with a location and day picked, the bookmark opens each
-// activity's register, reads only each child's name and D.O.B., opens Fun Fest Hub (#dob-import) and hands them over.
-// The app keeps a date of birth (child_details, migration 073) for children who don't have one yet.
+// Children's details from head office's registers (manage.fun-fest.co.uk › Registers). Head office's system has no way
+// in for the app, so a bookmark does it: signed in there, with a location and day picked, the bookmark opens each
+// activity's register, reads each child's name, D.O.B., Medical Notes and SEND Notes (not security words or contacts),
+// opens Fun Fest Hub (#dob-import) and hands them over. The app fills in what a child's record (child_details,
+// migrations 073 + 074) doesn't have yet; it never overwrites details typed in or taken from an email.
 export const HO_ORIGIN = 'https://manage.fun-fest.co.uk';
 export const HO_REGISTERS = `${HO_ORIGIN}/view/viewrouter/(view:today)`;
 export const HO_BY = 'head office registers';
@@ -34,23 +35,38 @@ export function clubForLocation(loc, clubs) {
   });
   return hit ? hit[0] : null;
 }
-/** child_details rows from what the bookmark read: each child matched by name to the day's booked children (their
- *  register key), else keyed by name as the bookings do; skips children who already have a date of birth (pure, tested).
- *  kids: [{ child, child_id }] booking lines; have: Set of child_keys that already have one. */
-export function dobRows(list, kids, club, have = new Set(), at = new Date().toISOString()) {
+/** A note from head office: empty for "N/A", "none", "-", "no" and the like (pure, tested). */
+export function cleanNote(t) {
+  const v = String(t || '').trim().replace(/\s+\n/g, '\n');
+  return /^(n\/?a|none|nil|no|-+|\.|no(ne)? known|nothing|0)$/i.test(v) ? '' : v;
+}
+/** The records to save: each child read by the bookmark merged into what's kept already, filling only what's empty
+ *  (pure, tested). existing: Map child_key → child_details row. */
+export function mergeChildDetails(list, kids, club, existing = new Map(), at = new Date().toISOString()) {
   const byName = new Map((kids || []).map(k => [norm(k.child), k.child_id || norm(k.child)]));
   const out = new Map();
   for (const c of list || []) {
-    const dob = parseUkDate(c.dob), name = String(c.name || '').trim().replace(/\s+/g, ' ');
-    if (!dob || !name) continue;
+    const name = String(c.name || '').trim().replace(/\s+/g, ' ');
+    if (!name) continue;
     const key = byName.get(norm(name)) || norm(name);
-    if (have.has(key) || out.has(key)) continue;
-    out.set(key, { club, child_key: key, child_name: name, date_of_birth: dob, updated_at: at, updated_by: HO_BY });
+    if (out.has(key)) continue;
+    const was = existing.get(key) || {}, row = { club, child_key: key, child_name: was.child_name || name };
+    let changed = false;
+    const dob = parseUkDate(c.dob), med = cleanNote(c.medical), send = cleanNote(c.send);
+    row.date_of_birth = was.date_of_birth || dob || null; if (!was.date_of_birth && dob) { changed = true; row.updated_by = HO_BY; row.updated_at = at; }
+    row.medical_notes = was.medical_notes || med || null; row.medical_source = was.medical_source || null;
+    if (!was.medical_notes && med) { changed = true; row.medical_source = 'head office'; }
+    row.send_notes = was.send_notes || send || null; row.send_source = was.send_source || null;
+    if (!was.send_notes && send) { changed = true; row.send_source = 'head office'; }
+    if (!changed) continue;
+    if (!row.updated_at) { row.updated_at = was.updated_at || at; row.updated_by = was.updated_by || HO_BY; }
+    row.notes_updated_at = at;
+    out.set(key, row);
   }
   return [...out.values()];
 }
-
-/** The bookmark (runs on head office's Registers page). Reads names and D.O.B. only (not notes or contacts). */
+/** The bookmark (runs on head office's Registers page). Reads name, D.O.B., Medical Notes and SEND Notes only
+ *  (never security words or contact details). */
 export function dobBookmarklet(target, adminOrigin) {
   const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(adminOrigin)};`
     + `if(location.origin!=='${HO_ORIGIN}'){alert('Open the head office Registers page first');return}`
@@ -65,7 +81,8 @@ export function dobBookmarklet(target, adminOrigin) {
     + `const close=async()=>{const m=document.querySelector('ion-modal');if(m){await m.dismiss?.();await S(400)}};`
     + `const read=()=>{const o=[];for(const l of [...document.querySelectorAll('ion-modal ion-col')].filter(e=>L(e,'Child Name'))){let b=l.parentElement;`
     + `while(b&&!b.matches('ion-modal')&&[...b.querySelectorAll('ion-col')].filter(e=>L(e,'D.O.B.')).length!==1)b=b.parentElement;if(!b||b.matches('ion-modal'))continue;`
-    + `const d=[...b.querySelectorAll('ion-col')].find(e=>L(e,'D.O.B.'));const n=l.nextElementSibling?.textContent.trim();if(n)o.push({name:n,dob:d.nextElementSibling?.textContent.trim()||''})}return o};`
+    + `const V=t=>{const x=[...b.querySelectorAll('ion-col')].find(e=>L(e,t));return x?.nextElementSibling?.textContent.trim()||''};`
+    + `const n=l.nextElementSibling?.textContent.trim();if(n)o.push({name:n,dob:V('D.O.B.'),medical:V('Medical Notes'),send:V('SEND Notes')})}return o};`
     + `await close();const all=new Map();let i=0;for(const eye of eyes){i++;document.title='Fun Fest Hub: reading register '+i+' of '+eyes.length;(eye.closest('ion-item')||eye).click();let g=[];`
     + `for(let t=0;t<40;t++){await S(250);g=read();if(g.length){await S(300);g=read();break}}for(const k of g)all.set(k.name.toLowerCase(),k);await close()}`
     + `const sel=document.querySelector('ion-select');const loc=(sel?.shadowRoot?.querySelector('.select-text,[part=text]')?.textContent||'').trim();`
