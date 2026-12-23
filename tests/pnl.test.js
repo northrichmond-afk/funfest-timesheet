@@ -31,3 +31,13 @@ test('franchise fees: 10% + 2% levy + 20% VAT matches the franchisor invoice', a
   assert.equal(rows[0].fees, 495.94);
   assert.equal(pnlRows({ d: 100 }, {}, {}).total.fees, 0);
 });
+
+test('cardFeesByDay: PonchoPay fees spread over the order’s days and taken off profit', async () => {
+  const { cardFeesByDay, pnlRows } = await import('../shared/pnl.js');
+  const lines = [{ order_id: 1, day: 'a', slot: 'AM' }, { order_id: 1, day: 'b', slot: '' }, { order_id: 2, day: 'b', slot: '', refunded: true }];
+  const fees = cardFeesByDay([{ order_id: 1, subsidies: [{ fee: 0.3 }, { fee: 0.6 }] }, { order_id: 2, subsidies: [{ fee: 5 }] }], lines);
+  assert.deepEqual(fees, { a: 0.3, b: 0.6 });
+  const { total } = pnlRows({ a: 50, b: 100 }, {}, {}, null, fees);
+  assert.equal(total.card, 0.9);
+  assert.equal(total.profit, 149.1);
+});
