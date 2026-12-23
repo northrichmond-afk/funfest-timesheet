@@ -20,3 +20,24 @@ test('staffCostByDay, rentByDay and pnlRows', () => {
   assert.deepEqual(p.rows.map(x => [x.day, x.profit]), [['d1', 122.5], ['d2', -75]]);
   assert.equal(p.total.profit, 47.5); assert.equal(p.total.noRate, 1);
 });
+
+test('franchise fees: 10% + 2% levy + 20% VAT matches the franchisor invoice', async () => {
+  const { franchiseFeesOn, pnlRows } = await import('../shared/pnl.js');
+  const f = franchiseFeesOn(6888, { feePct: 10, levyPct: 2, vatPct: 20 });
+  assert.deepEqual(f, { fee: 688.8, levy: 137.76, vat: 165.31, total: 991.87 });
+  const { total, rows } = pnlRows({ '2026-10-27': 3444, '2026-10-28': 3444 }, {}, {}, { feePct: 10, levyPct: 2, vatPct: 20 });
+  assert.equal(total.fees, 991.87);
+  assert.equal(total.profit, 6888 - 991.87);
+  assert.equal(rows[0].fees, 495.94);
+  assert.equal(pnlRows({ d: 100 }, {}, {}).total.fees, 0);
+});
+
+test('cardFeesByDay: PonchoPay fees spread over the order’s days and taken off profit', async () => {
+  const { cardFeesByDay, pnlRows } = await import('../shared/pnl.js');
+  const lines = [{ order_id: 1, day: 'a', slot: 'AM' }, { order_id: 1, day: 'b', slot: '' }, { order_id: 2, day: 'b', slot: '', refunded: true }];
+  const fees = cardFeesByDay([{ order_id: 1, subsidies: [{ fee: 0.3 }, { fee: 0.6 }] }, { order_id: 2, subsidies: [{ fee: 5 }] }], lines);
+  assert.deepEqual(fees, { a: 0.3, b: 0.6 });
+  const { total } = pnlRows({ a: 50, b: 100 }, {}, {}, null, fees);
+  assert.equal(total.card, 0.9);
+  assert.equal(total.profit, 149.1);
+});
