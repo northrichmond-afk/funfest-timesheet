@@ -109,13 +109,13 @@ export async function giveCreditForOrder(ctx, r) {
   });
 }
 
-/** Give credit (e = null), add more for a parent ({ parent_email, … }), or edit an entry waiting to be checked (e.id). */
+/** Give credit (e = null), add more for a parent ({ parent_email, … }), check an entry from email, or edit a credit given (e.id). */
 function giveDialog(ctx, e) {
   const { dlg } = ctx;
   const editing = !!e?.id;
   const parents = parentsFromOrders(ctx.orders);
   dlg.innerHTML = `<form method="dialog" class="stack">
-    <h3 style="margin:0">${editing ? 'Check credit' : e?.order_id ? `Give credit for order #${esc(e.order_number || e.order_id)}` : 'Give credit'}</h3>
+    <h3 style="margin:0">${editing ? (e.review ? 'Check credit' : `Edit credit${e.order_id ? ` for order #${esc(e.order_number || e.order_id)}` : ''}`) : e?.order_id ? `Give credit for order #${esc(e.order_number || e.order_id)}` : 'Give credit'}</h3>
     ${!editing && e?.order_id ? `<p class="small muted" style="margin:0">For a parent who cancelled: the credit goes on their account (Payments › Credits) to use on a later booking. Cancel or refund the order on the website yourself.</p>` : ''}
     <label>Parent's email *<input name="email" list="crParents" value="${esc(e?.parent_email || '')}" required placeholder="start typing a name or email"></label>
     <datalist id="crParents">${parents.map(p => `<option value="${esc(p.email)}">${esc([p.name, p.children].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
@@ -168,11 +168,12 @@ function historyDialog(ctx, b) {
       ${b.entries.map(e => `<tr><td class="small">${fmtD(e.given_on)}</td><td class="small">${label(e)}</td>
         <td>${+e.gbp ? (e.kind === 'given' ? '' : '−') + gbp(e.gbp) : ''}</td><td>${+e.days ? (e.kind === 'given' ? '' : '−') + +e.days : ''}</td>
         <td class="small">${esc(e.reason || '')}${e.source === 'email' ? ' <span class="muted">(from email)</span>' : ''}</td>
-        <td>${e.kind === 'given' ? `<button class="small" data-cancel="${e.id}" title="Take this credit back off (it stays in the history)">Cancel</button>` : ''}</td></tr>`).join('')}
+        <td>${e.kind === 'given' ? `<div class="actions"><button class="small" data-gedit="${e.id}" title="Change the amount, days, date or reason">✏ Edit</button><button class="small" data-cancel="${e.id}" title="Take this credit back off (it stays in the history)">Cancel</button></div>` : ''}</td></tr>`).join('')}
     </table></div>
     <div style="display:flex;gap:.5rem"><button value="close">Close</button></div>
   </form>`;
   wide(dlg); dlg.showModal();
+  dlg.querySelectorAll('[data-gedit]').forEach(btn => btn.onclick = ev => { ev.preventDefault(); giveDialog(ctx, b.entries.find(x => x.id === btn.dataset.gedit)); });
   dlg.querySelectorAll('[data-cancel]').forEach(btn => btn.onclick = async (ev) => {
     ev.preventDefault();
     const g = b.entries.find(x => x.id === btn.dataset.cancel);
