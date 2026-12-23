@@ -816,7 +816,7 @@ async function tabEntries() {
       </div>
       <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
-        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to the nearest ${state.settings?.rounding_mins || 0} min, and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
+        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
           const c = calcEntry(e, e.planned_shifts, payRules());
           const p = e.planned_shifts;

@@ -130,11 +130,13 @@ test('Paid: Actual rounded to the nearest 30 min, never more than the rota', asy
   const plan = { shift_date: '2026-12-21', expected_start: '09:00:00', expected_end: '15:00:00', unpaid_break_mins: 0 };
   const r = { rounding_mins: 30, count_early_arrival: true };
   const at = (s, e) => calcEntry({ actual_start: `2026-12-21T${s}:00Z`, actual_end: `2026-12-21T${e}:00Z` }, null, r);
-  assert.equal(at('09:00', '13:14').paidMins, 240);   // 4h14 → 4h00 (down)
-  assert.equal(at('09:00', '13:15').paidMins, 270);   // 4h15 → 4h30 (up)
+  assert.equal(at('09:00', '13:15').paidMins, 240);   // 4h15 → 4h00 (down)
+  assert.equal(at('09:00', '13:24').paidMins, 240);   // 4h24 → 4h00 (down)
+  assert.equal(at('09:00', '13:25').paidMins, 270);   // 4h25 → 4h30 (up)
+  assert.equal(at('09:00', '13:30').paidMins, 270);
   assert.equal(at('09:00', '13:14').actualMins, 254);
   const c = calcEntry({ actual_start: '2026-12-21T08:40:00Z', actual_end: '2026-12-21T15:20:00Z' }, plan, r);
-  assert.equal(c.actualMins, 400); assert.equal(c.paidMins, 360); assert.equal(c.capped, true);   // rota 6h
+  assert.equal(c.actualMins, 400); assert.equal(c.paidMins, 360); assert.equal(c.capped, true);   // rota 6h (6h40 → 6h30, then the rota)
   const o = calcEntry({ actual_start: '2026-12-21T08:40:00Z', actual_end: '2026-12-21T15:20:00Z', paid_mins_override: 390 }, plan, r);
   assert.equal(o.paidMins, 390); assert.equal(o.amended, true);   // the office's hours still win
 });
