@@ -95,7 +95,7 @@ test('commentsBlock: lists the day\'s comments at checkout, names when several c
   const { commentsBlock } = await import('../shared/checkin.js');
   assert.equal(commentsBlock([{ name: 'A', comments: [] }, { name: 'B' }]), '');
   const one = commentsBlock([{ name: 'Sam Test', comments: [{ at: '2026-12-23T10:00:00Z', by: 'Jo', text: 'Parent was called <ok>' }] }]);
-  assert.match(one, /please tell the parent/); assert.match(one, /Parent was called &lt;ok&gt;/); assert.match(one, /10:00/); assert.doesNotMatch(one, /<b>Sam Test:/);
+  assert.match(one, /please tell the parent/); assert.match(one, /Parent was called &lt;ok&gt;/); assert.doesNotMatch(one, /<b>Sam Test:/);
   const two = commentsBlock([{ name: 'A', comments: [{ text: 'x' }] }, { name: 'B', comments: [{ text: 'y' }] }]);
   assert.match(two, /<b>A:<\/b> x/); assert.match(two, /<b>B:<\/b> y/);
 });

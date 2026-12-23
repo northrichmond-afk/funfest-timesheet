@@ -58,6 +58,12 @@ main { max-width: 520px; }
 #phoneBtn { min-width: 180px; padding: .7rem 1.4rem; font-size: 1.05rem; font-weight: 700; border-radius: 999px; }
 /* Medicine at drop-off / collection (shared/medicine.js) */
 .med-block { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: .5rem .8rem; }
-.med-block.med-due { border-color: #f97316; background: #fff7ed; }
 .med-row { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; margin: .3rem 0; }
 .med-row input[name^=medtxt_] { flex: 1 1 100%; }
+
+.cmt-block { margin: .2rem 0 .4rem; }
+.cmt-block ul { margin: .3rem 0 0; padding-left: 1.3rem; }
+.cmt-block li { margin: .15rem 0; }
+.med-block.med-due { border-color: #b91c1c; background: #dc2626; color: #fff; }
+.med-block.med-due legend { background: #b91c1c; color: #fff; padding: .1rem .5rem; border-radius: 4px; font-weight: 700; }
+.med-block.med-due p, .med-block.med-due label { color: #fff; }
