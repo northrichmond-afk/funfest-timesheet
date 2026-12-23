@@ -28,12 +28,32 @@ export function templateVars({ parent = '', children = '', number = '', club = '
 export const TEMPLATE_HELP = '{parent_first_name}, {parent_name}, {children}, {order}, {club}, {dates}, {ehcp}';
 
 /** The whole Apps Script, ready to paste into script.google.com (the key is only ever shown to the admin). */
+/** The new part of a parent's emailed reply: drops quoted lines ("> …"), everything from "On … wrote:" or an
+ *  "-----Original Message-----" / "From:" header on, and signature-only tails (pure, tested; also in the script). */
+export function replyText(body) {
+  const lines = String(body || '').replace(/\r/g, '').split('\n');
+  const out = [];
+  for (const l of lines) {
+    if (/^\s*On .{4,200}wrote:\s*$/i.test(l) || /^-{2,}\s*Original Message/i.test(l) || /^\s*From:\s.+/i.test(l) && out.length) break;
+    if (/^\s*>/.test(l)) continue;
+    if (/^\s*Sent from my (iPhone|iPad|Android|Samsung|mobile)/i.test(l)) break;
+    out.push(l);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/** Is this email about the child's needs? (its subject, or a reply to our SEND email) (pure, tested). */
+export const aboutNeeds = (subject, requestSubject = '') => /\b(send|sen|special needs|medical|medic|medicine|allerg|epi ?pen|asthma|inhaler|ehcp|needs)\b/i.test(String(subject || ''))
+  || (() => { const head = String(requestSubject || '').split('{')[0].trim().toLowerCase().slice(0, 40);
+    return head.length >= 8 && String(subject || '').toLowerCase().includes(head); })();
+
 export function appsScript({ url, anon, key }) {
   return `// Fun Fest: SEND bookings — emails parents for details (made by the Fun Fest Hub app, Admin › Setup)
 // 1. Paste all of this into a new project at https://script.google.com (signed in as the club's Google account).
 // 2. Choose the function "setup" at the top and press Run. Allow it to use Gmail when Google asks.
 // From then on it checks every 15 minutes and runs once a day at the time set in the app (or straight away
 // after "Run now"). It only looks at SEND Booking emails that arrive from the day you run setup.
+// Every 15 minutes it also reads emails from parents who were asked for SEND details (about SEND / medical needs,
+// or replies to the request) and adds them to the children's records in the app.
 const FF = { url: ${JSON.stringify(url)}, anon: ${JSON.stringify(anon)}, key: ${JSON.stringify(key)} };
 const DONE_LABEL = 'FF SEND done';
 
@@ -49,6 +69,22 @@ function setup() {
 function check() {
   const cfg = rpc('send_script_config', { p_key: FF.key });
   if (cfg.due) runNow(cfg);
+  try { readReplies(cfg); } catch (e) { Logger.log('Replies: ' + e.message); }
+}
+
+// Parents asked for SEND details: their emailed replies (or any email from them about SEND / medical needs) go
+// into the children's records in the app. Each email is saved once (the app keeps its message id).
+function readReplies(cfg) {
+  const parents = rpc('send_parents_waiting', { p_key: FF.key }) || [];
+  for (let i = 0; i < parents.length; i += 20) {
+    const q = 'from:(' + parents.slice(i, i + 20).join(' OR ') + ') newer_than:60d';
+    GmailApp.search(q, 0, 50).forEach(t => t.getMessages().forEach(m => {
+      const from = (m.getFrom().match(/<([^>]+)>/) || [null, m.getFrom()])[1].trim().toLowerCase();
+      if (parents.indexOf(from) < 0 || !aboutNeeds(m.getSubject(), cfg.subject)) return;
+      const text = replyText(m.getPlainBody());
+      if (text) rpc('send_reply_save', { p_key: FF.key, p_msg_id: m.getId(), p_from: from, p_subject: m.getSubject(), p_text: text, p_received_at: m.getDate().toISOString() });
+    }));
+  }
 }
 
 function runNow(cfg) {
@@ -101,5 +137,9 @@ ${parseSendEmail.toString()}
 ${fillTemplate.toString()}
 
 ${templateVars.toString()}
+
+${replyText.toString()}
+
+const aboutNeeds = ${aboutNeeds.toString()};
 `;
 }
