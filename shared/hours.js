@@ -91,7 +91,12 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   out.halfDay = fullDay != null && out.rawMins > fullDay && !bothSessions(countedStart, end);
   out.countedStart = countedStart;
   out.breakFrom = !out.breakMins ? null : planBreak ? 'rota' : 'default';
-  out.calcMins = out.paidMins = Math.max(0, roundMinutes(out.rawMins - out.breakMins, rules.rounding_mins || 0));
+  // Actual: the time worked (shift less the unpaid break), to the minute. Paid: Actual rounded to the nearest
+  // rounding_mins (Setup › Staff rules › Rounding, e.g. 30), and never more than the rota's hours when the shift is on the rota.
+  out.actualMins = Math.max(0, out.rawMins - out.breakMins);
+  out.roundedMins = Math.max(0, roundMinutes(out.actualMins, rules.rounding_mins || 0));
+  out.capped = out.plannedMins != null && out.roundedMins > out.plannedMins;
+  out.calcMins = out.paidMins = out.capped ? Math.max(0, out.plannedMins) : out.roundedMins;
   if (entry.paid_mins_override != null) { out.paidMins = entry.paid_mins_override; out.amended = true; }
   if (out.plannedMins != null) {
     out.varianceMins = out.paidMins - out.plannedMins;
@@ -122,9 +127,10 @@ export function explainEntry(entry, planned, rules = {}) {
   } else if (fullDay != null) {
     lines.push(`No unpaid break: the shift isn't more than ${fmtHours(fullDay)}.`);
   }
-  const unrounded = c.shiftMins - c.breakMins;
-  if (rules.rounding_mins && c.calcMins !== unrounded)
-    lines.push(`${fmtHours(unrounded)} rounded to the nearest ${rules.rounding_mins} min = ${fmtHours(c.calcMins)}.`);
+  lines.push(`Actual time worked: ${fmtHours(c.actualMins)}.`);
+  if (rules.rounding_mins && c.roundedMins !== c.actualMins)
+    lines.push(`${fmtHours(c.actualMins)} rounded to the nearest ${rules.rounding_mins} min = ${fmtHours(c.roundedMins)}.`);
+  if (c.capped) lines.push(`Paid no more than the rota's hours: ${fmtHours(c.plannedMins)}.`);
   lines.push(`Calculated paid time: ${fmtHours(c.calcMins)} (${decimalHours(c.calcMins)} hours).`);
   if (c.amended) lines.push(`Amended by the office to ${fmtHours(c.paidMins)} (${decimalHours(c.paidMins)} hours), which is what's paid.`);
   if (c.lateMins) lines.push(`Started ${c.lateMins} min after the rota start.`);
