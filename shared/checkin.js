@@ -119,6 +119,6 @@ export function commentsBlock(items = []) {
   const rows = items.flatMap(k => (Array.isArray(k.comments) ? k.comments : []).filter(c => c?.text).map(c => ({ name: k.name, ...c })));
   if (!rows.length) return '';
   const many = new Set(rows.map(r => r.name)).size > 1;
-  return `<div class="cmt-block"><b>Comments today: please tell the parent</b>
+  return `<div class="cmt-block"><b>Comments today: <span class="tell">please tell the parent</span></b>
     <ul>${rows.map(r => `<li>${many ? `<b>${esc(r.name)}:</b> ` : ''}${esc(r.text)}</li>`).join('')}</ul></div>`;
 }

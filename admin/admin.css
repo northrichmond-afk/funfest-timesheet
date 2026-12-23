@@ -110,3 +110,4 @@ input[type=date].is-empty:focus { color: inherit; }
 .med-block.med-due { border-color: #b91c1c; background: #dc2626; color: #fff; }
 .med-block.med-due legend { background: #b91c1c; color: #fff; padding: .1rem .5rem; border-radius: 4px; font-weight: 700; }
 .med-block.med-due p, .med-block.med-due label { color: #fff; }
+.cmt-block .tell { background: #dc2626; color: #fff; padding: .05rem .4rem; border-radius: 4px; }
