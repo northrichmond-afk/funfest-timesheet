@@ -80,3 +80,13 @@ test('group checkout: the other children on the same booking still at the club',
   assert.deepEqual(bookingSiblings(kids, kids[2], k => here.has(k.key)).map(k => k.key), ['b'], 'c has gone home or not arrived: only b');
   assert.deepEqual(bookingSiblings(kids, kids[3], () => true), []);
 });
+
+test('addComment: adds {at, by, text} newest last, ignores empty text', async () => {
+  const { addComment, COMMENT_DEFAULT } = await import('../shared/checkin.js');
+  assert.equal(COMMENT_DEFAULT, 'Parent was called');
+  const one = addComment(null, ' Parent was called ', 'Sam', '2026-12-23T10:00:00Z');
+  assert.deepEqual(one, [{ at: '2026-12-23T10:00:00Z', by: 'Sam', text: 'Parent was called' }]);
+  const two = addComment(one, 'Picked up early', null, '2026-12-23T11:00:00Z');
+  assert.equal(two.length, 2); assert.equal(two[1].by, null); assert.equal(one.length, 1);
+  assert.equal(addComment(two, '   ', 'Sam'), two);
+});

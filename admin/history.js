@@ -13,8 +13,8 @@ const todayLondon = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/L
 const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const ACTION = { arrived: 'Arrived', departed: 'Collected', absent: 'Absent', 'absent note': 'Absent note changed',
   'undo arrived': 'Arrived undone', 'undo departed': 'Collected undone', 'not absent': 'Absent undone',
-  'out for now': 'Out for now', back: 'Back at the club', 'medicine handed in': 'Medicine handed in', 'medicine returned': 'Medicine given back' };
-const PILL = { arrived: 'ok', departed: 'info', absent: 'warn', deleted: 'bad', 'out for now': 'warn', back: 'ok', 'medicine handed in': 'warn', 'medicine returned': 'ok' };
+  'out for now': 'Out for now', back: 'Back at the club', 'medicine handed in': 'Medicine handed in', 'medicine returned': 'Medicine given back', comment: 'Comment' };
+const PILL = { arrived: 'ok', departed: 'info', absent: 'warn', deleted: 'bad', 'out for now': 'warn', back: 'ok', 'medicine handed in': 'warn', 'medicine returned': 'ok', comment: 'info' };
 let range = null;   // { from, to }: kept while the admin pages are open
 
 /** Rows of the history for one day: [{ at, kind, who, what, detail, by }], newest first (pure, tested). */
