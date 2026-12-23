@@ -415,7 +415,7 @@ export async function tabPayments(ctx) {
     data.send = await loadSendRequests().catch(() => new Map());   // SEND bookings (children who may need extra support)
   } catch (e) { view.innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; return; }
 
-  const res = reconcile(data, { from, graceDays: settings.grace_days, autopayUnlinked: (data.autopayLines || []).filter(l => l.order_id == null).reduce((a, l) => a + l.amount, 0) });
+  const res = reconcile(data, { from, graceDays: settings.grace_days, autopayUnlinked: (data.autopayLines || []).filter(l => l.order_id == null).reduce((a, l) => { const k = /computershare/i.test(l.provider || '') ? 'computershare' : 'brighthorizons'; a[k] = (a[k] || 0) + l.amount; return a; }, {}) });
   render(view, settings, data, res);
 
   // read the bank folder automatically when Chrome still has permission
