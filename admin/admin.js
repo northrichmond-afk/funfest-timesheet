@@ -423,7 +423,7 @@ async function todayShifts() {
             <button data-sed="${s.id}">Admin</button>
           </div></td></tr>`).join('')}
       </table></div>` : '<p class="muted">No staff match your search.</p>'}`;
-    results.querySelectorAll('[data-sed]').forEach(b => b.onclick = () => editStaff(state.staff.find(x => x.id === b.dataset.sed), tabToday));
+    results.querySelectorAll('[data-sed]').forEach(b => b.onclick = () => editStaff(state.staff.find(x => x.id === b.dataset.sed), tabToday, { readOnly: !canEditAdmin() }));
     results.querySelectorAll('[data-sinv]').forEach(b => b.onclick = () => invite(state.staff.find(x => x.id === b.dataset.sinv)));
     results.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => editEntry(open.find(e => e.staff_id === b.dataset.sedit), tabToday));
   };
@@ -1431,12 +1431,10 @@ function renderStaffList() {
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>`}
         <td><div class="actions">
           ${s.status === 'pending' ? `<button data-app="${s.id}">📄 Send application form</button> <button class="primary" data-done="${s.id}">✓ Complete</button>` : ''}
-          <button data-rec="${s.id}" title="Application form and references">📋 Application &amp; references</button>
           ${isCurrent(s) ? `<button data-inv="${s.id}">Invite</button>` : ''}
           ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
           ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button> <button class="danger" data-delstaff="${s.id}" title="Delete this account">🗑 Delete</button>` : ''}
-          <button data-ed="${s.id}">Admin</button>
-          <button data-det="${s.id}">Details &amp; files</button>
+          <button class="primary" data-hub="${s.id}" title="Details & files, application & references, and admin settings">👤 Open</button>
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
   box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
@@ -1449,8 +1447,7 @@ function renderStaffList() {
     s.status = status; toast(msg); staffGroup = group; renderStaffList(); return true;
   };
   box.querySelectorAll('[data-app]').forEach(b => b.onclick = () => sendApplicationForm(one(b.dataset.app)));
-  box.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => recruitDialog(dlg, one(b.dataset.rec), {
-    onChange: async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); } }));
+  box.querySelectorAll('[data-hub]').forEach(b => { const s = one(b.dataset.hub); b.onclick = () => staffHub(s, s.status === 'pending' ? 'rec' : 'det'); });
   box.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
     const s = one(b.dataset.done);
     if (!window.confirm(`${s.name}'s application is complete? They move to Invited and can sign in to the staff app.`)) return; // eslint-disable-line no-alert
@@ -1463,8 +1460,27 @@ function renderStaffList() {
   });
   box.querySelectorAll('[data-delstaff]').forEach(b => b.onclick = () => deleteStaff(one(b.dataset.delstaff)));
   box.querySelectorAll('[data-unarch]').forEach(b => b.onclick = () => setStatus(one(b.dataset.unarch), 'invited', 'Restored to Invited', 'archived'));
-  box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editStaff(state.staff.find(s => s.id === b.dataset.ed)));
-  box.querySelectorAll('[data-det]').forEach(b => b.onclick = () => openStaffDetails(dlg, state.staff.find(s => s.id === b.dataset.det), { siteName, me: state.me }));
+}
+
+// One pop-up per person with three tabs: Details & files, Application & references, Admin (only an Admin can change
+// the Admin tab; others see it read-only). Each tab is the existing pop-up; the tab bar is kept on top as they redraw.
+const canEditAdmin = () => jobRole(state.me) === 'admin';
+let hubWatch = null;
+async function staffHub(s, tab = 'det') {
+  const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']];
+  const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
+    d.innerHTML = `<b style="margin-right:.5rem">${esc(s.name)}</b>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}`;
+    d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab)); return d; };
+  const put = () => { if (!dlg.open || dlg.querySelector('.hub-tabs')) return; const first = dlg.firstElementChild; if (first) first.prepend(bar()); };
+  hubWatch?.disconnect();
+  dlg.classList.remove('xwide'); dlg.style.maxWidth = '';
+  const refresh = async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); };
+  if (tab === 'rec') await recruitDialog(dlg, s, { onChange: refresh });
+  else if (tab === 'adm') editStaff(s, async () => { await refresh(); staffHub(state.staff.find(x => x.id === s.id) || s, 'adm'); }, { readOnly: !canEditAdmin() });
+  else await openStaffDetails(dlg, s, { siteName, me: state.me });
+  put();
+  hubWatch = new MutationObserver(put); hubWatch.observe(dlg, { childList: true });
+  dlg.addEventListener('close', () => hubWatch?.disconnect(), { once: true });
 }
 
 /** Delete an archived person's account: their details, files, application, references and rota (not timesheets). */
@@ -1613,10 +1629,11 @@ function sendApplicationForm(s) {
   };
 }
 
-function editStaff(s, after = tabStaff) {
+function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
   dlg.innerHTML = `
     <form method="dialog" class="stack">
-      <h2>Edit ${esc(s.name)}</h2>
+      <h2>${readOnly ? 'Admin settings' : 'Edit'}: ${esc(s.name)}</h2>
+      ${readOnly ? '<p class="msg info small">Only an Admin can change these settings.</p>' : ''}
       <label>Name<input name="name" value="${esc(s.name)}" required></label>
       <label>Login email<input name="email" type="email" value="${esc(s.email)}" required></label>
       <p class="small muted">Changing the email unlinks their current login; they'll sign in again with the new email.</p>
@@ -1634,11 +1651,12 @@ function editStaff(s, after = tabStaff) {
       <fieldset class="venues"><legend>Works at (shown on these venues' rotas)</legend>
         ${allVenues().filter(v => v.active || (s.site_ids || []).includes(v.id)).map(v => `<label class="inline"><input type="checkbox" name="site_ids" value="${v.id}" ${(s.site_ids || []).includes(v.id) ? 'checked' : ''}> ${esc(venueLabel(v))}${v.active ? '' : ' (inactive)'}</label>`).join(' ') || '<span class="muted small">No venues yet</span>'}
       </fieldset>
-      <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
+      <div class="row"><button value="cancel" formnovalidate>${readOnly ? 'Close' : 'Cancel'}</button>${readOnly ? '' : '<button class="primary" value="ok">Save</button>'}</div>
     </form>`;
-  dlg.showModal();
+  if (readOnly) dlg.querySelectorAll('form input, form select, form textarea').forEach(i => { i.disabled = true; });
+  if (!dlg.open) dlg.showModal();
   dlg.querySelector('form').onsubmit = async (ev) => {
-    if (ev.submitter?.value !== 'ok') return;
+    if (readOnly || ev.submitter?.value !== 'ok') return;
     const fd = new FormData(ev.target);
     const f = Object.fromEntries(fd);
     // every club's venues are shown here, so the ticks are the whole list (an inactive venue unticked is dropped)
