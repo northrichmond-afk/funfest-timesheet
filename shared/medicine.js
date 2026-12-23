@@ -39,7 +39,7 @@ export const medicineDue = (kids, att = {}) => (kids || [])
   .filter(m => m.inAt && !m.back).map(({ key, name, medicine }) => ({ key, name, medicine }));
 export function medicineOutBlock(due) {
   if (!due?.length) return '';
-  return `<fieldset class="med-block med-due"><legend>💊 Give back the medicine</legend>
+  return `<fieldset class="med-block med-due"><legend>💊 Collect your EpiPen / medication</legend>
     ${due.map(m => `<p class="small"><b>${esc(m.name)}</b>: ${esc(m.medicine || 'medicine')}</p>`).join('')}
     <label class="inline"><input type="checkbox" name="medBack"> The medicine has been given back to the person collecting</label></fieldset>`;
 }
