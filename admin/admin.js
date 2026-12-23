@@ -38,7 +38,7 @@ const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pe
 const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
 
 // Pages that can be reopened from the address (#staff, #payments, …)
-const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status'];
+const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'pnl', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status'];
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -244,7 +244,7 @@ async function onShiftGate(tab) {
 }
 function runTab(tab) {
   ({ today: tabToday, rota: () => { todayTab = 'rota'; go('today'); }, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, staff: state.allStaff, rules: payRules() })), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────
@@ -472,6 +472,9 @@ async function tabRota() {
     .sort((a, b) => (plannedHere(b) - plannedHere(a)) || (worksHere(b) - worksHere(a)) || a.name.localeCompare(b.name));
   const planOf = (sid, d) => (plans || []).find(p => p.staff_id === sid && p.shift_date === d);
   const { data: locks } = await sb.from('locked_periods').select('*');
+  // classrooms used per day at this venue (P&L rent, migration 080); no row = 1
+  const { data: roomRows } = await sb.from('venue_rooms').select('day,classrooms').eq('site_id', rotaSite).gte('day', week[0]).lte('day', week[6]);
+  const roomsOf = d => { const r = (roomRows || []).find(x => x.day === d); return r ? +r.classrooms : 1; };
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
   // children booked per day in the two age groups, and the staff they need at the ratios in Setup › Staff rules
   setAgeGroups(org.details?.ageGroups, { '3-4': state.settings.ratio_3_4, '5-7': state.settings.ratio_5_7, '8-12': state.settings.ratio_8_12 });
@@ -526,6 +529,8 @@ async function tabRota() {
                 ${dis ? '' : `<button type="button" class="small daybtn"></button>`}</div></td>`;
             }).join('')}</tr>`;
         }).join('')}
+        <tr class="rota-rooms"><td title="Classrooms used at ${esc(siteName(rotaSite))} that day (for the P&amp;L rent: classrooms × rent per day). 1 unless changed.">🏫 Classrooms</td>
+          ${days.map(d => `<td><input type="number" class="rooms" data-day="${d}" min="0" max="50" step="0.5" value="${roomsOf(d)}" ${locked(d) ? 'disabled' : ''} style="width:4.5rem"></td>`).join('')}</tr>
       </table></div>
       <p><button class="primary" id="save">Save rota</button></p>
     </div>
@@ -767,6 +772,10 @@ async function tabRota() {
     try {
       if (upserts.length) check((await sb.from('planned_shifts').upsert(upserts, { onConflict: 'staff_id,shift_date' })).error);
       if (deletes.length) check((await sb.from('planned_shifts').delete().in('id', deletes)).error);
+      // classrooms: keep a row only where it differs from 1 (or one is already saved)
+      const rooms = [...view.querySelectorAll('.rooms:not(:disabled)')].map(i => ({ site_id: rotaSite, day: i.dataset.day, classrooms: Math.max(0, +i.value || 0) }))
+        .filter(r => r.classrooms !== 1 || (roomRows || []).some(x => x.day === r.day));
+      if (rooms.length) { const { error: re } = await sb.from('venue_rooms').upsert(rooms, { onConflict: 'org_id,site_id,day' }); if (re && !/venue_rooms|schema cache/i.test(re.message)) check(re); }
       toast(`Rota saved (${upserts.length} shifts)`);
       tabRota();
     } catch { ev.target.disabled = false; }
@@ -1691,6 +1700,7 @@ function editSite(s, after = tabSites) {
       <div class="row">
         <button type="button" id="here">📍 Use my location</button>
         <label>Radius (m)<input name="geofence_radius_m" type="number" min="20" max="2000" value="${s.geofence_radius_m}" required></label>
+        <label title="For the P&amp;L: rent per classroom per day (the Rota's Classrooms row, 1 unless changed)">Rent £ per classroom per day<input name="rent_per_day" type="number" min="0" step="0.01" value="${s.rent_per_day ?? ''}" style="width:8rem"></label>
         <label>Status<select name="active"><option value="true" ${s.active ? 'selected' : ''}>Active</option><option value="false" ${!s.active ? 'selected' : ''}>Inactive</option></select></label>
       </div>
       <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
@@ -1710,7 +1720,8 @@ function editSite(s, after = tabSites) {
     if (ev.submitter?.value !== 'ok') return;
     const f = Object.fromEntries(new FormData(form));
     const row = { name: f.name, address: f.address || null, lat: +f.lat, lng: +f.lng,
-                  geofence_radius_m: +f.geofence_radius_m, active: f.active === 'true', ...(f.club_slug ? { club_slug: f.club_slug } : {}) };
+                  geofence_radius_m: +f.geofence_radius_m, active: f.active === 'true', ...(f.club_slug ? { club_slug: f.club_slug } : {}),
+                  rent_per_day: f.rent_per_day === '' || f.rent_per_day == null ? null : Math.max(0, +f.rent_per_day) };
     if (isNaN(row.lat) || isNaN(row.lng)) return toast('Latitude/longitude must be numbers');
     const { error } = s.id ? await sb.from('sites').update(row).eq('id', s.id) : await sb.from('sites').insert(row);
     toast(error ? error.message : 'Venue saved');

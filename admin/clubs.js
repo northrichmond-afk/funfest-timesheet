@@ -72,8 +72,8 @@ export async function tabClubs(ctx) {
         <div id="test-${esc(c.slug)}" class="small"></div>
         <h3>Clock-in venues</h3>
         <div class="table-wrap"><table>
-          <tr><th>Name</th><th>Address</th><th>Location</th><th class="num">Radius</th><th>Status</th><th></th></tr>
-          ${vs.map(s => venueRow(s)).join('') || '<tr><td colspan="6" class="muted">No venue yet: staff can’t clock in for this club.</td></tr>'}
+          <tr><th>Name</th><th>Address</th><th>Location</th><th class="num">Radius</th><th class="num" title="Per classroom per day (P&amp;L)">Rent</th><th>Status</th><th></th></tr>
+          ${vs.map(s => venueRow(s)).join('') || '<tr><td colspan="7" class="muted">No venue yet: staff can’t clock in for this club.</td></tr>'}
         </table></div>
         <p><button data-addv="${esc(c.slug)}">+ Add venue</button></p>
       </div>`;
@@ -185,7 +185,7 @@ async function deleteVenue(ctx, v, after) {
 function venueRow(s) {
   return `<tr><td>${esc(s.name)}</td><td class="small">${esc(s.address || '')}</td>
     <td class="small"><a href="https://www.google.com/maps?q=${s.lat},${s.lng}" target="_blank" rel="noopener">${Number(s.lat).toFixed(5)}, ${Number(s.lng).toFixed(5)}</a></td>
-    <td class="num">${s.geofence_radius_m} m</td><td>${s.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Inactive</span>'}</td>
+    <td class="num">${s.geofence_radius_m} m</td><td class="num">${s.rent_per_day != null ? '£' + Number(s.rent_per_day).toFixed(2) : ''}</td><td>${s.active ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Inactive</span>'}</td>
     <td class="actions"><button data-ed="${s.id}">Edit</button><button class="danger" data-delv="${s.id}" title="Delete this venue">🗑</button></td></tr>`;
 }
 

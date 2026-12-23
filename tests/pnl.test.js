@@ -1,0 +1,22 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { revenueByDay, staffCostByDay, rentByDay, pnlRows, lineWeight } from '../shared/pnl.js';
+
+test('revenueByDay: an order is spread over its days by session (AM / PM half, all day whole)', () => {
+  assert.equal(lineWeight({ slot: 'AM' }), 1); assert.equal(lineWeight({ slot: '' }), 2);
+  const orders = [{ order_id: 1, total: 120, refunded: 0, status: 'completed' }, { order_id: 2, total: 50, refunded: 10, status: 'processing' },
+    { order_id: 3, total: 99, status: 'cancelled' }];
+  const lines = [{ order_id: 1, day: '2026-12-21', slot: 'AM' }, { order_id: 1, day: '2026-12-21', slot: 'PM' }, { order_id: 1, day: '2026-12-22', slot: '' },
+    { order_id: 2, day: '2026-12-22', slot: 'AM' }, { order_id: 2, day: '2026-12-23', slot: 'AM', refunded: true }, { order_id: 3, day: '2026-12-21', slot: 'AM' }];
+  assert.deepEqual(revenueByDay(orders, lines), { '2026-12-21': 60, '2026-12-22': 100 });
+});
+
+test('staffCostByDay, rentByDay and pnlRows', () => {
+  const s = staffCostByDay([{ day: 'd1', paidMins: 450, rate: 12 }, { day: 'd1', paidMins: 60, rate: null }]);
+  assert.deepEqual(s, { d1: { cost: 90, mins: 510, noRate: 1 } });
+  const r = rentByDay(['d1', 'd2'], [{ id: 'v', rent_per_day: 87.5 }, { id: 'w', rent_per_day: null }], [{ site_id: 'v', day: 'd2', classrooms: 2 }]);
+  assert.deepEqual(r, { d1: { rent: 87.5, rooms: 1 }, d2: { rent: 175, rooms: 2 } });
+  const p = pnlRows({ d1: 300, d2: 100 }, s, r);
+  assert.deepEqual(p.rows.map(x => [x.day, x.profit]), [['d1', 122.5], ['d2', -75]]);
+  assert.equal(p.total.profit, 47.5); assert.equal(p.total.noRate, 1);
+});
