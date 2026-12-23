@@ -13,7 +13,7 @@
 //  9 Useful links: the franchisee's links to click, with ✏ Edit (orgs.details.links) and a button for each club's WordPress pages
 //  9 Locked pay periods (admin.js locksCard)
 import { esc, toast } from '../shared/ui.js';
-import { org, loadOrg } from '../shared/org.js';
+import { org, loadOrg, franchiseFees } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
 import { clubMissing } from './clubs.js';
@@ -173,13 +173,28 @@ function paymentsCard({ sb }, box, rs, onStatus) {
       <span class="small muted">Used by the “Late collection” email (Email › Templates) from 💷 Late fee on Attending children. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
       <div><button class="primary">Save</button></div>
     </form></div>`;
-  const bindLate = () => box.querySelector('#lateForm').onsubmit = async ev => {
+  const ff = franchiseFees();
+  const feesHtml = `<div class="card"><h3 style="margin-top:0">Franchise fees</h3>
+    <form class="stack" id="feesForm" style="max-width:480px">
+      <div class="row"><label>Franchise fee (% of sales)<input type="number" name="feePct" min="0" max="100" step="0.01" value="${esc(ff.feePct)}" required></label>
+        <label>Marketing levy (% of sales)<input type="number" name="levyPct" min="0" max="100" step="0.01" value="${esc(ff.levyPct)}" required></label>
+        <label>VAT on these fees (%)<input type="number" name="vatPct" min="0" max="100" step="0.01" value="${esc(ff.vatPct)}" required></label></div>
+      <span class="small muted">Taken off the revenue on the P&amp;L tab. Set VAT to 0 if the business reclaims it.</span>
+      <div><button class="primary">Save</button></div>
+    </form></div>`;
+  const bindFees = () => box.querySelector('#feesForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const error = await saveDetails(sb, { franchiseFees: { feePct: +f.feePct, levyPct: +f.levyPct, vatPct: +f.vatPct } });
+    toast(error ? error.message : 'Saved');
+  };
+  const bindLate = () => { bindFees(); box.querySelector('#lateForm').onsubmit = async ev => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     const error = await saveDetails(sb, { lateCollection: { closing: f.closing, perMinute: Math.round(+f.perMinute * 100) / 100 } });
     toast(error ? error.message : 'Saved');
-  };
-  if (!rs) { box.innerHTML = `<div class="card msg warn">Payments aren’t set up in the database for this business yet.</div>${lateHtml}`; bindLate(); return; }
+  }; };
+  if (!rs) { box.innerHTML = `<div class="card msg warn">Payments aren’t set up in the database for this business yet.</div>${lateHtml}${feesHtml}`; bindLate(); return; }
   box.innerHTML = `<div class="card">
     <form class="stack" style="max-width:480px">
       <label>Check payments for orders from<input type="date" name="start_date" value="${esc(rs.start_date || '')}" required>
@@ -188,7 +203,7 @@ function paymentsCard({ sb }, box, rs, onStatus) {
       <label>£ per day of credit<input type="number" name="credit_day_value" min="0" step="0.01" value="${esc(rs.credit_day_value ?? '')}">
         <span class="small muted">Turns days of credit into £ on Payments › Credits (you can change it each time).</span></label>
       <div><button class="primary">Save</button></div>
-    </form></div>${lateHtml}`;
+    </form></div>${lateHtml}${feesHtml}`;
   bindLate();
   box.querySelector('form').onsubmit = async ev => {
     ev.preventDefault();

@@ -55,6 +55,12 @@ export function holidayPayRate() {
   const r = org.details?.holidayPayRate;
   return r != null && r !== '' && Number.isFinite(+r) && +r >= 0 && +r <= 100 ? +r : 12.07;
 }
+/** Franchise fees (Setup › Payments): % of sales charged by the franchisor (default 10%), marketing levy (default 2%) and the VAT added to both (default 20%). */
+export function franchiseFees() {
+  const f = org.details?.franchiseFees || {};
+  const pct = (v, d) => (v != null && v !== '' && Number.isFinite(+v) && +v >= 0 && +v <= 100 ? +v : d);
+  return { feePct: pct(f.feePct, 10), levyPct: pct(f.levyPct, 2), vatPct: pct(f.vatPct, 20) };
+}
 /** The radius new clock-in venues start with (Setup › Staff rules). */
 export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
 

@@ -20,3 +20,14 @@ test('staffCostByDay, rentByDay and pnlRows', () => {
   assert.deepEqual(p.rows.map(x => [x.day, x.profit]), [['d1', 122.5], ['d2', -75]]);
   assert.equal(p.total.profit, 47.5); assert.equal(p.total.noRate, 1);
 });
+
+test('franchise fees: 10% + 2% levy + 20% VAT matches the franchisor invoice', async () => {
+  const { franchiseFeesOn, pnlRows } = await import('../shared/pnl.js');
+  const f = franchiseFeesOn(6888, { feePct: 10, levyPct: 2, vatPct: 20 });
+  assert.deepEqual(f, { fee: 688.8, levy: 137.76, vat: 165.31, total: 991.87 });
+  const { total, rows } = pnlRows({ '2026-10-27': 3444, '2026-10-28': 3444 }, {}, {}, { feePct: 10, levyPct: 2, vatPct: 20 });
+  assert.equal(total.fees, 991.87);
+  assert.equal(total.profit, 6888 - 991.87);
+  assert.equal(rows[0].fees, 495.94);
+  assert.equal(pnlRows({ d: 100 }, {}, {}).total.fees, 0);
+});
