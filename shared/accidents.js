@@ -206,3 +206,14 @@ export function childDetailsFrom(row, by) {
   return { club: row.club, child_key: row.child_key, child_name: row.child_name || null, date_of_birth: row.date_of_birth,
     updated_at: new Date().toISOString(), updated_by: by || null };
 }
+
+/** The values for the 'accident' email template (pure, tested). */
+export function accidentEmailVars(a, parentName = '') {
+  const d = a?.occurred_at ? new Date(a.occurred_at) : null;
+  const nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+  const date = d ? `${nth(+d.toLocaleDateString('en-GB', { day: 'numeric', timeZone: 'Europe/London' }))} ${d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' })}` : '';
+  const child = String(a?.child_name || '').trim() || 'your child';
+  const first = String(parentName || '').trim().split(/\s+/)[0] || 'Parent';
+  return { first_name: first, child, date,
+    sign_note: a?.signed_at ? 'Thank you for signing it.' : `Please read it and sign it when you collect ${child.split(/\s+/)[0]}, or reply to this email to confirm you have read it.` };
+}

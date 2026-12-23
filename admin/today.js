@@ -4,7 +4,7 @@
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -51,7 +51,7 @@ export async function accidentsPane(box, ctx) {
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>
       <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
     <td><div class="actions">
-      <button data-aview="${a.id}">👁 View</button>
+      <button data-aview="${a.id}">👁 View</button><button data-amail="${a.id}" title="Email this form to the parent, with the PDF attached">📧 Email parent</button>
       ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-sedit="${a.id}" title="Correct the form (the parent's signature stays; the change is recorded)">Edit</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
     </div></td></tr>`;
   const root = canPick() ? await getAccRoot() : null;
@@ -59,7 +59,7 @@ export async function accidentsPane(box, ctx) {
   box.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
-        <h2 style="margin:0">Waiting for a parent’s signature</h2>
+        <h2 style="margin:0">Outstanding for parent signature</h2>
         <button id="accAdd">➕ Record an accident</button>
       </div>
       <p class="small muted">When the parent collects their child, open the form, let them read it, and ask them to sign on the screen.</p>
@@ -68,7 +68,7 @@ export async function accidentsPane(box, ctx) {
         ${unsigned.map(a => row(a, false)).join('')}</table></div>` : '<p>✅ No forms waiting to be signed.</p>'}
     </div>
     <div class="card">
-      <h2>Signed in the last 30 days</h2>
+      <h2>Completed <span class="small muted" style="font-weight:normal">(signed in the last 30 days)</span></h2>
       <p class="small muted">${!canPick() ? '⚠️ Filing PDFs in iCloud needs Chrome or Edge on the Mac.'
         : root ? `Signed PDFs are filed in <b>${esc(root.name)}</b> (a folder per month). ${toFile ? `<b>${toFile}</b> to file.` : 'All filed.'}`
         : 'Choose your club’s folder (or an <b>Accidents</b> folder inside it) once, to file signed PDFs automatically.'}
@@ -84,6 +84,7 @@ export async function accidentsPane(box, ctx) {
   box.querySelectorAll('[data-aview]').forEach(b => b.onclick = () => viewAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.aview), again));
   box.querySelectorAll('[data-office]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.office), again));
   box.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.sedit), again, { full: true }));
+  box.querySelectorAll('[data-amail]').forEach(b => b.onclick = () => emailAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.amail)));
   box.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
     const a = signed.find(x => x.id === b.dataset.pdf);
     const doc = await accidentPdf(a, ctx);
@@ -768,6 +769,44 @@ function absentDialog(ctx, k, r = {}, done) {
 
 // 💷 Late fee: the "Late collection" email (Setup › Email › Templates), filled from the register, Setup › Payments
 // (closing time, £ per minute) and the club's bank details (Setup › Business and clubs › Edit club); checked before sending
+// 📧 Email an accident form to the parent: the PDF attached, the 'accident' template, from the club's sender.
+// The parent's email comes from the child's booking that day (register key, else name).
+async function emailAccident(ctx, a) {
+  if (!a) return;
+  const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === a.club) || {};
+  const from = (CLUBS[a.club]?.sendFrom || '').trim() || defaultSender();
+  let parent = {};
+  try {
+    const kids = await bookedChildren(a.club, isoDay(new Date(a.occurred_at)));
+    const k = kids.find(x => a.child_key && x.key === a.child_key) || findChild(kids, a.child_name);
+    parent = k?.parent || {};
+  } catch { /* type the address */ }
+  const { subject, text } = renderTemplate('accident', accidentEmailVars(a, parent.name), a.club);
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
+    <h2>📧 Email the accident form: ${esc(a.child_name || '')}</h2>
+    <p class="small muted">The form is attached as a PDF${a.signed_at ? ' (signed)' : ' (not signed yet)'}. From ${esc(from)}.</p>
+    <label>To<input name="to" type="email" value="${esc(parent.email || '')}" required placeholder="the parent’s email"></label>
+    <label>Subject<input name="subject" value="${esc(subject)}" required></label>
+    <label>Message<textarea name="text" rows="12" style="font-family:inherit">${esc(text)}</textarea></label>
+    <div class="row"><button class="primary">✉ Send</button><button type="button" id="amX">Cancel</button></div></form>`;
+  dlg.showModal();
+  dlg.querySelector('#amX').onclick = () => dlg.close();
+  dlg.querySelector('form').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    if (!isEmail(f.to)) return toast('Enter the parent’s email address');
+    const btn = ev.submitter; btn.disabled = true;
+    try {
+      const doc = await accidentPdf(a, ctx);
+      const pdfBytes = new Uint8Array(doc.output('arraybuffer'));
+      const { token } = await gmailToken(from);
+      await sendGmail({ token, from, fromName: c.name || brand(), to: f.to.trim(), subject: f.subject, text: f.text, pdfBytes, filename: accidentFile(a) });
+      toast(`Accident form emailed to ${f.to.trim()}`); dlg.close();
+    } catch (e) { btn.disabled = false; toast(e.message, 7000); }
+  };
+}
+
 function lateFeeDialog(ctx, club, day, k, r) {
   const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === club) || {};
   const vars = lateVars({ parent: k.parent?.name, child: k.name, day, departedAt: r.departed_at, rules: lateRules(org.details), club: c });
