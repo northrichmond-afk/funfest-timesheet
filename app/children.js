@@ -8,7 +8,7 @@ import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
 import { parseScan, outsText, bookingSiblings, commentsBlock } from '../shared/checkin.js';
 import { outDialog } from '../shared/outdialog.js';
-import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineOutBlock, medicineOutOk } from '../shared/medicine.js';
+import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineOutBlock, medicineOutOk, medicineKids } from '../shared/medicine.js';
 import { signaturePad } from '../shared/signature.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { accidentSignBlock } from '../shared/accidents.js';
@@ -155,16 +155,22 @@ async function markDialog(dlg, opts, after) {
         opts = { ...opts, kids: opts.kids.map(c => ({ ...c, comments: Array.isArray(c.comments) ? c.comments : byKey.get(c.key) || [] })) }; } catch { /* no comments shown */ }
     }
   }
+  // drop-off: only children with medical needs are asked about medicine; a QR scan's list doesn't carry their notes
+  if (opts.action === 'arrive' && opts.kids.some(c => !('medical' in c))) {
+    try { const reg = await rpc('staff_register_list', { p_club: club, p_day: pDay() }); const byKey = new Map((reg?.children || []).map(c => [c.key, c.medical]));
+      opts = { ...opts, kids: opts.kids.map(c => ('medical' in c ? c : { ...c, medical: byKey.get(c.key) || null })) }; } catch { /* asked of no one */ }
+  }
   markForm(dlg, { ...opts, due }, acc, after);
 }
 
 function markForm(dlg, { code, key, parent, action, kids, due = [] }, acc, after) {
   const arrive = action === 'arrive', names = kids.map(c => c.name).join(' and ');
+  const medKids = medicineKids(kids, c => c.medical);   // asked about medicine: children with medical needs only
   dlg.innerHTML = `<form class="stack">
     <h2>${esc(names)} ${arrive ? (kids.length > 1 ? 'have arrived' : 'has arrived') : (kids.length > 1 ? 'are going home' : 'is going home')}</h2>
     ${arrive ? '' : commentsBlock(kids)}
     ${accidentSignBlock(acc)}
-    ${arrive ? medicineInBlock(kids) : medicineOutBlock(due)}
+    ${arrive ? medicineInBlock(medKids) : medicineOutBlock(due)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${arrive ? esc(parent || '') : ''}" autocomplete="off"></label>
     ${arrive ? '' : '<p class="small muted">Check the person collecting is allowed to collect. If you’re not sure, ask your manager before they leave.</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
@@ -180,7 +186,7 @@ function markForm(dlg, { code, key, parent, action, kids, due = [] }, acc, after
   const who = () => dlg.querySelector('[name=who]').value.trim();
   const bad = m => { dlg.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(m)}</div>`; };
   const med = () => {   // the medicine question must be answered at drop-off; medicine must be given back at collection
-    if (arrive) { const r = readMedicineIn(dlg, kids); if (!r.ok) { bad(r.error); return null; } return r; }
+    if (arrive) { const r = readMedicineIn(dlg, medKids); if (!r.ok) { bad(r.error); return null; } return r; }
     if (!medicineOutOk(dlg)) { bad('Please give back the medicine and tick the box.'); return null; }
     return { returned: due.map(m => m.key) };
   };

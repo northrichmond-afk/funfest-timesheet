@@ -2,12 +2,17 @@
 // Used by the admin register (admin/today.js) and the staff app (app/children.js).
 import { esc } from './ui.js';
 
-/** Drop-off: for each child, “Is an EpiPen or other medicine being handed over?” No / Yes + what and where it's kept. */
+/** Only children with medical needs are asked about medicine at drop-off: those with a medical note (first line kept
+ *  as .note). noteOf(kid) gives the note (pure, tested). */
+export const medicineKids = (kids, noteOf) => (kids || []).map(k => ({ ...k, note: String(noteOf(k) || '').trim().split(/\n+/)[0] })).filter(k => k.note);
+
+/** Drop-off: for each child with medical needs, “Is an EpiPen or other medicine being handed over?” No / Yes + what and where. */
 export function medicineInBlock(kids) {
+  if (!kids?.length) return '';
   return `<fieldset class="med-block"><legend>💊 Medicine</legend>
     <p class="small muted">Is the parent handing over an <b>EpiPen</b>, inhaler or any other medicine?</p>
     ${(kids || []).map(k => `<div class="med-row" data-key="${esc(k.key)}">
-      ${kids.length > 1 ? `<b class="small">${esc(k.name)}</b>` : ''}
+      <b class="small">${esc(k.name)}</b>${k.note ? `<div class="small med-note">⚕ ${esc(k.note)}</div>` : ''}
       <label class="inline"><input type="radio" name="med_${esc(k.key)}" value="no"> No</label>
       <label class="inline"><input type="radio" name="med_${esc(k.key)}" value="yes"> Yes</label>
       <input name="medtxt_${esc(k.key)}" placeholder="What medicine, and where it's kept (e.g. EpiPen ×2, office cupboard)" hidden autocomplete="off">
