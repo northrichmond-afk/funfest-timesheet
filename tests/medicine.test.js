@@ -38,3 +38,12 @@ test('hasMedical: yellow highlight only for children with medical notes', async 
   assert.equal(hasMedical(d, { key: 'x' }), false);
   assert.equal(hasMedical(undefined, { key: 'a' }), false);
 });
+
+test('medicineKids: only children with a medical note are asked, with its first line', async () => {
+  const { medicineKids, medicineInBlock } = await import('../shared/medicine.js');
+  const notes = new Map([['a', 'Allergy to kiwi, has an EpiPen\nmore'], ['b', '  ']]);
+  const got = medicineKids([{ key: 'a', name: 'A' }, { key: 'b', name: 'B' }, { key: 'c', name: 'C' }], k => notes.get(k.key));
+  assert.deepEqual(got, [{ key: 'a', name: 'A', note: 'Allergy to kiwi, has an EpiPen' }]);
+  assert.equal(medicineInBlock([]), '');
+  assert.match(medicineInBlock(got), /has an EpiPen/);
+});
