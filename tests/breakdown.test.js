@@ -28,3 +28,17 @@ test('each person uses their own pay rules', () => {
   const out = staffBreakdown(e, [], id => (id === 's2' ? { ...rules, no_break: true } : rules), '2026-12-24');
   assert.deepEqual([out.s1[0].c.paidMins, out.s2[0].c.paidMins], [570, 600]);
 });
+
+test('a clock-in not linked to the rota is shown with that day\'s rota shift, not as a missed one', () => {
+  const at = (p, site_id) => ({ ...p, site_id });
+  const a = at(plan('p1', 's1', '2026-12-21', '08:00', '18:00'), 'v1'), b = at(plan('p2', 's1', '2026-12-21', '08:00', '12:00'), 'v2'), c = at(plan('p3', 's1', '2026-12-22', '08:00', '18:00'), 'v1');
+  const e = at(entry('s1', '2026-12-21', '07:55', '20:00'), 'v1');
+  const out = staffBreakdown([e], [b, a, c], () => rules, '2026-12-24');
+  assert.deepEqual(out.s1.map(l => [l.date, l.state, l.plan.id]), [['2026-12-21', 'worked', 'p1'], ['2026-12-21', 'missed', 'p2'], ['2026-12-22', 'missed', 'p3']]);
+  assert.equal(out.s1[0].c.paidMins, 690, 'paid hours unchanged: not limited to the rota');
+  const other = staffBreakdown([at(entry('s2', '2026-12-21', '08:00', '18:00'), 'v1')], [a], () => rules, '2026-12-24');
+  assert.equal(other.s2[0].plan, null); assert.equal(other.s1[0].state, 'missed');
+  // a linked clock-in keeps its own rota shift, whichever comes first
+  const both = staffBreakdown([at(entry('s1', '2026-12-21', '07:00', '07:30'), 'v1'), at(entry('s1', '2026-12-21', '08:00', '18:00', a), 'v1')], [a], () => rules, '2026-12-24');
+  assert.deepEqual(both.s1.map(l => l.plan?.id ?? null), [null, 'p1']);
+});
