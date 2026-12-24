@@ -1579,8 +1579,9 @@ async function staffHub(s, tab = 'det') {
   const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']].filter(([k]) => k !== 'rec' || feat('onboarding'));
   if (!TABS.some(([k]) => k === tab)) tab = 'det';
   const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
-    d.innerHTML = `<b style="margin-right:.5rem">${esc(s.name)}</b>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isCurrent(s) ? '<button type="button" data-hubinv title="Email, WhatsApp or copy their invite to the staff app">✉ Invite</button>' : ''}`;
+    d.innerHTML = `<div class="hub-top"><b>${esc(s.name)}</b><button type="button" data-hubx title="Close without saving">✕ Close</button></div>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isCurrent(s) ? '<button type="button" data-hubinv title="Email, WhatsApp or copy their invite to the staff app">✉ Invite</button>' : ''}`;
     d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab));
+    d.querySelector('[data-hubx]').onclick = () => dlg.close();
     d.querySelector('[data-hubinv]')?.addEventListener('click', () => invite(s)); return d; };
   const put = () => { if (!dlg.open || dlg.querySelector('.hub-tabs')) return; const first = dlg.firstElementChild; if (first) first.prepend(bar()); };
   hubWatch?.disconnect();
