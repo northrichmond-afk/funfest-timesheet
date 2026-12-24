@@ -29,6 +29,7 @@ main { max-width: 1400px; }
 /* a person's pop-up: name, tabs and ✕ Close stay at the top while it scrolls (1.2rem = the pop-up's padding) */
 .hub-tabs { position: sticky; top: -1.2rem; z-index: 5; margin: -1.2rem -1.2rem 1rem; padding: .7rem 1.2rem; align-items: center; background: var(--card); border-bottom: 1px solid var(--line); }
 .hub-top { flex: 1 0 100%; display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: 1.05rem; }
+@media (max-width: 640px) { .hub-tabs { gap: .3rem; } .hub-tabs button { padding: .35rem .55rem; font-size: .82rem; min-height: 0; } }
 .hub-tabs ~ div .own-close { display: none; }   /* Details & files has its own Close when opened elsewhere */
 @media print { .subtabs { display: none !important; } }
 button.stat { border: 1px solid var(--line); font: inherit; color: inherit; }
