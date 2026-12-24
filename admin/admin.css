@@ -133,3 +133,6 @@ tr.ds-subrow > td { border-top: none; padding-top: 0; }
 /* ● Status button: green when website orders are up to date, red when not */
 #statusBtn.status-ok { background: #16a34a; color: #fff; border-color: #15803d; }
 #statusBtn.status-bad { background: #dc2626; color: #fff; border-color: #b91c1c; }
+
+/* Timesheets summary: paid more than planned */
+tr.over-planned > td { background: #fee2e2; }

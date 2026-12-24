@@ -1296,7 +1296,7 @@ async function timesheetSummary(f, entries) {
       <h2>Summary by staff</h2>
       <div class="table-wrap"><table>
         <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th>' : ''}</tr>
-        ${rows.map(r => `<tr><td>${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
+        ${rows.map(r => `<tr${r.planned && r.paid > r.planned ? ' class="over-planned" title="Paid hours are more than the planned (rota) hours"' : ''}><td>${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
           <td class="num">${r.planned ? fmtHours(r.paid - r.planned) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
           <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
