@@ -1,5 +1,5 @@
 // Accident / incident / near miss forms (the 2021 form, migration 060): questions shared by the admin Dashboard
-// (record, parent signs at collection), the staff app (parent signs at collection) and the signed PDF filed in
+// (record, parent signs at collection), the staff app (parent signs at collection) and the signed PDF
 // (PDFs are made on demand; forms are kept in the database).
 
 import { esc } from './ui.js';
