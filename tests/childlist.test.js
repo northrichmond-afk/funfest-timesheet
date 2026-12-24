@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChildList, filterChildren, rowClass, lineKey } from '../shared/childlist.js';
+import { buildChildList, filterChildren, rowClass, lineKey, markPasswords } from '../shared/childlist.js';
 import { joinDetails } from '../shared/samechild.js';
 
 const orders = [
@@ -68,4 +68,12 @@ test('joining details keeps every different note once', () => {
   assert.equal(joinDetails([]), null);
   const j = joinDetails([{ medical_notes: 'Nut allergy', updated_at: '1' }, { medical_notes: 'Nut  allergy, EpiPen', date_of_birth: '2019-01-01', updated_at: '2' }]);
   assert.equal(j.medical_notes, 'Nut  allergy, EpiPen'); assert.equal(j.date_of_birth, '2019-01-01');
+});
+
+test('No password: head office has none, or contacts not loaded; children last booked before 2026 are left out', () => {
+  const kid = (name, keys, lastDay = '2026-07-01') => ({ name, keys, lastDay });
+  const rows = markPasswords([kid('Has One', ['1']), kid('Has None', ['2']), kid('Not Loaded', ['3']), kid('Looked For', ['4']), kid('Old Child', ['5'], '2025-12-22'), kid('Two Ids', ['6', '7']), kid('No Booking', ['8'], '')],
+    [{ child_key: '1', read_at: 'x' }, { child_key: '2', read_at: 'x' }, { child_key: '4', read_at: null }, { child_key: '7', read_at: 'x' }], ['1', '7']);
+  assert.deepEqual(rows.map(r => r.password), ['', 'none', 'contacts', 'contacts', '', '', '']);
+  assert.deepEqual(filterChildren(rows, { filter: 'nopass' }).map(r => r.name).sort(), ['Has None', 'Looked For', 'Not Loaded']);
 });

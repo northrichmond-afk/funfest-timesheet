@@ -3,6 +3,7 @@
 // (child_details, migrations 073 + 074) and their SEND records (send_children, migration 067).
 
 import { sameChild, lineKey, joinDetails } from './samechild.js';
+import { CONTACTS_FROM } from './childcontacts.js';
 
 const DEAD = ['cancelled', 'refunded', 'failed', 'trash', 'pending'];
 const norm = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -72,13 +73,29 @@ function finish(k) {
   return out;
 }
 
-/** Filter ('all' | 'send' | 'medical') and search (every word in the name, parent, email, age group or notes); SEND
+/**
+ * Marks the children with no collection password (row.password: 'none' = head office has their contacts but no password,
+ * 'contacts' = their contacts aren't loaded yet, '' = they have one, or were last booked before contacts are loaded for).
+ * read: child_contacts rows ({ child_key, read_at }); withWord: the child_keys that have a password (never the password).
+ */
+export function markPasswords(rows = [], read = [], withWord = []) {
+  const got = new Set(read.filter(r => r.read_at).map(r => r.child_key)), word = new Set(withWord);
+  for (const r of rows) {
+    r.password = !r.lastDay || r.lastDay < CONTACTS_FROM || r.keys.some(k => word.has(k)) ? '' : r.keys.some(k => got.has(k)) ? 'none' : 'contacts';
+  }
+  return rows;
+}
+
+/** Whether a row belongs under a filter button. */
+export const inFilter = (r, filter) => (filter === 'send' ? r.isSend : filter === 'medical' ? r.isMedical : filter === 'nopass' ? !!r.password : true);
+
+/** Filter ('all' | 'send' | 'medical' | 'nopass') and search (every word in the name, parent, email, age group or notes); SEND
  *  and medical children first, then by surname. */
 export function filterChildren(rows = [], { filter = 'all', q = '' } = {}) {
   const words = norm(q).split(' ').filter(Boolean);
   const surname = n => { const w = String(n || '').trim().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`.toLowerCase(); };
   return rows
-    .filter(r => filter === 'send' ? r.isSend : filter === 'medical' ? r.isMedical : true)
+    .filter(r => inFilter(r, filter))
     .filter(r => {
       const hay = norm([r.name, r.parent?.name, r.parent?.email, r.ageGroup, r.details?.medical_notes, r.details?.send_notes, r.send?.details].join(' '));
       return words.every(w => hay.includes(w));
