@@ -8,7 +8,7 @@ import { scheduleText } from '../shared/woosched.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
-import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, FORWARDERS, forwarderFor } from '../shared/recon.js';
+import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, ponchoSyncSince, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { defaultClub } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
@@ -213,15 +213,28 @@ export function listenForPonchoPay(onSaved) {
       await upsertAll('pp_payouts', outs, 'id');
       await sb.from('recon_settings').update({ pp_synced_at: new Date().toISOString() }).eq('id', 1);
       e.source?.postMessage({ type: 'ff-done', payments: pays.length, payouts: outs.length }, PP_ORIGIN);
-      toast(`PonchoPay synced: ${pays.length} payments, ${outs.length} payouts ✓`, 6000);
+      toast(`PonchoPay synced: ${pays.length} ${e.data.partial ? 'new or changed ' : ''}payments, ${outs.length} payouts ✓`, 6000);
     } catch (err) {
       e.source?.postMessage({ type: 'ff-error', message: err.message }, PP_ORIGIN);
       toast(`PonchoPay sync failed: ${err.message}`, 8000);
     }
     onSaved?.();
   });
-  // tell the PonchoPay tab we're ready for the data (repeat until it arrives: PonchoPay may still be reading)
-  const ping = () => { if (done) return; try { window.opener?.postMessage('ff-ready', PP_ORIGIN); } catch { /* opener gone */ } setTimeout(ping, 1500); };
+  // tell the PonchoPay tab we're ready, and where to start reading from (only what's new or may still change;
+  // repeat until the data arrives: PonchoPay may still be reading). Bookmarks made before this only use 'ff-ready'.
+  let since = null;
+  Promise.all([
+    sb.from('pp_payments').select('created_at,subsidies').gte('created_at', new Date(Date.now() - 400 * 864e5).toISOString()).limit(5000),
+    sb.from('pp_payouts').select('booked_at').order('booked_at', { ascending: false }).limit(1),
+  ]).then(([p, o]) => { since = ponchoSyncSince(p.data || [], o.data || []); }).catch(() => { since = { payments: null, payouts: null }; });
+  const ping = () => {
+    if (done) return;
+    try {
+      window.opener?.postMessage('ff-ready', PP_ORIGIN);
+      if (since) window.opener?.postMessage({ type: 'ff-since', ...since }, PP_ORIGIN);
+    } catch { /* opener gone */ }
+    setTimeout(ping, 1500);
+  };
   ping();
 }
 
@@ -231,11 +244,15 @@ export function bookmarklet() {
   const target = `${ADMIN_ORIGIN}${location.pathname}#payments-import`;
   // Opens the admin page straight away (a pop-up needs the click), then reads PonchoPay and
   // hands the data over when the admin page says it's ready.
+  // Waits for the admin page's 'ff-since' (where to start: only payments that are new or may still change, and
+  // recent payouts), up to 15 seconds, else reads everything. PonchoPay lists newest first, so reading stops at
+  // the first page that is all older than that (if a page isn't newest first, it reads on to the end).
   const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(ADMIN_ORIGIN)};if(location.origin!=='${PP_ORIGIN}'){document.title='Open PonchoPay first';return}`
-    + `let ready=false,data=null,sent=false;const w=window.open(A,'ffsync');const send=()=>{if(ready&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
-    + `const h=e=>{if(e.origin!==O)return;if(e.data==='ff-ready'){ready=true;send()}if(e.data&&e.data.type==='ff-done'){document.title='Fun Fest sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='Fun Fest sync failed: '+e.data.message};addEventListener('message',h);`
-    + `const all=async p=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();out.push(...j.results);document.title='Fun Fest sync '+out.length;if(out.length>=j.total||!j.results.length)break}return out};`
-    + `try{const payments=await all('/api/payment/search?guaranteed=true');const payouts=await all('/api/payout/search');data={type:'ff-ponchopay',payments,payouts};send()}`
+    + `let since=null,data=null,sent=false,gotSince;const sinceP=new Promise(r=>{gotSince=r;setTimeout(()=>r(null),15000)});const w=window.open(A,'ffsync');const send=()=>{if(since!==null&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
+    + `const h=e=>{if(e.origin!==O)return;if(e.data&&e.data.type==='ff-since'&&since===null){since=e.data;gotSince(e.data);send()}if(e.data&&e.data.type==='ff-done'){document.title='Fun Fest sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='Fun Fest sync failed: '+e.data.message};addEventListener('message',h);`
+    + `const all=async(p,from,key)=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();const res=j.results||[];out.push(...res);document.title='Fun Fest sync '+out.length;if(out.length>=j.total||!res.length)break;`
+    + `if(from){const d=res.map(x=>Date.parse(x[key])).filter(n=>n===n);const desc=d.every((n,i)=>!i||n<=d[i-1]);if(desc&&d.length&&d[d.length-1]<Date.parse(from))break}}return out};`
+    + `try{const s=(await sinceP)||{};since=s;const payments=await all('/api/payment/search?guaranteed=true',s.payments,'createdDate');const payouts=await all('/api/payout/search',s.payouts,'bookingDate');data={type:'ff-ponchopay',payments,payouts,partial:!!(s.payments||s.payouts)};send()}`
     + `catch(e){document.title='Fun Fest sync failed: '+e.message;console.error(e)}})()`;
   return 'javascript:' + encodeURIComponent(code);
 }

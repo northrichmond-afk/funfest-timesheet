@@ -207,6 +207,31 @@ export function paymentsFromEvents(events = [], known = []) {
   return [...out.values()];
 }
 
+/**
+ * Where the PonchoPay bookmark can start reading from, instead of the whole history.
+ * Payments keep changing after they're made (Tax-Free Childcare and vouchers are paid out and reach the bank
+ * weeks later, refunds), so the payments read goes back to the oldest payment still not settled (a part not yet
+ * in the bank and not refunded), and at least 7 days before the newest payment, but never more than 120 days back.
+ * Payouts don't change once made: 14 days before the newest one. Nothing saved yet → null (read everything).
+ * payments: [{ created_at, subsidies: [{ amount, refunded, inBank }] }]; payouts: [{ booked_at }]. ISO strings back.
+ */
+export function ponchoSyncSince(payments = [], payouts = [], now = new Date()) {
+  const day = 864e5, t = d => (d ? new Date(d).getTime() : NaN);
+  let pays = null;
+  const made = payments.map(p => t(p.created_at)).filter(Number.isFinite);
+  if (made.length) {
+    const newest = Math.max(...made);
+    const open = payments.filter(p => (p.subsidies || []).some(s => !s.inBank && !((+s.refunded || 0) >= (+s.amount || 0) && +s.amount > 0)))
+      .map(p => t(p.created_at)).filter(Number.isFinite);
+    let from = Math.min(newest - 7 * day, ...open);
+    from = Math.max(from, Math.min(newest, +now) - 120 * day);
+    pays = new Date(from).toISOString();
+  }
+  const booked = payouts.map(p => t(p.booked_at)).filter(Number.isFinite);
+  const outs = booked.length ? new Date(Math.max(...booked) - 14 * day).toISOString() : null;
+  return { payments: pays, payouts: outs };
+}
+
 /** Compact a PonchoPay /api/payout/search result. */
 export function compactPonchoPayout(p) {
   return {
