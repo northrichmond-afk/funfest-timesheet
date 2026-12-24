@@ -74,7 +74,7 @@ export async function tabPnl(ctx) {
         <div class="stat" title="Franchise fee ${gbp(total.fee)} + marketing levy ${gbp(total.levy)} + VAT ${gbp(total.feesVat)}"><div class="v">${gbp(total.fees)}</div><div class="k">Franchise fees (${ff.feePct}% + ${ff.levyPct}% levy + VAT)</div></div>
         <div class="stat"><div class="v" style="color:${total.profit < 0 ? '#be123c' : '#15803d'}">${gbp(total.profit)}</div><div class="k">Profit${margin != null ? ` (${margin}%)` : ''}</div></div>
       </div>
-      ${total.noRate ? `<div class="msg warn small">${total.noRate} shift${total.noRate === 1 ? '' : 's'} by staff with no hourly rate aren’t costed: add their rate on Employees › 👤 Open › Admin.</div>` : ''}
+      ${total.noRate ? `<div class="msg warn small">${total.noRate} shift${total.noRate === 1 ? '' : 's'} by staff with no hourly rate aren’t costed: add their rate on Employees › double-click the person › Admin.</div>` : ''}
       ${noRent ? '<div class="msg info small">No rent set for this club’s venues: add it on Setup › Business and clubs › venue › Edit (rent per classroom per day).</div>' : ''}
       ${rows.length ? `<div class="table-wrap"><table>
         <tr><th>Day</th><th class="num">Revenue</th><th class="num">Staff cost</th><th class="num">Paid hours</th><th class="num">Rent</th><th class="num">Classrooms</th><th class="num">PonchoPay fees</th><th class="num">Franchise fees</th><th class="num">Profit</th></tr>

@@ -1406,10 +1406,10 @@ async function tabStaff() {
 
 }
 
-// ➕ Add staff: the last sub-tab of the Employees page (after Archived)
+// ➕ Add Employee: the last sub-tab of the Employees page (after Archived)
 function addStaffPane(box) {
   box.querySelector('#staffAddPane').innerHTML = `
-      <h2 style="margin-top:.6rem">Add staff</h2>
+      <h2 style="margin-top:.6rem">Add Employee</h2>
       <p class="muted small">Use the email the person will sign in with: their <strong>Google account</strong>, or any email if they'll use a password. Only emails on this list can sign in.</p>
       <form id="add" class="row">
         <label>Name<input name="name" required></label>
@@ -1464,15 +1464,15 @@ let staffGroup = 'active';
 function renderStaffList() {
   const box = document.getElementById('staffList');
   if (!box) return;
-  const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup) || ['add', 'Add staff', () => false];
+  const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup) || ['add', 'Add Employee', () => false];
   const list = state.staff.filter(test);
   const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
   const showRecruit = ['pending', 'invited', 'archived'].includes(staffGroup);
   box.innerHTML = `
-    <div class="subtabs">${STAFF_GROUPS.filter(([k]) => k !== 'pending' || feat('onboarding')).map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add staff</button></div>
+    <div class="subtabs">${STAFF_GROUPS.filter(([k]) => k !== 'pending' || feat('onboarding')).map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add Employee</button></div>
     ${staffGroup === 'add' ? '<div id="staffAddPane"></div>' : list.length ? `<div class="table-wrap"><table id="staffTable">
       <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
-      ${list.map(s => `<tr data-id="${s.id}">
+      ${list.map(s => `<tr data-id="${s.id}" class="staff-row" title="Double-click to open ${esc(s.name)}">
         <td>${esc(s.name)}</td><td class="small">${esc(s.email)}</td><td class="small">${esc(s.phone || '')}</td>
         <td>${FULL_ACCESS.includes(jobRole(s)) ? `<span class="pill info">${roleLabel(jobRole(s))}</span>` : esc(roleLabel(jobRole(s)))}</td>
         <td>${esc(s.default_site_id ? siteName(s.default_site_id) : '')}</td><td class="num">${s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : ''}</td>
@@ -1481,15 +1481,12 @@ function renderStaffList() {
         <td class="small">${s.last_login_at ? dayLabel(localDate(s.last_login_at)) : 'Never'}</td>`}
         <td><div class="actions">
           ${s.status === 'pending' ? `<button data-app="${s.id}">📄 Send application form</button> <button class="primary" data-done="${s.id}">✓ Complete</button>` : ''}
-          ${isCurrent(s) ? `<button data-inv="${s.id}">Invite</button>` : ''}
           ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
           ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button> <button class="danger" data-delstaff="${s.id}" title="Delete this account">🗑 Delete</button>` : ''}
-          <button class="primary" data-hub="${s.id}" title="Details & files, application & references, and admin settings">👤 Open</button>
         </div></td></tr>`).join('')}
     </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
   box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
   if (staffGroup === 'add') { addStaffPane(box); return; }
-  box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => invite(state.staff.find(s => s.id === b.dataset.inv)));
   const one = id => state.staff.find(s => s.id === id);
   const setStatus = async (s, status, msg, group) => {
     const { error } = await sb.from('staff').update({ status }).eq('id', s.id);
@@ -1497,7 +1494,8 @@ function renderStaffList() {
     s.status = status; toast(msg); staffGroup = group; renderStaffList(); return true;
   };
   box.querySelectorAll('[data-app]').forEach(b => b.onclick = () => sendApplicationForm(one(b.dataset.app)));
-  box.querySelectorAll('[data-hub]').forEach(b => { const s = one(b.dataset.hub); b.onclick = () => staffHub(s, s.status === 'pending' ? 'rec' : 'det'); });
+  // Double-click a person (not on a button) to open their pop-up on Details & files
+  box.querySelectorAll('tr.staff-row').forEach(tr => tr.ondblclick = (e) => { if (e.target.closest('button, a, input, select')) return; window.getSelection()?.removeAllRanges(); staffHub(one(tr.dataset.id), 'det'); });
   box.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
     const s = one(b.dataset.done);
     if (!window.confirm(`${s.name}'s application is complete? They move to Invited and can sign in to the staff app.`)) return; // eslint-disable-line no-alert
@@ -1520,8 +1518,9 @@ async function staffHub(s, tab = 'det') {
   const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']].filter(([k]) => k !== 'rec' || feat('onboarding'));
   if (!TABS.some(([k]) => k === tab)) tab = 'det';
   const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
-    d.innerHTML = `<b style="margin-right:.5rem">${esc(s.name)}</b>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}`;
-    d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab)); return d; };
+    d.innerHTML = `<b style="margin-right:.5rem">${esc(s.name)}</b>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isCurrent(s) ? '<button type="button" data-hubinv title="Email, WhatsApp or copy their invite to the staff app">✉ Invite</button>' : ''}`;
+    d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab));
+    d.querySelector('[data-hubinv]')?.addEventListener('click', () => invite(s)); return d; };
   const put = () => { if (!dlg.open || dlg.querySelector('.hub-tabs')) return; const first = dlg.firstElementChild; if (first) first.prepend(bar()); };
   hubWatch?.disconnect();
   dlg.classList.remove('xwide'); dlg.style.maxWidth = '';

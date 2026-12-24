@@ -51,7 +51,7 @@ export function setupSteps(s) {
     ['PonchoPay', !!s.ppKey, 'connections', 'Save the PonchoPay integration key and paste the webhook addresses into PonchoPay.'],
     ['Payments start date', !!s.startDate, 'payments', 'The date the payment checks start from.'],
     ['Safeguarding phone number', !!d.recruitment?.safeguardingPhone, 'recruitment', 'Your local council’s safeguarding number, shown on the job application form.'],
-    ['Invite your staff', (s.staff || 0) > 1, null, 'Staff tab › “+ Add staff” (they get an invite email).'],
+    ['Invite your staff', (s.staff || 0) > 1, null, 'Staff tab › “➕ Add Employee” (they get an invite email).'],
   ].filter(st => st[2] !== 'recruitment' || businessHas(s.clubs || clubsLoaded, 'onboarding'));
 }
 
