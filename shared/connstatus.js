@@ -30,7 +30,7 @@ export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = nu
   const bankAge = lastBankDate ? (now - new Date(lastBankDate + 'T23:59:59Z')) / DAY : Infinity;
   const bank = {
     ok: bankAge <= 4,
-    detail: lastBankDate ? `Latest transaction: ${day(lastBankDate)}.${bankAge <= 4 ? '' : ' Download a new HSBC statement into the bank folder, then Refresh.'}` : 'No bank statements read yet.',
+    detail: lastBankDate ? `Latest transaction: ${day(lastBankDate)}.${bankAge <= 4 ? '' : ' Download a new bank statement into the bank folder, then Refresh.'}` : 'No bank statements read yet.',
     last: settings.bank_synced_at,
   };
   return { wp, pp, bank };

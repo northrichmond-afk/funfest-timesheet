@@ -293,10 +293,10 @@ export async function dataSourcesHtml() {
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
             <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ Fun Fest sync</a></div></td></tr>
-        <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
+        <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
-          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose HSBC CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
+          <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose bank statement CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
       </table></div>
     </div>`;
 }
