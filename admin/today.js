@@ -848,11 +848,18 @@ function parentDialog(ctx, club, k, showCode) {
   const box = dlg.querySelector('#parHo');
   loadContacts(club, k).then(c => {
     box.innerHTML = !c ? '<p class="msg warn small">No contacts or collection password from head office yet: use the ⭐ Booking Data Sync bookmark (Setup › Connections › Head office registers).</p>'
-      : `<p style="margin:0 0 .6rem">🔑 Collection password: <b style="font-size:1.25rem">${c.security_word ? esc(c.security_word) : '—'}</b></p>
+      : `<p style="margin:0 0 .6rem">🔑 Collection password: ${c.security_word ? '<b id="parWord" style="font-size:1.25rem" aria-live="polite">••••••</b> <button type="button" class="small" id="parShow">👁 Show</button>' : '<b>none at head office</b>'}</p>
         <table class="small"><tr><th>Contact</th><th>Phone</th></tr>${c.contacts.map(x => `<tr>
           <td><b>${esc(x.name || '—')}</b>${x.relationship ? ` <span class="muted">(${esc(x.relationship)})</span>` : ''}<div class="muted">${x.kind === 'parent' ? 'Parent / guardian' : 'Emergency contact'}</div>${x.legal ? `<div class="muted">Legal responsibility: ${esc(x.legal)}</div>` : ''}</td>
           <td>${telLink(x.phone)}</td></tr>`).join('')}</table>
         <p class="small muted">From head office, read ${esc(new Date(c.read_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}.</p>`;
+    // hidden (not on the page at all) until someone clicks Show; Hide, or closing the pop-up, hides it again
+    const btn = box.querySelector('#parShow');
+    if (btn) btn.onclick = () => {
+      const word = box.querySelector('#parWord'), show = btn.textContent.includes('Show');
+      word.textContent = show ? c.security_word : '••••••';
+      btn.textContent = show ? '🙈 Hide' : '👁 Show';
+    };
   }).catch(e => { box.innerHTML = `<p class="msg bad small">Couldn't load the contacts: ${esc(e.message)}</p>`; });
 }
 
