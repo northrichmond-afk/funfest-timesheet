@@ -353,7 +353,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
     <div class="stack">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
         <h2 style="margin:0">${esc(s.name)} ${status}</h2>
-        <form method="dialog" style="display:flex;gap:.4rem"><button type="button" id="recruit">📋 Application &amp; references</button><button type="button" id="pdf">⬇️ PDF</button><button>Close</button></form>
+        <form method="dialog" style="display:flex;gap:.4rem"><button type="button" id="recruit">📋 Application &amp; references</button><button type="button" id="pdf">⬇️ PDF</button><button class="own-close">Close</button></form>
       </div>
 
       <h3>Summary</h3>
