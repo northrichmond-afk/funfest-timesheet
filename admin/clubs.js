@@ -353,7 +353,7 @@ async function onboardingCard(ctx, box) {
     <p class="small muted">What each franchisee still has to set up. Only yes/no answers and counts: none of their staff, parent or child details.</p>
     ${data.map((r, i) => {
       const items = onboardingItems(r), need = items.filter(x => !x.optional), done = need.filter(x => x.ok).length;
-      return `<details class="setup-section card"${done < need.length ? ' open' : ''}>
+      return `<details class="setup-section card" id="ob-${i}">
         <summary><b>${esc(r.name)}</b> <span class="pill ${done === need.length ? 'ok' : 'warn'}">${done} of ${need.length} done</span>
           <span class="small muted">· set up ${new Date(r.created_at).toLocaleDateString('en-GB')}</span></summary>
         <div class="table-wrap"><table>
