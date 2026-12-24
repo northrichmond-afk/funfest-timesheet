@@ -3,6 +3,7 @@ import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
+import { staffBreakdown } from '../shared/breakdown.js';
 import { calcEntry, explainEntry, plannedHours, rulesFor, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
 import { phoneLabel, phoneByEntry } from '../shared/phone.js';
@@ -889,6 +890,8 @@ const payRules = () => ({ ...state.settings, ...breakRules() });
 const payRulesOf = staffId => rulesFor(payRules(), (state.allStaff || []).find(s => s.id === staffId));   // their Deduct lunch break tick
 
 const entryFilter = { from: mondayOf(today()), to: today(), staff: '', site: '', status: '' };
+const openStaff = new Set();   // Summary by staff: the people whose days are open
+remember('tsOpen', () => [...openStaff], v => v.forEach(id => openStaff.add(id)));
 remember('entries', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
 
 async function fetchEntries(f) {
@@ -1299,7 +1302,8 @@ async function reportCritical() {
 /** The hours summary for a period (stats, summary by staff with CSV / print, exceptions, lock): at the top of Admin › Timesheets, and
  *  the Managers' / Deputies' Reports. f: { from, to, site }; entries: that period's shifts. Returns { html, bind(rerender) }. */
 async function timesheetSummary(f, entries) {
-  const plans = forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data);
+  const plans = (forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data) || [])
+    .filter(p => (!f.site || p.site_id === f.site) && (!f.staff || p.staff_id === f.staff));   // the same people and venue as the shifts shown
   const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
   const isLocked = (locks || []).some(l => l.period_start <= f.from && l.period_end >= f.to);
 
@@ -1317,12 +1321,11 @@ async function timesheetSummary(f, entries) {
     if (e.status !== 'approved') r.unapproved++;
     detail.push({ e, c });
   }
-  for (const p of plans || []) {
-    if (f.site && p.site_id !== f.site) continue;
+  for (const p of plans) {
     get(p.staff_id).planned += plannedHours(p, payRulesOf(p.staff_id)).mins;   // same break rule as Paid
   }
   // Planned shifts with no clock-in at all
-  const noShows = (plans || []).filter(p => (!f.site || p.site_id === f.site) && p.shift_date < today() &&
+  const noShows = plans.filter(p => p.shift_date < today() &&
     !entries.some(e => e.planned_shift_id === p.id));
 
   const rows = Object.values(by).sort((a, b) => staffName(a.id).localeCompare(staffName(b.id)));
@@ -1334,6 +1337,25 @@ async function timesheetSummary(f, entries) {
   const pay = id => (rate(id) ? (by[id].paid / 60) * rate(id) : 0);
   const holiday = id => (state.staff.find(s => s.id === id)?.on_payroll === false ? 0 : pay(id) * hpRate / 100);
   const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
+  // Opening a person's row shows the days that make up their total (shared/breakdown.js)
+  const days = staffBreakdown(entries, plans, payRulesOf, today());
+  const cols = totPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
+  const dayRow = (l, id) => {
+    const { entry: e, c, plan: p } = l, money = totPay && rate(id);
+    const rota = p || e?.planned_shifts;
+    const notes = l.state === 'missed' ? (f.status ? '<span class="muted">No clock-in with this status</span>' : '<span class="pill bad">Didn’t clock in</span>') : l.state === 'coming' ? '<span class="muted">Not yet</span>'
+      : [c.open ? '<span class="pill warn">No end time</span>' : '', c.amended ? `<span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : c.capped ? `<span class="pill warn" title="Rounded: ${fmtHours(c.roundedMins)}; the rota's hours are ${fmtHours(c.plannedMins)}">Rota limit</span>` : '',
+        c.lateMins ? `Late ${c.lateMins} min` : '', c.earlyFinishMins ? `Left ${c.earlyFinishMins} min early` : '', e.status !== 'approved' ? statusPill(e) : ''].filter(Boolean).join(' ');
+    return `<tr><td>${dayLabel(l.date)}</td><td>${esc(siteName((e || p).site_id))}</td><td>${rota ? `${hhmm(rota.expected_start)}–${hhmm(rota.expected_end)}` : '—'}</td>
+      <td>${e ? `${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'}` : '—'}</td><td class="num">${c && !c.open && c.breakMins ? c.breakMins + 'm' : '—'}</td>
+      <td class="num">${l.plannedMins == null ? '—' : fmtHours(l.plannedMins)}</td><td class="num">${c && !c.open ? `<strong>${fmtHours(c.paidMins)}</strong>` : '—'}</td>
+      ${money ? `<td class="num">${c && !c.open ? '£' + (c.paidMins / 60 * rate(id)).toFixed(2) : '—'}</td>` : ''}<td class="small">${notes}</td></tr>`;
+  };
+  const daysRow = r => `<tr class="ts-days" data-days="${r.id}" ${openStaff.has(r.id) ? '' : 'hidden'}><td colspan="${cols}"><table>
+      <tr><th>Day</th><th>Venue</th><th>Rota</th><th>Clocked</th><th class="num">Break</th><th class="num">Planned</th><th class="num">Paid</th>${totPay && rate(r.id) ? '<th class="num">Pay</th>' : ''}<th>Notes</th></tr>
+      ${(days[r.id] || []).map(l => dayRow(l, r.id)).join('')}
+      <tr class="total-row"><td colspan="5"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${totPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td></td></tr>
+    </table></td></tr>`;
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
   const html = `    <div class="stats">
@@ -1346,15 +1368,16 @@ async function timesheetSummary(f, entries) {
     </div>
     <div class="card">
       <h2>Summary by staff</h2>
+      ${rows.length ? '<p class="small muted">Click a person to see the days that make up their total. <button type="button" class="small" id="tsAll"></button></p>' : ''}
       <div class="table-wrap"><table>
         <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
-        ${rows.map(r => `<tr${r.planned && r.paid > r.planned ? ' class="over-planned" title="Paid hours are more than the planned (rota) hours"' : ''}><td>${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
+        ${rows.map(r => `<tr class="ts-staff${r.planned && r.paid > r.planned ? ' over-planned" title="Paid hours are more than the planned (rota) hours. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
           <td class="num">${r.planned ? fmtHours(r.paid - r.planned) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
           <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
           ${totPay ? `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) : ''}</td>
             <td class="num">${rate(r.id) ? (state.staff.find(x => x.id === r.id)?.on_payroll === false ? '<span class="muted small">not on payroll</span>' : '£' + holiday(r.id).toFixed(2)) : ''}</td>
-            <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>`).join('')
+            <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>${daysRow(r)}`).join('')
           || '<tr><td colspan="12" class="muted">No data for this period.</td></tr>'}
         ${totPay && rows.length ? `<tr class="total-row"><th colspan="9" style="text-align:right">Totals</th><th class="num">£${totPay.toFixed(2)}</th><th class="num">£${totHoliday.toFixed(2)}</th><th class="num">£${(totPay + totHoliday).toFixed(2)}</th></tr>` : ''}
       </table></div>
@@ -1383,6 +1406,18 @@ async function timesheetSummary(f, entries) {
     </div>`;
   const bind = rerender => {
     const $ = id => document.getElementById(id);
+  const staffRows = [...view.querySelectorAll('tr.ts-staff')];
+  const label = () => { if ($('tsAll')) $('tsAll').textContent = staffRows.every(t => openStaff.has(t.dataset.staff)) ? '▾ Close all' : '▸ Open all'; };
+  const show = (tr, on) => {
+    openStaff[on ? 'add' : 'delete'](tr.dataset.staff);
+    tr.setAttribute('aria-expanded', on); tr.nextElementSibling.hidden = !on; label();
+  };
+  staffRows.forEach(tr => {
+    tr.onclick = () => show(tr, !openStaff.has(tr.dataset.staff));
+    tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tr.onclick(); } };
+  });
+  if ($('tsAll')) $('tsAll').onclick = () => { const on = !staffRows.every(t => openStaff.has(t.dataset.staff)); staffRows.forEach(t => show(t, on)); };
+  label();
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
     ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay'],

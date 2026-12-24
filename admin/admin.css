@@ -142,6 +142,13 @@ tr.ds-subrow > td { border-top: none; padding-top: 0; }
 
 /* Timesheets summary: paid more than planned */
 tr.over-planned > td { background: #fee2e2; }
+tr.ts-staff { cursor: pointer; }
+tr.ts-staff > td:first-child, tr.ts-days td:not(:last-child) { white-space: nowrap; }
+tr.ts-staff:hover > td:first-child { text-decoration: underline; }
+.ts-arrow { display: inline-block; color: var(--muted); transition: transform .12s; }
+tr.ts-staff[aria-expanded="true"] .ts-arrow { transform: rotate(90deg); }
+tr.ts-days > td { padding: .3rem .6rem .9rem 1.6rem; background: #faf7fd; }
+tr.ts-days table { width: 100%; font-size: .88rem; }
 
 /* Employees list: double-click a person to open them */
 tr.staff-row { cursor: pointer; user-select: none; }
