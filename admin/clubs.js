@@ -49,16 +49,24 @@ export async function tabClubs(ctx) {
   const missing = [!od.companyNo && 'company number', !od.phone && 'phone', !od.address && 'registered address', !od.sendFrom && 'send-from Gmail'].filter(Boolean);
   const defClub = clubs.find(c => c.active !== false) || clubs[0];   // the club the header picker starts on
   view.innerHTML = `
-    <div class="card">
+    <div class="card biz-card">
+      <div class="section-kicker">🏢 Business</div>
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(org?.name || 'Your business')}</h2><button id="orgEdit">Edit</button></div>
       <p class="small">${esc(org?.brand || 'Fun Fest')}${od.companyNo ? ` · Company no. ${esc(od.companyNo)}` : ''}${od.phone ? ` · ${esc(od.phone)}` : ''}${od.address ? `<br>${esc(od.address)}` : ''}
         ${od.sendFrom ? `<br>Emails sent from ${esc(od.sendFrom)}` : ''}${defClub && clubs.length > 1 ? `<br>Admin pages open on <b>${esc(defClub.label || defClub.name)}</b> (the first club below); switch club at the top of the page` : ''}</p>
       ${missing.length ? `<div class="msg warn small">Still to fill in: ${esc(missing.join(', '))}.</div>` : ''}
     </div>
 
+    <div class="clubs-head">
+      <h2 style="margin:0">🏫 Clubs <span class="muted small">(${clubs.length})</span></h2>
+      <button class="primary" id="addClub">+ Add club</button>
+    </div>
+    ${clubs.length ? '' : '<p class="muted">No clubs yet: “+ Add club” with the club’s booking website.</p>'}
+
     ${clubs.map(c => {
       const vs = sites.filter(s => s.club_slug === c.slug);
-      return `<div class="card">
+      return `<div class="card club-card">
+        <div class="section-kicker">Club</div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
           <h2 style="margin:0">${esc(c.name)} ${c.active ? '' : '<span class="pill bad">Inactive</span>'}</h2>
           <div class="actions"><button data-test="${esc(c.slug)}">🔌 Test connection</button><button data-edit="${esc(c.slug)}">Edit</button><button class="danger" data-delclub="${esc(c.slug)}">🗑 Delete club data</button></div>
@@ -85,7 +93,6 @@ export async function tabClubs(ctx) {
       <div class="table-wrap"><table>${sites.filter(s => !s.club_slug || !clubs.some(c => c.slug === s.club_slug)).map(s => venueRow(s)).join('')}</table></div>
     </div>` : ''}
 
-    <p><button class="primary" id="addClub">+ Add club</button></p>
     ${deletions?.length ? `<div class="card"><h3>Deleted clubs</h3>
       <p class="small muted">A permanent record of club data deleted here: it can’t be changed or removed.</p>
       <div class="table-wrap"><table><tr><th>When</th><th>Club</th><th>Deleted by</th><th>What was deleted</th></tr>
