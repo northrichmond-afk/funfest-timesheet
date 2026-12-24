@@ -21,6 +21,7 @@ import { renderTemplate } from '../shared/templates.js';
 import { clubsLoaded } from '../shared/clubs.js';
 import { org, defaultSender, brand, defaultClub } from '../shared/org.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
+import { findContacts } from '../shared/childcontacts.js';
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -556,7 +557,7 @@ export async function attendancePane(box, ctx, force = false) {
             : r.out_at ? `<div class="small"><span class="pill warn">⏸ ${esc(outsText(r).slice(-1)[0])}</span>${r.out_by ? `<div class="muted">with ${esc(r.out_by)}</div>` : ''}</div>
                 <button class="primary small" data-back="${esc(k.key)}">▶ Back</button> <button class="small" data-dep="${esc(k.key)}" title="Not coming back today">Checkout</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Checkout</button>${r.arrived_at ? ` <button class="small" data-out="${esc(k.key)}" title="Leaving for a while and coming back (e.g. a doctor’s appointment)">⏸ Out for now</button>` : ''}`}</td>
-          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}">👪 Parent</button><button class="small" data-cmt="${esc(k.key)}" title="Notes on ${esc(k.name)}'s day, e.g. Parent was called">💬 Comments${(r.comments || []).length ? ` (${r.comments.length})` : ''}</button></div>${(r.comments || []).length ? `<div class="small muted">💬 ${esc(r.comments[r.comments.length - 1].text.length > 60 ? `${r.comments[r.comments.length - 1].text.slice(0, 60)}…` : r.comments[r.comments.length - 1].text)}</div>` : ''}</td></tr>`; }).join('')}
+          <td><div class="actions">${r.arrived_at || r.absent_at ? `<button class="small" data-undo="${esc(k.key)}" title="Marked by mistake: clear ${r.arrived_at ? 'arrived (and departed)' : 'absent'} and put ${esc(k.name)} back in the list">↩ Undo</button>` : ''}${lateMinutes(r.departed_at, lateRules(org.details).closing) ? `<button class="small warn" data-late="${esc(k.key)}" title="Collected after closing: email the late collection fee">💷 Late fee (${lateMinutes(r.departed_at, lateRules(org.details).closing)} min)</button>` : ''}<button class="small" data-par="${esc(k.key)}" title="Parents, emergency contacts and the collection password">👪 Parents</button><button class="small" data-cmt="${esc(k.key)}" title="Notes on ${esc(k.name)}'s day, e.g. Parent was called">💬 Comments${(r.comments || []).length ? ` (${r.comments.length})` : ''}</button></div>${(r.comments || []).length ? `<div class="small muted">💬 ${esc(r.comments[r.comments.length - 1].text.length > 60 ? `${r.comments[r.comments.length - 1].text.slice(0, 60)}…` : r.comments[r.comments.length - 1].text)}</div>` : ''}</td></tr>`; }).join('')}
       </table></div></section>`).join('')}
     <p class="muted" id="attNone" hidden>No child matches that name.</p>` : `<p class="muted">No children booked at ${esc(clubLabel(reg.club))} on ${esc(reg.day)}.</p>`);
 
@@ -647,7 +648,7 @@ export async function attendancePane(box, ctx, force = false) {
     medical: ['⚕ Medical needs', kids.filter(k => hasMedical(reg.details, k)).sort(bySurname)], send: ['⚠ SEND / allergy needs', kids.filter(k => sendFor(k)).sort(bySurname)],
   };
   body.querySelectorAll('[data-stat]').forEach(el => el.onclick = () => { const [title, list] = statLists[el.dataset.stat] || []; if (title) statListDialog(ctx, title, list, A, reg.details); });
-  body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, kid(b.dataset.par), () => codeDialog(ctx, reg.club, kid(b.dataset.par), kids)));
+  body.querySelectorAll('[data-par]').forEach(b => b.onclick = () => parentDialog(ctx, reg.club, kid(b.dataset.par), () => codeDialog(ctx, reg.club, kid(b.dataset.par), kids)));
   body.querySelectorAll('[data-cmt]').forEach(b => b.onclick = () => commentsDialog(ctx, kid(b.dataset.cmt), A[b.dataset.cmt],
     list => save(kid(b.dataset.cmt), { comments: list })));
   body.querySelectorAll('[data-late]').forEach(b => b.onclick = () => lateFeeDialog(ctx, reg.club, reg.day, kid(b.dataset.late), A[b.dataset.late]));
@@ -812,18 +813,31 @@ function commentsDialog(ctx, k, r = {}, done) {
   f.text.select();
 }
 
-function parentDialog(ctx, k, showCode) {
+// The child's contacts and collection password (child_contacts, migration 087), read only when the pop-up opens
+async function loadContacts(club, k) {
+  const cols = 'child_key,child_name,parent_email,contacts,security_word,read_at';
+  const email = String(k.parent?.email || '').trim().toLowerCase();
+  const [a, b] = await Promise.all([
+    sb.from('child_contacts').select(cols).eq('club', club).eq('child_key', k.key),
+    email ? sb.from('child_contacts').select(cols).eq('club', club).eq('parent_email', email) : { data: [] },
+  ]);
+  if (a.error || b.error) throw new Error((a.error || b.error).message);
+  return findContacts([...a.data, ...b.data], k.key, k.name, email);
+}
+
+function parentDialog(ctx, club, k, showCode) {
   const dlg = ctx.dlg;
   const p = k.parent;
-  const tel = (p.phone || '').replace(/[^\d+]/g, '');
+  const telLink = (n, big) => n ? `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}"${big ? ' style="font-size:1.15rem;font-weight:700"' : ' style="font-weight:700"'}>📞 ${esc(n)}</a>` : '—';
   dlg.innerHTML = `<div class="stack" style="min-width:min(460px,100%)">
-    <h2>${esc(k.name)}</h2>
+    <h2>${esc(k.name)}: parents</h2>
+    <div id="parHo"><p class="muted small">Loading contacts…</p></div>
+    <h3 style="margin:0">Booked by</h3>
     <table class="small">
-      <tr><th style="width:38%">Parent / booker</th><td>${esc(p.name || '—')}</td></tr>
-      <tr><th>Phone</th><td>${p.phone ? `<a href="tel:${esc(tel)}" style="font-size:1.15rem;font-weight:700">📞 ${esc(p.phone)}</a>` : '—'}</td></tr>
+      <tr><th style="width:38%">Name</th><td>${esc(p.name || '—')}</td></tr>
+      <tr><th>Phone</th><td>${telLink(p.phone, true)}</td></tr>
       <tr><th>Email</th><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '—'}</td></tr>
       <tr><th>Booking(s)</th><td>#${k.orders.map(esc).join(', #')}</td></tr>
-      <tr><th>Collection password</th><td><span class="muted">Not set up yet: the source for collection details will be added.</span></td></tr>
       ${k.socialWorker ? `<tr><th>Social worker</th><td>${esc(k.socialWorker)}</td></tr>` : ''}
     </table>
     <div class="row"><button type="button" id="parCode" title="Show, print or email the family's check-in QR code">🔳 Check-in code</button>
@@ -831,6 +845,15 @@ function parentDialog(ctx, k, showCode) {
   </div>`;
   dlg.querySelector('#parCode').onclick = () => { dlg.close(); showCode?.(); };
   dlg.showModal();
+  const box = dlg.querySelector('#parHo');
+  loadContacts(club, k).then(c => {
+    box.innerHTML = !c ? '<p class="msg warn small">No contacts or collection password from head office yet: use the ⭐ Booking Data Sync bookmark (Setup › Connections › Head office registers).</p>'
+      : `<p style="margin:0 0 .6rem">🔑 Collection password: <b style="font-size:1.25rem">${c.security_word ? esc(c.security_word) : '—'}</b></p>
+        <table class="small"><tr><th>Contact</th><th>Phone</th></tr>${c.contacts.map(x => `<tr>
+          <td><b>${esc(x.name || '—')}</b>${x.relationship ? ` <span class="muted">(${esc(x.relationship)})</span>` : ''}<div class="muted">${x.kind === 'parent' ? 'Parent / guardian' : 'Emergency contact'}</div>${x.legal ? `<div class="muted">Legal responsibility: ${esc(x.legal)}</div>` : ''}</td>
+          <td>${telLink(x.phone)}</td></tr>`).join('')}</table>
+        <p class="small muted">From head office, read ${esc(new Date(c.read_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}.</p>`;
+  }).catch(e => { box.innerHTML = `<p class="msg bad small">Couldn't load the contacts: ${esc(e.message)}</p>`; });
 }
 
 // Drop-off / collection: the parent (or whoever brings or collects the child) signs on the club device
@@ -863,7 +886,7 @@ function signDialog(ctx, k, kind, done, accidents = [], opts = {}) {
     ${accidentSignBlock(acc)}
     ${arrive && kidsMed.length ? medicineInBlock(kidsMed) : medicineOutBlock(due)}
     <label>${arrive ? 'Dropped off by' : 'Collected by'}<input name="who" value="${esc(k.parent?.name || '')}" autocomplete="off"></label>
-    ${arrive ? '' : '<p class="small muted">Check the person collecting is on the child’s collection list (👪 Parent shows the booking details).</p>'}
+    ${arrive ? '' : '<p class="small muted">Check the person collecting is on the child’s collection list (👪 Parents shows the contacts and collection password).</p>'}
     <div><div class="small" style="font-weight:600;margin-bottom:.3rem">${arrive ? 'Parent’s signature (drop-off)' : 'Signature of the person collecting'}</div>
       <canvas id="sgPad" class="sigpad"></canvas><button type="button" id="sgClear" class="small">Clear</button></div>
     <div class="msgs"></div>

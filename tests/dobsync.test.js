@@ -34,5 +34,7 @@ test('head office registers: fill only what the child record lacks, keyed like t
   assert.equal(by['dee known'].medical_notes, 'Typed by admin', 'never overwrites'); assert.equal(by['dee known'].send_notes, 'Needs quiet space'); assert.equal(by['dee known'].send_source, 'head office');
   const bm = decodeURIComponent(dobBookmarklet('https://example.com/admin/#dob-import', 'https://example.com'));
   assert.match(bm, /Medical Notes/); assert.match(bm, /SEND Notes/);
-  assert.doesNotMatch(bm, /Security Word|CONTACT INFO/i, 'never security words or contacts');
+  assert.match(bm, /Security Word/); assert.match(bm, /Contact Info/);
+  assert.doesNotMatch(bm, /Address|School|Postcode/i, 'never home addresses or schools');
+  assert.doesNotThrow(() => new Function(bm.replace(/^javascript:/, '')), 'the bookmark is valid JavaScript');
 });
