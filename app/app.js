@@ -5,6 +5,8 @@ import { calcEntry, explainEntry, fmtHours, localDate, localTime, decimalHours, 
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { loadOrg, org, breakRules } from '../shared/org.js';
+import { businessHas } from '../shared/features.js';
+let clubFeatures = null;   // [{ slug, features }] of the business's clubs (null: not loaded, everything shows)
 import { canUse, canAdmin, ADMIN_AREAS } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
 import { renderDetails } from './details.js';
@@ -59,6 +61,8 @@ async function boot() {
   document.getElementById('signout').classList.remove('hidden');
   setRoleTitle(me);
   if (me) await loadOrg(sb).then(o => setHelpContact({ name: o.name, phone: o.details?.phone, email: o.details?.sendFrom })).catch(() => {});
+  // Features per club (migration 083): the Children tab shows only if one of the business's clubs has the register
+  if (me) clubFeatures = (await sb.from('clubs').select('slug,features').eq('active', true).then(r => r.data).catch(() => null)) || null;
   if (!me) {
     // Pending staff (applicants) can only fill in their application
     const { data: applicant } = await sb.rpc('applicant_me');
@@ -135,7 +139,7 @@ async function render() {
   clearInterval(timer);
   if (tab === 'forms' && !isActive()) tab = 'today';
   // Setup › Roles and permissions: the tabs this person's role can use
-  const can = a => canUse(me, a, org.details?.permissions);
+  const can = a => canUse(me, a, org.details?.permissions) && (a !== 'children' || !clubFeatures || businessHas(clubFeatures, 'children'));
   const tabs = [['today', 'Today'], ['children', 'Children'], ['hours', 'My hours'], ['details', 'My details'], ...(isActive() ? [['forms', 'Forms']] : [])].filter(([t]) => can(t));
   if (!tabs.some(([t]) => t === tab)) tab = tabs[0]?.[0] || 'none';
   // One link for everyone: people with admin pages (Admin / Tester, or roles ticked on Setup › Roles and permissions)
