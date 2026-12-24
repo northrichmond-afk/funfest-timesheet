@@ -71,10 +71,10 @@ tr.needs > td:first-child { box-shadow: inset 4px 0 0 #e8590c; }
 .needs-note { margin-top: .25rem; font-size: .8rem; font-weight: 600; color: #b8430a; }
 .stat.needs { border-color: #e8590c; background: #fff4e0; }
 .stat.needs .v { color: #e8590c; }
-tr.medical > td { background: #fff9db; }
-tr.medical > td:first-child { box-shadow: inset 4px 0 0 #f2c200; }
-.stat.medical { border-color: #f2c200; background: #fff9db; }
-.stat.medical .v { color: #a07c00; }
+tr.medical > td { background: #fde7f1; }
+tr.medical > td:first-child { box-shadow: inset 4px 0 0 #ec4899; }
+.stat.medical { border-color: #ec4899; background: #fde7f1; }
+.stat.medical .v { color: #9d174d; }
 
 .rota .cell .daybtn { padding: .05rem .3rem; font-size: .72rem; line-height: 1.3; }
 .rota .cell.off input[type=time] { opacity: .45; }

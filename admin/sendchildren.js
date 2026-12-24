@@ -1,7 +1,7 @@
 // Dashboard › Child details (was SEND): every child booked at the club picked in the header (booking lines of live
 // orders, shared/childlist.js), with date of birth, medical notes and SEND needs (child_details, send_children),
-// filters All / SEND / Medical and the Register's colours. Double-click a child for their details; SEND children
-// keep 📝 SEND record (the parent's reply) and ✉ Request (email the parent the SEND request; warns if asked before).
+// and filters All / SEND / Medical. Rows have the Register's colours (SEND orange, medical light pink). Double-click a
+// child for their details; SEND children keep 📝 SEND record (the parent's reply) and ✉ Request (email the parent the SEND request; warns if asked before).
 import { remember } from '../shared/keep.js';
 import { esc, toast } from '../shared/ui.js';
 import { SITES } from '../shared/recon.js';
@@ -34,7 +34,7 @@ let filter = 'all';
 remember('childFilter', () => filter, v => { filter = v; });
 
 /** Dashboard › Child details: every child booked at the club picked in the header, with date of birth, medical notes
- *  and SEND needs, coloured as on the Register (SEND orange, medical yellow). Double-click a child for their details. */
+ *  and SEND needs, coloured as on the Register (SEND orange, medical light pink). Double-click a child for their details. */
 export async function sendChildrenPane(box, ctx) {
   const { sb, club } = ctx;
   const again = () => sendChildrenPane(box, ctx);
@@ -83,7 +83,7 @@ export async function sendChildrenPane(box, ctx) {
   };
   box.innerHTML = `<div class="card">
     <h2 style="margin-top:0">Child details</h2>
-    <p class="small muted" style="margin-top:0">Every child booked at this club, with their date of birth, medical needs and SEND needs. Coloured as on the Register: <span class="pill" style="background:#fff4e0;color:#b8430a">SEND</span> <span class="pill" style="background:#fff9db;color:#a07c00">Medical</span>. Double-click a child to see or correct their details.</p>
+    <p class="small muted" style="margin-top:0">Every child booked at this club, with their date of birth, medical needs and SEND needs. Coloured as on the Register: <span class="pill" style="background:#fff4e0;color:#b8430a">SEND</span> <span class="pill" style="background:#fde7f1;color:#9d174d">Medical</span>. Double-click a child to see or correct their details.</p>
     <div class="subtabs">${FILTERS.map(([k, l]) => `<button data-cf="${k}" class="${k === filter ? 'active' : ''}">${l} <span class="small">(${count(k)})</span></button>`).join('')}</div>
     <div class="row"><label>Search<input id="scQ" value="${esc(search)}" placeholder="child, parent, email, age group, notes"></label></div>
     <div id="scList"></div></div>`;

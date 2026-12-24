@@ -43,7 +43,7 @@ main { max-width: 520px; }
 /* Children › Register */
 .kid { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: .4rem; background: #fff; }
 .kid.needs { background: #fff4e0; box-shadow: inset 4px 0 0 #e8590c; }
-.kid.medical { background: #fff9db; box-shadow: inset 4px 0 0 #f2c200; }
+.kid.medical { background: #fde7f1; box-shadow: inset 4px 0 0 #ec4899; }
 .kid .needs-note { margin-top: .2rem; font-size: .8rem; font-weight: 600; color: #b8430a; }
 .kid .kid-btns { display: flex; flex-direction: column; gap: .3rem; align-items: stretch; }
 .kid .warn-text { color: #b8430a; font-weight: 600; }
