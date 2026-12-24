@@ -435,7 +435,7 @@ export async function tabFranchisees(ctx) {
     const subject = `Your ${f.brand || 'Fun Fest'} club admin`;
     const body = `Hi ${f.owner.split(' ')[0]},
 
-You've been set up as the admin for ${f.name} on the club admin app (staff timesheets, attending children, invoices and payments).
+You've been set up as the admin for ${f.name} on the club admin app (staff timesheets, children's register, invoices and payments).
 
 1. Open ${adminUrl}
 2. Sign in with Google using ${f.email}

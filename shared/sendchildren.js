@@ -1,4 +1,4 @@
-// SEND children (Dashboard › SEND; table send_children, migration 067): pure helpers, tested.
+// SEND children (Dashboard › Child details; table send_children, migration 067): pure helpers, tested.
 
 /** 'Sam Smith, Ann Smith' → ['Sam Smith', 'Ann Smith'] (each name once). */
 export function childNames(children) {

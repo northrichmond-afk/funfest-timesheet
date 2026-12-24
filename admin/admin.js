@@ -242,7 +242,7 @@ async function boot() {
     listenForPonchoPay(() => go('payments'));
     return go('payments');
   }
-  // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Dashboard › Attending children
+  // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Dashboard › Register
   const page = decodeURIComponent(location.hash.slice(1));
   go(PAGES.includes(page) ? page : 'today');
 }
@@ -311,9 +311,9 @@ function runTab(tab) {
 
 // ── Dashboard (was Today) ───────────────────────────────────
 
-// ── Dashboard (sub-tabs: Staff shifts, Attending children, Accident forms, Activities) ──
-const TODAY_TABS = [['children', 'Attending children'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'SEND']];
-let todayTab = 'children';   // Attending children opens first
+// ── Dashboard (sub-tabs: Staff shifts, Register, Accident forms, Activities) ──
+const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
+let todayTab = 'children';   // the Register opens first
 function todayTabsHTML() {
   return `<div class="subtabs">${todayTabs().map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
@@ -329,7 +329,7 @@ async function tabToday() {
   if (todayTab === 'send') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();
-    return sendChildrenPane(document.getElementById('todayPane'), { sb, dlg, club: curClub() });
+    return sendChildrenPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), me: state.me });
   }
   if (todayTab === 'activities') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;

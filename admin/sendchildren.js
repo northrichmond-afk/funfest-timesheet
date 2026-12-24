@@ -1,56 +1,93 @@
-// Dashboard › SEND: every child with a SEND record (table send_children, migration 067) for the club picked in the
-// header (by their latest SEND order), with 📝 Details (view / type in their needs) and ✉ Request (email the parent
-// the SEND request, Setup › Email › Automatic emails › SEND emails). A parent is asked once per child: Request warns
-// when they were asked before. The daily SEND script uses the same records (send_orders / send_log).
+// Dashboard › Child details (was SEND): every child booked at the club picked in the header (booking lines of live
+// orders, shared/childlist.js), with date of birth, medical notes and SEND needs (child_details, send_children),
+// filters All / SEND / Medical and the Register's colours. Double-click a child for their details; SEND children
+// keep 📝 SEND record (the parent's reply) and ✉ Request (email the parent the SEND request; warns if asked before).
 import { esc, toast } from '../shared/ui.js';
 import { SITES } from '../shared/recon.js';
 import { CLUBS } from './invoice.js';
 import { brand, defaultSender } from '../shared/org.js';
 import { fillTemplate, templateVars } from '../shared/sendscript.js';
-import { sendChildRows, sendDatesText } from '../shared/sendchildren.js';
+import { sendDatesText } from '../shared/sendchildren.js';
+import { buildChildList, filterChildren, rowClass } from '../shared/childlist.js';
+import { childDetailsDialog } from './childdetails.js';
 import { gmailToken, sendGmail } from './gmail.js';
 
 const STATUS = { asked: ['warn', 'Details asked for'], received: ['ok', 'Details received'], 'not needed': ['muted', 'Not needed'] };
 const fmt = t => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 let search = '';
 
+// Every row of a table for the club, 1000 at a time (Supabase returns at most 1000 per request)
+async function allRows(q) {
+  const out = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await q().range(from, from + 999);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical']];
+let filter = 'all';
+
+/** Dashboard › Child details: every child booked at the club picked in the header, with date of birth, medical notes
+ *  and SEND needs, coloured as on the Register (SEND orange, medical yellow). Double-click a child for their details. */
 export async function sendChildrenPane(box, ctx) {
-  const { sb, dlg, club } = ctx;
+  const { sb, club } = ctx;
   const again = () => sendChildrenPane(box, ctx);
-  const { data, error } = await sb.from('send_children').select('*').order('child_name').limit(5000);
-  if (error) {
-    box.innerHTML = `<div class="card"><div class="msg warn">${/send_children|schema cache/i.test(error.message) ? 'Not set up in the database yet: run <code>supabase/067_send_children.sql</code> in Supabase.' : esc(error.message)}</div></div>`;
+  let list;
+  try {
+    const [lines, orders, details, sendAll] = await Promise.all([
+      allRows(() => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded').eq('site', club).order('line_id')),
+      allRows(() => sb.from('recon_orders').select('order_id,status,parent,email').eq('site', club).order('order_id')),
+      allRows(() => sb.from('child_details').select('*').eq('club', club).order('child_key')),
+      allRows(() => sb.from('send_children').select('*').eq('last_site', club).order('id')),
+    ]);
+    list = buildChildList({ lines, orders, details, sendKids: sendAll });
+  } catch (e) {
+    box.innerHTML = `<div class="card"><div class="msg warn">${esc(e.message || String(e))}</div></div>`;
     return;
   }
-  const all = data || [];
+  const count = f => list.filter(r => f === 'send' ? r.isSend : f === 'medical' ? r.isMedical : true).length;
   const draw = () => {
-    const rows = sendChildRows(all, { club, q: search });
-    const waiting = rows.filter(r => r.status === 'asked').length;
+    const rows = filterChildren(list, { filter, q: search });
+    box.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('active', b.dataset.cf === filter));
     box.querySelector('#scList').innerHTML = rows.length ? `<div class="table-wrap"><table>
-      <tr><th>Child</th><th>Parent</th><th>Status</th><th>Needs</th><th>Last order</th><th>Asked</th><th></th></tr>
-      ${rows.map(r => `<tr>
-        <td><b>${esc(r.child_name)}</b></td>
-        <td class="small">${esc(r.parent_name || '')}<div><a href="mailto:${esc(r.parent_email)}">${esc(r.parent_email)}</a></div></td>
-        <td><span class="pill ${STATUS[r.status]?.[0] || ''}">${esc(STATUS[r.status]?.[1] || r.status)}</span></td>
-        <td class="small">${esc(String(r.details || '').split('\n')[0].slice(0, 120)) || '<span class="muted">—</span>'}</td>
-        <td class="small">${r.last_order ? `#${esc(r.last_order)}<div class="muted">${esc(SITES[r.last_site] || r.last_site || '')}${r.last_order_at ? ' · ' + fmt(r.last_order_at) : ''}</div>` : ''}</td>
-        <td class="small">${r.requested_at ? fmt(r.requested_at) : '<span class="muted">not asked</span>'}</td>
-        <td><div class="actions"><button class="small" data-scd="${r.id}">📝 Details</button>
-          <button class="small ${r.requested_at || r.status !== 'asked' ? '' : 'primary'}" data-scr="${r.id}" title="Email the parent the SEND request for this child">✉ Request</button></div></td>
+      <tr><th>Child</th><th>Age group</th><th>Date of birth</th><th>Parent</th><th>Medical</th><th>SEND</th><th>Last booked</th><th></th></tr>
+      ${rows.map(r => `<tr class="cd-row ${rowClass(r)}" data-k="${esc(r.key)}" title="Double-click for ${esc(r.name)}’s details">
+        <td><b>${esc(r.name)}</b></td>
+        <td class="small">${esc(r.ageGroup)}</td>
+        <td class="small">${r.details?.date_of_birth ? fmt(r.details.date_of_birth) : '<span class="muted">—</span>'}</td>
+        <td class="small">${esc(r.parent?.name || '')}${r.parent?.email ? `<div><a href="mailto:${esc(r.parent.email)}">${esc(r.parent.email)}</a></div>` : ''}</td>
+        <td class="small">${r.medical ? `⚕ ${esc(r.medical.slice(0, 100))}` : '<span class="muted">—</span>'}</td>
+        <td class="small">${r.send ? `<span class="pill ${STATUS[r.send.status]?.[0] || ''}">${esc(STATUS[r.send.status]?.[1] || r.send.status)}</span> ` : ''}${r.sendNote ? esc(r.sendNote.slice(0, 100)) : r.send ? '' : '<span class="muted">—</span>'}</td>
+        <td class="small">${r.lastDay ? fmt(r.lastDay + 'T12:00:00') : ''}${r.days > 1 ? `<div class="muted">${r.days} days booked</div>` : ''}</td>
+        <td><div class="actions">${r.send ? `<button class="small" data-scd="${r.send.id}" title="The parent’s SEND reply and status">📝 SEND record</button>
+          <button class="small ${r.send.requested_at || r.send.status !== 'asked' ? '' : 'primary'}" data-scr="${r.send.id}" title="Email the parent the SEND request for this child">✉ Request</button>` : ''}</div></td>
       </tr>`).join('')}
-    </table></div><p class="small muted">${rows.length} child${rows.length === 1 ? '' : 'ren'}${waiting ? `, ${waiting} still waiting for details` : ''}.</p>`
-      : `<p class="muted">${all.length ? 'No children match.' : 'No SEND children yet. They are added when a SEND booking comes in (the daily SEND email script) or when details are saved with the SEND button on an order.'}</p>`;
-    box.querySelectorAll('[data-scd]').forEach(b => b.onclick = () => detailsDialog(ctx, all.find(r => r.id === b.dataset.scd), again));
-    box.querySelectorAll('[data-scr]').forEach(b => b.onclick = () => requestChild(ctx, all.find(r => r.id === b.dataset.scr), again));
+    </table></div><p class="small muted">${rows.length} child${rows.length === 1 ? '' : 'ren'} shown.</p>`
+      : `<p class="muted">${list.length ? 'No children match.' : 'No children booked at this club yet.'}</p>`;
+    const sendRows = list.map(r => r.send).filter(Boolean);
+    box.querySelectorAll('[data-scd]').forEach(b => b.onclick = () => detailsDialog(ctx, sendRows.find(r => r.id === b.dataset.scd), again));
+    box.querySelectorAll('[data-scr]').forEach(b => b.onclick = () => requestChild(ctx, sendRows.find(r => r.id === b.dataset.scr), again));
+    box.querySelectorAll('tr.cd-row').forEach(tr => tr.ondblclick = e => {
+      if (e.target.closest('button, a, input, select')) return;
+      window.getSelection()?.removeAllRanges();
+      const r = list.find(x => x.key === tr.dataset.k);
+      if (r.key.startsWith('send:')) return detailsDialog(ctx, r.send, again);   // SEND record with no booking found
+      childDetailsDialog(ctx, { club, key: r.key, name: r.name }, again);
+    });
   };
   box.innerHTML = `<div class="card">
-    <h2 style="margin-top:0">SEND children</h2>
-    <p class="small muted" style="margin-top:0">Children who may need extra support, with the details their parent gave. A parent is asked once per child: a later booking just moves the child's last order on. <b>📝 Details</b> to read or type in their needs, <b>✉ Request</b> to email the parent for them.</p>
-    <div class="row"><label>Search<input id="scQ" value="${esc(search)}" placeholder="child, parent, email, needs, order"></label></div>
+    <h2 style="margin-top:0">Child details</h2>
+    <p class="small muted" style="margin-top:0">Every child booked at this club, with their date of birth, medical needs and SEND needs. Coloured as on the Register: <span class="pill" style="background:#fff4e0;color:#b8430a">SEND</span> <span class="pill" style="background:#fff9db;color:#a07c00">Medical</span>. Double-click a child to see or correct their details.</p>
+    <div class="subtabs">${FILTERS.map(([k, l]) => `<button data-cf="${k}" class="${k === filter ? 'active' : ''}">${l} <span class="small">(${count(k)})</span></button>`).join('')}</div>
+    <div class="row"><label>Search<input id="scQ" value="${esc(search)}" placeholder="child, parent, email, age group, notes"></label></div>
     <div id="scList"></div></div>`;
   box.querySelector('#scQ').oninput = e => { search = e.target.value; draw(); };
+  box.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { filter = b.dataset.cf; draw(); });
   draw();
-  void dlg;
 }
 
 function detailsDialog({ sb, dlg }, r, done) {
@@ -60,7 +97,7 @@ function detailsDialog({ sb, dlg }, r, done) {
     <p class="small" style="margin:0">${r.requested_at ? `Parent asked for details on ${fmt(r.requested_at)}.` : 'Parent not asked yet.'}</p>
     <label>Status<select name="status">${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}" ${r.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Needs, allergies and support (from the parent's reply)<textarea name="details" rows="8" placeholder="e.g. Autism: needs warning before changes of activity. Allergy: nuts (EpiPen in bag).">${esc(r.details || '')}</textarea></label>
-    <p class="small muted" style="margin:0">Saved with the child, and on their SEND orders that have only this child, so the register and Attending children show them.</p>
+    <p class="small muted" style="margin:0">Saved with the child, and on their SEND orders that have only this child, so the Register shows them.</p>
     <div class="msgs"></div>
     <div class="row"><button class="primary" value="save">Save</button><button value="cancel" formnovalidate>Close</button></div>
   </form>`;

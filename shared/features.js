@@ -8,7 +8,7 @@
 export const FEATURES = [
   ['timesheets', 'Timesheets and clock-in', 'Staff app shifts, Dashboard › Staff shifts, Timesheets, Requests, Reports', 'club', true],
   ['rota', 'Rota', 'Dashboard › Rota, and My rota in the staff app', 'club', true],
-  ['children', 'Children register', 'Attending children, QR check-in, the staff app Children tab, comments, medicine, SEND', 'club', true],
+  ['children', 'Children register', 'Register, QR check-in, the staff app Children tab, comments, medicine, SEND', 'club', true],
   ['accidents', 'Accident forms', 'Dashboard › Accident forms, body map, signing at collection', 'club', true],
   ['activities', 'Activities', 'Dashboard › Activities (children booked per activity)', 'club', true],
   ['parent_emails', 'Parent emails', 'Important Information / automatic welcome emails with the check-in QR code', 'club', true],

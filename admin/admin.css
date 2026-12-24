@@ -143,3 +143,6 @@ tr.staff-row:hover td { background: #f5f3ff; }
 /* Accident forms: double-click a form to view it */
 tr.acc-row { cursor: pointer; user-select: none; }
 tr.acc-row:hover td { background: #f5f3ff; }
+
+/* Dashboard › Child details: double-click a child */
+tr.cd-row { cursor: pointer; user-select: none; }
