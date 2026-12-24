@@ -149,6 +149,10 @@ tr.ts-staff:hover > td:first-child { text-decoration: underline; }
 tr.ts-staff[aria-expanded="true"] .ts-arrow { transform: rotate(90deg); }
 tr.ts-days > td { padding: .3rem .6rem .9rem 1.6rem; background: #faf7fd; }
 tr.ts-days table { width: 100%; font-size: .88rem; }
+tr.ts-days .actions { flex-wrap: wrap; gap: .25rem; min-width: 11.5rem; }
+tr.ts-days .pill { white-space: nowrap; }
+tr.ts-days .actions button { padding: .25rem .5rem; }
+tr.ts-days td.ts-notes { white-space: normal; min-width: 7rem; }
 
 /* Employees list: double-click a person to open them */
 tr.staff-row { cursor: pointer; user-select: none; }

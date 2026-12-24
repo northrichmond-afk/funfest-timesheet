@@ -914,7 +914,8 @@ async function tabEntries() {
   const breaksOf = byEntry(brkRows);
   const { data: phRows } = ids.length ? await sb.from('phone_events').select('*').in('time_entry_id', ids).then(r => r, () => ({ data: [] })) : { data: [] };
   const phoneOf = phoneByEntry(phRows);
-  const sum = await timesheetSummary(f, entries);   // the hours summary (was Reports › Timesheets), at the top
+  if (f.staff) openStaff.add(f.staff);   // one person picked: their shifts are open
+  const sum = await timesheetSummary(f, entries, { breaksOf, phoneOf, edited });   // each person's hours, with their shifts underneath
 
   view.innerHTML = `
     <div class="card">
@@ -931,39 +932,7 @@ async function tabEntries() {
       </div>
       <div class="toolbar small" style="margin-top:.4rem"><button id="thisw" class="small">This week</button><button id="lastw" class="small">Last week</button><button id="thism" class="small">This month</button></div>
     </div>
-    ${sum.html}
-    <div class="card">
-      <h2>Shifts</h2>
-      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules), and so is anyone with <b>Deduct lunch break</b> unticked (Employees › double-click › Admin). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
-      <div class="table-wrap"><table>
-        <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
-        ${entries.map(e => {
-          const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
-          const p = e.planned_shifts;
-          return `<tr>
-            <td>${dayLabel(localDate(e.actual_start))}</td>
-            <td>${esc(staffName(e.staff_id))}</td><td>${esc(siteName(e.site_id))}</td>
-            <td class="small muted">${p ? `${p.expected_start.slice(0,5)}–${p.expected_end.slice(0,5)}` : '—'}</td>
-            <td>${localTime(e.actual_start)}${c.lateMins ? ` <span class="pill bad">+${c.lateMins}m</span>` : ''}</td>
-            <td>${e.actual_end ? localTime(e.actual_end) : '…'}${c.earlyFinishMins ? ` <span class="pill warn">−${c.earlyFinishMins}m</span>` : ''}</td>
-            <td class="num">${c.open ? '—' : fmtHours(c.shiftMins)}</td>
-            <td class="num">${c.open || !c.breakMins ? '—' : c.breakMins + 'm'}</td>
-            <td class="num">${c.open ? '—' : fmtHours(c.actualMins)}</td>
-            <td class="num">${c.open ? '—' : `<strong>${fmtHours(c.paidMins)}</strong>${c.amended ? `<br><span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : c.capped ? `<br><span class="pill warn" title="Rounded: ${fmtHours(c.roundedMins)}; the rota's hours are ${fmtHours(c.plannedMins)}">Rota limit</span>` : ''}`}</td>
-            <td>${statusPill(e)}</td>
-            <td class="small">${breaksOf[e.id] ? `<div>${esc(breakLabel(breaksOf[e.id]))}</div>` : ''}${phoneOf[e.id] ? `<div>${esc(phoneLabel(phoneOf[e.id]))}</div>` : ''}${esc(e.flag_reason || '')}${edited.has(e.id) ? ' <span class="pill info">Edited</span>' : ''}${e.source === 'admin' ? ' <span class="pill info">Manual</span>' : ''}</td>
-            <td><div class="actions">
-              <button data-edit="${e.id}">Edit</button>
-              ${e.actual_end ? `<button data-hrs="${e.id}">Hours</button>` : ''}
-              ${e.actual_end ? `<button data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
-              <button class="danger" data-del="${e.id}" title="Delete this shift">🗑</button>
-              ${e.actual_end && e.status !== 'approved' ? `<button data-ok="${e.id}">Approve</button>` : ''}
-              <button data-hist="${e.id}">History</button>
-            </div></td></tr>`;
-        }).join('') || '<tr><td colspan="13" class="muted">No entries for these filters.</td></tr>'}
-      </table></div>
-      ${entries.some(e => e.status !== 'approved' && e.actual_end) ? '<p><button id="okAll">Approve all closed entries shown</button></p>' : ''}
-    </div>`;
+    ${sum.html}`;
 
   const $ = id => document.getElementById(id);
   const refilter = () => { Object.assign(f, { from: $('from').value, to: $('to').value, staff: $('fs').value, site: $('fv').value, status: $('fst').value }); tabEntries(); };
@@ -991,7 +960,7 @@ async function tabEntries() {
   });
   if ($('okAll')) $('okAll').onclick = async () => {
     const todo = entries.filter(e => e.status !== 'approved' && e.actual_end);
-    if (!confirmBox(`Approve ${todo.length} entries?`)) return;
+    if (!confirmBox(`Approve ${todo.length} shift${todo.length === 1 ? '' : 's'}?`)) return;
     for (const e of todo) { try { await rpc('admin_set_status', { p_entry: e.id, p_status: 'approved', p_reason: 'Bulk approved' }); } catch (x) { toast(x.message); break; } }
     tabEntries();
   };
@@ -1300,8 +1269,9 @@ async function reportCritical() {
 }
 
 /** The hours summary for a period (stats, summary by staff with CSV / print, exceptions, lock): at the top of Admin › Timesheets, and
- *  the Managers' / Deputies' Reports. f: { from, to, site }; entries: that period's shifts. Returns { html, bind(rerender) }. */
-async function timesheetSummary(f, entries) {
+ *  the Managers' / Deputies' Reports. f: { from, to, site }; entries: that period's shifts. shifts: { breaksOf, phoneOf, edited }
+ *  on Timesheets, where each day also has the shift's status and buttons (bound in tabEntries); left out on the hours report. Returns { html, bind(rerender) }. */
+async function timesheetSummary(f, entries, shifts = null) {
   const plans = (forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data) || [])
     .filter(p => (!f.site || p.site_id === f.site) && (!f.staff || p.staff_id === f.staff));   // the same people and venue as the shifts shown
   const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
@@ -1339,21 +1309,28 @@ async function timesheetSummary(f, entries) {
   const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
   // Opening a person's row shows the days that make up their total
   const cols = totPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
+  const buttons = e => `<div class="actions">
+      <button class="small" data-edit="${e.id}">Edit</button>
+      ${e.actual_end ? `<button class="small" data-hrs="${e.id}" title="Change the hours actually worked">Hours</button><button class="small" data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
+      ${e.actual_end && e.status !== 'approved' ? `<button class="small" data-ok="${e.id}">Approve</button>` : ''}
+      <button class="small" data-hist="${e.id}">History</button><button class="small danger" data-del="${e.id}" title="Delete this shift">🗑</button></div>`;
   const dayRow = (l, id) => {
-    const { entry: e, c, plan: p } = l, money = totPay && rate(id);
-    const rota = p || e?.planned_shifts;
+    const { entry: e, c, plan: p } = l, done = c && !c.open, rota = p || e?.planned_shifts;
     const notes = l.state === 'missed' ? (f.status ? '<span class="muted">No clock-in with this status</span>' : '<span class="pill bad">Didn’t clock in</span>') : l.state === 'coming' ? '<span class="muted">Not yet</span>'
       : [c.open ? '<span class="pill warn">No end time</span>' : '', c.amended ? `<span class="pill info" title="Calculated: ${fmtHours(c.calcMins)}">Amended</span>` : c.capped ? `<span class="pill warn" title="Rounded: ${fmtHours(c.roundedMins)}; the rota's hours are ${fmtHours(c.plannedMins)}">Rota limit</span>` : '',
-        c.lateMins ? `Late ${c.lateMins} min` : '', c.earlyFinishMins ? `Left ${c.earlyFinishMins} min early` : '', e.status !== 'approved' ? statusPill(e) : ''].filter(Boolean).join(' ');
+        c.lateMins ? `Late ${c.lateMins} min` : '', c.earlyFinishMins ? `Left ${c.earlyFinishMins} min early` : '', esc(e.flag_reason || ''),
+        ...(shifts ? [esc(shifts.breaksOf[e.id] ? breakLabel(shifts.breaksOf[e.id]) : ''), esc(shifts.phoneOf[e.id] ? phoneLabel(shifts.phoneOf[e.id]) : ''),
+          shifts.edited.has(e.id) ? '<span class="pill info">Edited</span>' : '', e.source === 'admin' ? '<span class="pill info">Manual</span>' : '']
+          : [e.status !== 'approved' ? statusPill(e) : ''])].filter(Boolean).join(' · ');
     return `<tr><td>${dayLabel(l.date)}</td><td>${esc(siteName((e || p).site_id))}</td><td>${rota ? `${hhmm(rota.expected_start)}–${hhmm(rota.expected_end)}` : '—'}</td>
-      <td>${e ? `${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'}` : '—'}</td><td class="num">${c && !c.open && c.breakMins ? c.breakMins + 'm' : '—'}</td>
-      <td class="num">${l.plannedMins == null ? '—' : fmtHours(l.plannedMins)}</td><td class="num">${c && !c.open ? `<strong>${fmtHours(c.paidMins)}</strong>` : '—'}</td>
-      ${money ? `<td class="num">${c && !c.open ? '£' + (c.paidMins / 60 * rate(id)).toFixed(2) : '—'}</td>` : ''}<td class="small">${notes}</td></tr>`;
+      <td>${e ? `${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'}${done ? `<div class="muted small">${fmtHours(c.shiftMins)}</div>` : ''}` : '—'}</td><td class="num">${done && c.breakMins ? c.breakMins + 'm' : '—'}</td>
+      <td class="num">${done ? fmtHours(c.actualMins) : '—'}</td><td class="num">${l.plannedMins == null ? '—' : fmtHours(l.plannedMins)}</td><td class="num">${done ? `<strong>${fmtHours(c.paidMins)}</strong>` : '—'}</td>
+      ${totPay && rate(id) ? `<td class="num">${done ? '£' + (c.paidMins / 60 * rate(id)).toFixed(2) : '—'}</td>` : ''}${shifts ? `<td>${e ? statusPill(e) : ''}</td>` : ''}<td class="small ts-notes">${notes}</td>${shifts ? `<td>${e ? buttons(e) : ''}</td>` : ''}</tr>`;
   };
   const daysRow = r => `<tr class="ts-days" data-days="${r.id}" ${openStaff.has(r.id) ? '' : 'hidden'}><td colspan="${cols}"><table>
-      <tr><th>Day</th><th>Venue</th><th>Rota</th><th>Clocked</th><th class="num">Break</th><th class="num">Planned</th><th class="num">Paid</th>${totPay && rate(r.id) ? '<th class="num">Pay</th>' : ''}<th>Notes</th></tr>
+      <tr><th>Day</th><th>Venue</th><th>Rota</th><th>Clocked</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num">Planned</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th>${totPay && rate(r.id) ? '<th class="num">Pay</th>' : ''}${shifts ? '<th>Status</th>' : ''}<th>Notes</th>${shifts ? '<th></th>' : ''}</tr>
       ${(days[r.id] || []).map(l => dayRow(l, r.id)).join('')}
-      <tr class="total-row"><td colspan="5"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${totPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td></td></tr>
+      <tr class="total-row"><td colspan="6"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${totPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td colspan="${shifts ? 3 : 1}"></td></tr>
     </table></td></tr>`;
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
@@ -1367,7 +1344,8 @@ async function timesheetSummary(f, entries) {
     </div>
     <div class="card">
       <h2>Summary by staff</h2>
-      ${rows.length ? '<p class="small muted">Click a person to see the days that make up their total. <button type="button" class="small" id="tsAll"></button></p>' : ''}
+      ${rows.length ? `<p class="small muted">Click a person to see ${shifts ? 'and change their shifts' : 'the days that make up their total'}. <button type="button" class="small" id="tsAll"></button>${
+        shifts && entries.some(e => e.status !== 'approved' && e.actual_end) ? ' <button type="button" class="small" id="okAll">Approve all closed shifts shown</button>' : ''}</p>` : ''}
       <div class="table-wrap"><table>
         <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
         ${rows.map(r => `<tr class="ts-staff${r.planned && r.paid > r.planned ? ' over-planned" title="Paid hours are more than the planned (rota) hours. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
@@ -1385,6 +1363,8 @@ async function timesheetSummary(f, entries) {
         <button id="csvDet">Download all shifts (CSV)</button>
         <button id="print">Print</button>
       </p>
+      ${shifts ? `<details id="tsHow" class="small muted"><summary>How the hours are worked out</summary>
+        <p>Actual is the time clocked less the unpaid break. The ${breakRules().default_break_mins} min break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules), and so is anyone with <b>Deduct lunch break</b> unticked (Employees › double-click › Admin). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> changes the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p></details>` : ''}
     </div>
     <div class="card">
       <h2>Exceptions</h2>
@@ -1401,7 +1381,7 @@ async function timesheetSummary(f, entries) {
       ${isLocked ? `<p class="msg ok">🔒 ${f.from} to ${f.to} is locked. Times can't be changed.</p>`
         : `<p class="muted">After payroll, lock this period so nobody can change its times or rota.</p>
            <button class="primary" id="lock" ${rows.some(r => r.unapproved) ? 'disabled title="Approve all entries first"' : ''}>Lock ${f.from} to ${f.to}</button>
-           ${rows.some(r => r.unapproved) ? '<p class="small muted">Approve all shifts below (or in Timesheets) before locking.</p>' : ''}`}
+           ${rows.some(r => r.unapproved) ? '<p class="small muted">Approve every shift above before locking.</p>' : ''}`}
     </div>`;
   const bind = rerender => {
     const $ = id => document.getElementById(id);
