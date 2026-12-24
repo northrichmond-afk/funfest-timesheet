@@ -32,6 +32,8 @@ language plpgsql security definer set search_path = public as $$
 declare d record;
 begin
   if new.child_id is null or new.child is null then return null; end if;
+  -- once per child per order (an order has a line for every session): the lowest line does it
+  if exists (select 1 from booking_lines where site = new.site and order_id = new.order_id and child_id = new.child_id and line_id < new.line_id) then return null; end if;
   -- already has its own (or had notes that someone cleared)
   if exists (select 1 from child_details where org_id = new.org_id and club = new.site and child_key = new.child_id
               and (notes_updated_at is not null or medical_notes is not null or send_notes is not null)) then return null; end if;
