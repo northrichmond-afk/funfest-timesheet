@@ -52,7 +52,7 @@ export async function dobCardHtml() {
     sb.from('child_details').select('updated_at').eq('updated_by', HO_BY).order('updated_at', { ascending: false }).limit(1),
   ]);
   const when = last?.[0]?.updated_at ? new Date(last[0].updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
-  return `<details class="card" id="hoDob">
+  return `<details class="ds-sub" id="hoDob">
     <summary><b>Head office registers</b> <span class="small muted">children's dates of birth, medical and SEND notes · ${count || 0} saved · last ${esc(when)}</span></summary>
     <div class="stack" style="max-width:720px;margin-top:.8rem">
       <p class="small muted">Head office's management site has the children's dates of birth, but no way for the app to read it. A bookmark does it for you:

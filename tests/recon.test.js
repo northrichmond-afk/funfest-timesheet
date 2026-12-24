@@ -34,7 +34,7 @@ test('HSBC CSV: both layouts, same ids, merged once', () => {
   assert.equal(m.length, 6);
   assert.match(m[0].description, /Poncho Care Limite · PonchoPay payout/);   // richer description kept
   assert.deepEqual(m.map(bankKind), ['ponchopay', 'other', 'tfc', 'voucher', 'other', 'ponchopay']);
-  assert.throws(() => parseHsbcCsv('a,b\n1,2', 'x.csv'), /not an HSBC/);
+  assert.throws(() => parseHsbcCsv('a,b\n1,2', 'x.csv'), /not a bank transaction list/);
 });
 
 const ppCard = compactPonchoPayment({

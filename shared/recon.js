@@ -81,7 +81,7 @@ export function parseHsbcCsv(text, source = '') {
   const iIn = col(/paid in/), iOut = col(/paid out/);
   const iAmt = iIn < 0 && iOut < 0 ? col(/^amount/) : -1;   // the "recent transactions" download: one signed Amount column
   const iDesc = col(/^description|payment description/), iPayee = col(/payee|payer/), iType = col(/^type|transaction type/);
-  if (iDate < 0 || (iIn < 0 && iOut < 0 && iAmt < 0)) throw new Error(`${source || 'CSV'}: not an HSBC transaction list (no Date / Paid in columns)`);
+  if (iDate < 0 || (iIn < 0 && iOut < 0 && iAmt < 0)) throw new Error(`${source || 'CSV'}: not a bank transaction list (no Date / Paid in columns)`);
   const seen = {};
   const out = [];
   for (const line of lines.slice(1)) {
