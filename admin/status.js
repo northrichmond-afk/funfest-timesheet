@@ -3,6 +3,7 @@ import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { refreshOrders } from './payments.js';
 import { judge, when } from '../shared/connstatus.js';
+import { setStatusColour } from './statusbtn.js';
 
 
 export async function tabStatus({ view }) {
@@ -17,6 +18,7 @@ export async function tabStatus({ view }) {
       return [c.slug, error ? { ok: false, message: error.message } : data];
     })));
     const s = judge({ clubs: clubs || [], tests, settings: set || {},  });
+    setStatusColour(s.wp.ok);
     const card = (title, x, lastLabel) => `
       <div class="status-row ${x.ok ? 'ok' : 'bad'}">
         <span class="dot" aria-hidden="true"></span>

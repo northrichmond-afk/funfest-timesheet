@@ -128,3 +128,7 @@ details.ds-sub { border: 1px solid #e5e7eb; border-radius: 8px; padding: .5rem .
 details.ds-sub > summary { cursor: pointer; }
 tr.ds-subrow > td { border-top: none; padding-top: 0; }
 #dataSources > details.ds-sub { margin-top: .8rem; }
+
+/* ● Status button: green when website orders are up to date, red when not */
+#statusBtn.status-ok { background: #16a34a; color: #fff; border-color: #15803d; }
+#statusBtn.status-bad { background: #dc2626; color: #fff; border-color: #b91c1c; }

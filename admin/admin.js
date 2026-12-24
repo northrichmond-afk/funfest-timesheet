@@ -11,6 +11,7 @@ import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { featureOn, TAB_FEATURE, TODAY_FEATURE } from '../shared/features.js';
+import { loadStatusColour } from './statusbtn.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
 import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel, ADMIN_AREAS, canAdmin } from '../shared/roles.js';
@@ -202,6 +203,7 @@ async function boot() {
   const statusBtn = document.getElementById('statusBtn');   // Status sits next to Sign out, not in the tabs
   if (!state.limited) statusBtn.classList.remove('hidden');
   statusBtn.onclick = () => { closeAdminMenu(); statusBtn.blur(); go('status'); };
+  if (!state.limited) { loadStatusColour(sb); setInterval(() => loadStatusColour(sb), 15 * 60000); }   // red / green ● Status
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => { closeAdminMenu(); b.blur(); go(b.dataset.tab); });
   // Admin and Info menus: open on hover (mouse) or tap (touch)
   const menus = [...document.querySelectorAll('#nav .navmenu')];
