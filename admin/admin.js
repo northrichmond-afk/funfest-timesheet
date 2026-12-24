@@ -1284,24 +1284,34 @@ async function timesheetSummary(f, entries) {
   const totPaid = rows.reduce((s, r) => s + r.paid, 0);
   const rate = id => state.staff.find(s => s.id === id)?.hourly_rate;
   const totPay = rows.reduce((s, r) => s + (rate(r.id) ? (r.paid / 60) * rate(r.id) : 0), 0);
+  // Holiday pay for staff on payroll (Employees › Admin › On payroll): pay × Setup › Staff rules › holiday pay rate
+  const hpRate = holidayPayRate();
+  const pay = id => (rate(id) ? (by[id].paid / 60) * rate(id) : 0);
+  const holiday = id => (state.staff.find(s => s.id === id)?.on_payroll === false ? 0 : pay(id) * hpRate / 100);
+  const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
   const html = `    <div class="stats">
       <div class="stat"><div class="v">${decimalHours(totPaid)}</div><div class="k">Paid hours</div></div>
       <div class="stat"><div class="v">${entries.length}</div><div class="k">Shifts</div></div>
       <div class="stat"><div class="v">${exceptions.length + noShows.length}</div><div class="k">Exceptions</div></div>
-      ${totPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Est. gross pay</div></div>` : ''}
+      ${totPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Est. gross pay</div></div>
+        <div class="stat"><div class="v">£${totHoliday.toFixed(2)}</div><div class="k">Holiday pay (${hpRate}%, on payroll)</div></div>
+        <div class="stat"><div class="v">£${(totPay + totHoliday).toFixed(2)}</div><div class="k">Total pay</div></div>` : ''}
     </div>
     <div class="card">
       <h2>Summary by staff</h2>
       <div class="table-wrap"><table>
-        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th>' : ''}</tr>
+        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
         ${rows.map(r => `<tr${r.planned && r.paid > r.planned ? ' class="over-planned" title="Paid hours are more than the planned (rota) hours"' : ''}><td>${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
           <td class="num">${r.planned ? fmtHours(r.paid - r.planned) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
           <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
-          ${totPay ? `<td class="num">${rate(r.id) ? '£' + ((r.paid / 60) * rate(r.id)).toFixed(2) : ''}</td>` : ''}</tr>`).join('')
-          || '<tr><td colspan="10" class="muted">No data for this period.</td></tr>'}
+          ${totPay ? `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) : ''}</td>
+            <td class="num">${rate(r.id) ? (state.staff.find(x => x.id === r.id)?.on_payroll === false ? '<span class="muted small">not on payroll</span>' : '£' + holiday(r.id).toFixed(2)) : ''}</td>
+            <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>`).join('')
+          || '<tr><td colspan="12" class="muted">No data for this period.</td></tr>'}
+        ${totPay && rows.length ? `<tr class="total-row"><th colspan="9" style="text-align:right">Totals</th><th class="num">£${totPay.toFixed(2)}</th><th class="num">£${totHoliday.toFixed(2)}</th><th class="num">£${(totPay + totHoliday).toFixed(2)}</th></tr>` : ''}
       </table></div>
       <p class="row" style="max-width:640px">
         <button id="csvSum">Download summary (CSV)</button>
@@ -1330,10 +1340,11 @@ async function timesheetSummary(f, entries) {
     const $ = id => document.getElementById(id);
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
-    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay'],
+    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay'],
     ...rows.map(r => { const s = state.staff.find(x => x.id === r.id) || {};
       return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), r.planned ? decimalHours(r.paid - r.planned) : '',
-              r.late, r.early, s.hourly_rate ?? '', s.hourly_rate ? ((r.paid / 60) * s.hourly_rate).toFixed(2) : '']; }),
+              r.late, r.early, s.hourly_rate ?? '', s.hourly_rate ? pay(r.id).toFixed(2) : '',
+              s.on_payroll === false ? 'No' : 'Yes', s.hourly_rate ? holiday(r.id).toFixed(2) : '', s.hourly_rate ? (pay(r.id) + holiday(r.id)).toFixed(2) : '']; }),
   ]));
   $('csvDet').onclick = () => download(`${fileBrand()}-shifts-${f.from}-to-${f.to}.csv`, toCSV([
     ['Date', 'Staff', 'Email', 'Venue', 'Planned start', 'Planned end', 'Break mins', 'Actual start', 'Actual end', 'Paid hours', 'Status', 'Source', 'Notes'],
@@ -1680,6 +1691,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
       <div class="row">
         <label>Phone<input name="phone" value="${esc(s.phone || '')}"></label>
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" value="${s.hourly_rate ?? ''}"></label>
+        <label class="check" title="On payroll: holiday pay (Setup › Staff rules) is added on the Timesheets summary"><input type="checkbox" name="on_payroll" style="width:auto" ${s.on_payroll === false ? '' : 'checked'}> On payroll (gets ${holidayPayRate()}% holiday pay)</label>
       </div>
       <div class="row">
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
@@ -1704,6 +1716,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
     if (f.default_site_id && !f.site_ids.includes(f.default_site_id)) f.site_ids.push(f.default_site_id);   // they work at their default venue
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
+    f.on_payroll = fd.has('on_payroll');
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;
     const { error } = await sb.from('staff').update(f).eq('id', s.id);
     toast(error ? error.message : 'Saved');
