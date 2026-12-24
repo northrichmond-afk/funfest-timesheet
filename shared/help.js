@@ -1,4 +1,4 @@
-// The "? Help" menu at the top right of every page (home, staff app, admin): the signed-in person's own club
+// The "?" (Help) menu at the top right of every page (home, staff app, admin): the signed-in person's own club
 // (business name, phone and email from Setup › Business, added by setHelpContact after sign-in) and Fun Fest Hub
 // support. Loaded by each page; it adds itself to the purple top bar.
 import { APP_NAME, SUPPORT_EMAIL, SUPPORT_PHONE } from './config.js';
@@ -26,7 +26,7 @@ export function setHelpContact(c, doc = document) {
 export function helpMenuHTML() {
   const subject = encodeURIComponent(`${APP_NAME}: help`);
   return `<details class="help-menu">
-    <summary title="Help and support">? Help</summary>
+    <summary title="Help and support" aria-label="Help and support">?</summary>
     <div class="help-pop" role="dialog" aria-label="Help">
       <div class="help-club" hidden></div>
       <strong>Need help with ${APP_NAME}?</strong>
@@ -41,8 +41,8 @@ export function mountHelp(doc = document) {
   const bar = doc.querySelector('.topbar-inner');
   if (!bar || bar.querySelector('.help-menu')) return;
   const right = bar.lastElementChild && bar.lastElementChild !== bar.firstElementChild ? bar.lastElementChild : bar.appendChild(doc.createElement('span'));
-  const firstBtn = right.querySelector('button');            // before Status / Sign out, after the signed-in email
-  if (firstBtn) firstBtn.insertAdjacentHTML('beforebegin', helpMenuHTML()); else right.insertAdjacentHTML('beforeend', helpMenuHTML());
+  const out = right.querySelector('#signout');   // just to the right of Sign out
+  if (out) out.insertAdjacentHTML('afterend', helpMenuHTML()); else right.insertAdjacentHTML('beforeend', helpMenuHTML());
   const menu = right.querySelector('.help-menu');
   // close when clicking elsewhere or pressing Escape
   doc.addEventListener('click', e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });

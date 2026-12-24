@@ -59,10 +59,11 @@ fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: cent
 .rota tr.rota-kids.have td { border-bottom: 2px solid #cbd5e1; }
 #rotaPool .pool { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0; } .rota td.name .rotaOff { margin-left: .3rem; padding: 0 .4rem; }
 
-/* Club picker in the purple header strip (Admin · <club ▾>) */
-.topbar .club-pick { font: inherit; color: #fff; background: rgba(255,255,255,.16); border: 0; border-radius: 6px; padding: .2rem .5rem; margin-left: .2rem; cursor: pointer; max-width: 60vw; }
-.topbar .club-pick:hover { background: rgba(255,255,255,.28); }
-.topbar .club-pick option { color: #1f2933; background: #fff; }
+/* Club picker: right of the logo bar at the top of the page */
+.brand-club { margin-left: auto; min-width: 0; }
+.club-pick { font: inherit; font-weight: 600; color: var(--purple); background: #fff; border: 2px solid var(--purple); border-radius: 8px; padding: .4rem .7rem; cursor: pointer; max-width: min(50vw, 22rem); }
+.club-pick:hover { background: #f5f3ff; }
+.club-pick option, .club-pick optgroup { color: #1f2933; background: #fff; }
 table.activities tr.act-group td { border-top: none; padding-top: .15rem; padding-bottom: .15rem; }
 table.activities tr.act-row td { border-top: 1px solid var(--line, #e5e7eb); }
 /* Attending children: children with SEND / allergy needs */

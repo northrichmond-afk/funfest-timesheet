@@ -152,7 +152,7 @@ table.formgrid td input { width: 100%; min-width: 120px; }
 .formview th { width: 32%; background: #f7f5fb; }
 
 /* "? Help" menu in the top bar (shared/help.js) */
-.help-menu { display: inline-block; position: relative; margin-right: .4rem; }
+.help-menu { display: inline-block; position: relative; margin-left: .4rem; }
 .help-menu > summary { list-style: none; cursor: pointer; display: inline-block; background: rgba(255,255,255,.16); color: #fff; border-radius: 8px; padding: .3rem .8rem; font-family: var(--font-nav); font-weight: 600; }
 .help-menu > summary::-webkit-details-marker { display: none; }
 .help-menu > summary:hover, .help-menu[open] > summary { background: rgba(255,255,255,.28); }
@@ -160,6 +160,11 @@ table.formgrid td input { width: 100%; min-width: 120px; }
 .help-pop a { color: var(--purple); font-weight: 600; text-decoration: none; }
 .help-pop a:hover { text-decoration: underline; }
 .help-pop .small { color: #666; }
+/* phones: the top bar's buttons stay on one line */
+@media (max-width: 480px) {
+  .topbar-inner { gap: .4rem; padding: .4rem .6rem; }
+  .topbar button, .topbar a.btn, .help-menu > summary { padding: .3rem .55rem; }
+}
 
 /* Setup page: each section folds away (admin/setup.js) */
 details.setup-section { padding: .2rem 1rem; }
