@@ -1324,9 +1324,9 @@ async function timesheetSummary(f, entries) {
   for (const p of plans) {
     get(p.staff_id).planned += plannedHours(p, payRulesOf(p.staff_id)).mins;   // same break rule as Paid
   }
+  const days = staffBreakdown(entries, plans, payRulesOf, today());   // each person's days (shared/breakdown.js)
   // Planned shifts with no clock-in at all
-  const noShows = plans.filter(p => p.shift_date < today() &&
-    !entries.some(e => e.planned_shift_id === p.id));
+  const noShows = Object.values(days).flat().filter(l => l.state === 'missed').map(l => l.plan).sort((a, b) => a.shift_date.localeCompare(b.shift_date));
 
   const rows = Object.values(by).sort((a, b) => staffName(a.id).localeCompare(staffName(b.id)));
   const totPaid = rows.reduce((s, r) => s + r.paid, 0);
@@ -1337,8 +1337,7 @@ async function timesheetSummary(f, entries) {
   const pay = id => (rate(id) ? (by[id].paid / 60) * rate(id) : 0);
   const holiday = id => (state.staff.find(s => s.id === id)?.on_payroll === false ? 0 : pay(id) * hpRate / 100);
   const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
-  // Opening a person's row shows the days that make up their total (shared/breakdown.js)
-  const days = staffBreakdown(entries, plans, payRulesOf, today());
+  // Opening a person's row shows the days that make up their total
   const cols = totPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
   const dayRow = (l, id) => {
     const { entry: e, c, plan: p } = l, money = totPay && rate(id);
