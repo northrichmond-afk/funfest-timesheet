@@ -78,7 +78,7 @@ export function connectionCard(extra = '') {   // extra: the order loading sched
   const c = conn();
   return `
     <details class="ds-sub" ${c.user && c.pass ? '' : 'open'}>
-      <summary><b>Website connection</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
+      <summary><b>⚙ WordPress login and order schedule</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
       <form id="invConn" class="stack" style="max-width:520px;margin-top:.8rem">
         <p class="small muted">One login is used for all the club sites (${Object.values(CLUBS).map(k => esc(k.label)).join(', ')}).</p>
         <label>WordPress username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
