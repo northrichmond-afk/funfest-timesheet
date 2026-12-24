@@ -1,6 +1,7 @@
 // P&L tab: for the club picked in the header and a period, revenue (website orders spread over the days booked),
 // staff cost (Timesheets' Paid hours × hourly rate) and rent (classrooms × the venue's rent per day, on the days
 // with bookings). Sums in shared/pnl.js (tested); data: migration 080 (sites.rent_per_day, venue_rooms).
+import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { esc } from '../shared/ui.js';
 import { calcEntry, localDate, fmtHours } from '../shared/hours.js';
@@ -14,14 +15,12 @@ const dayName = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { we
 let range = monthOf();
 remember('pnl', () => range, v => { range = v; }, { daily: true });
 
-async function all(q) {   // every row (pages of 1000)
-  let out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await q().range(from, from + 999);
-    if (error) throw error;
-    out = out.concat(data || []);
-    if (!data || data.length < 1000) return out;
-  }
+// rows for a list of order ids, 150 ids a request, all at once
+async function byOrder(ids, q) {
+  const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 150) }, (_, i) => q(ids.slice(i * 150, i * 150 + 150))));
+  const bad = parts.find(p => p.error);
+  if (bad) throw bad.error;
+  return parts.flatMap(p => p.data || []);
 }
 
 /** ctx = { sb, view, club, clubLabel, sites (the club's venues), staff (everyone, with hourly_rate), rules (pay rules) } */
@@ -31,23 +30,15 @@ export async function tabPnl(ctx) {
   view.innerHTML = '<p class="center muted">Working out the P&amp;L…</p>';
   try {
     const siteIds = sites.map(s => s.id);
-    const lines = club ? await all(() => sb.from('booking_lines').select('order_id,day,slot,refunded').eq('site', club).gte('day', from).lte('day', to)) : [];
+    const lines = club ? await allRows(o => sb.from('booking_lines').select('order_id,day,slot,refunded', o).eq('site', club).gte('day', from).lte('day', to).order('line_id')) : [];
     const ids = [...new Set(lines.map(l => l.order_id))];
-    const orders = [];
-    for (let i = 0; i < ids.length; i += 150) {
-      const { data, error } = await sb.from('recon_orders').select('order_id,total,refunded,status').eq('site', club).in('order_id', ids.slice(i, i + 150));
-      if (error) throw error;
-      orders.push(...(data || []));
-    }
-    const pays = [];
-    for (let i = 0; i < ids.length; i += 150) {
-      const { data, error } = await sb.from('pp_payments').select('order_id,subsidies').eq('site', club).in('order_id', ids.slice(i, i + 150));
-      if (error) throw error;
-      pays.push(...(data || []));
-    }
+    const [orders, pays] = await Promise.all([
+      byOrder(ids, some => sb.from('recon_orders').select('order_id,total,refunded,status').eq('site', club).in('order_id', some)),
+      byOrder(ids, some => sb.from('pp_payments').select('order_id,subsidies').eq('site', club).in('order_id', some)),
+    ]);
     const fromTs = new Date(from + 'T00:00:00').toISOString(), toTs = new Date(new Date(to + 'T00:00:00').getTime() + 864e5).toISOString();
-    const entries = siteIds.length ? await all(() => sb.from('time_entries').select('id,staff_id,site_id,actual_start,actual_end,paid_mins_override,planned_shifts(*)')
-      .in('site_id', siteIds).gte('actual_start', fromTs).lt('actual_start', toTs).order('actual_start')) : [];
+    const entries = siteIds.length ? await allRows(o => sb.from('time_entries').select('id,staff_id,site_id,actual_start,actual_end,paid_mins_override,planned_shifts(*)', o)
+      .in('site_id', siteIds).gte('actual_start', fromTs).lt('actual_start', toTs).order('actual_start').order('id')) : [];
     const { data: rooms, error: e3 } = siteIds.length ? await sb.from('venue_rooms').select('site_id,day,classrooms').in('site_id', siteIds).gte('day', from).lte('day', to) : { data: [] };
     if (e3 && !/venue_rooms|schema cache/i.test(e3.message)) throw e3;
     const rate = new Map(staff.map(s => [s.id, s.hourly_rate]));

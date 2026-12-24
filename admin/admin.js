@@ -70,7 +70,7 @@ const siteOptions = (sel, blank = false) =>
 /** Every venue of every club (for a person's own details, which aren't limited to the club picked in the header). */
 const venueLabel = v => {
   const club = clubsLoaded.length > 1 ? clubLabel(v.club_slug) || 'No club' : '';
-  return club && club.toLowerCase() !== String(v.name).toLowerCase() ? `${club} · ${v.name}` : v.name;   // "North Richmond · Habitat"
+  return club && !String(v.name).toLowerCase().includes(club.toLowerCase()) ? `${club} · ${v.name}` : v.name;   // "Kingston · Habitat"; a venue named after its club isn't doubled
 };
 const allVenues = () => [...state.allSites].sort((a, b) => venueLabel(a).localeCompare(venueLabel(b)));
 const allSiteOptions = sel => allVenues().filter(v => v.active || v.id === sel)
