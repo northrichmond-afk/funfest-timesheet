@@ -80,5 +80,5 @@ export function filterChildren(rows = [], { filter = 'all', q = '' } = {}) {
     .sort((a, b) => (b.isSend - a.isSend) || (b.isMedical - a.isMedical) || surname(a.name).localeCompare(surname(b.name)));
 }
 
-/** The row's highlight, as on the Register: SEND orange wins over medical yellow. */
+/** The row's highlight, as on the Register: SEND orange wins over medical light pink. */
 export const rowClass = r => (r.isSend ? 'needs' : r.isMedical ? 'medical' : '');

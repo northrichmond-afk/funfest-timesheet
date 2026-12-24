@@ -50,5 +50,5 @@ export function medicineOutBlock(due) {
 }
 export const medicineOutOk = root => !root.querySelector('[name=medBack]') || root.querySelector('[name=medBack]').checked;
 
-/** A child whose record has medical notes (child_details, migration 074): highlighted yellow on the register. */
+/** A child whose record has medical notes (child_details, migration 074): highlighted light pink on the register. */
 export const hasMedical = (details, k) => !!details?.get(k.key)?.medical_notes?.trim();
