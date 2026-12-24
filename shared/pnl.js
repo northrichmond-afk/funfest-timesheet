@@ -98,12 +98,12 @@ export function pnlRows(revenue = {}, staff = {}, rent = {}, fees = null, cardFe
     const r = pounds(revenue[day] || 0), s = pounds(staff[day]?.cost || 0), t = pounds(rent[day]?.rent || 0);
     const f = fees ? franchiseFeesOn(r, fees) : { fee: 0, levy: 0, vat: 0, total: 0 };
     const c = pounds(cardFees[day] || 0);
-    return { card: c, day, revenue: r, staff: s, staffMins: staff[day]?.mins || 0, noRate: staff[day]?.noRate || 0, rent: t, rooms: rent[day]?.rooms || 0,
+    return { card: c, day, revenue: r, staff: s, bank: staff[day]?.bank || 0, staffMins: staff[day]?.mins || 0, noRate: staff[day]?.noRate || 0, rent: t, rooms: rent[day]?.rooms || 0,
       fees: f.total, fee: f.fee, levy: f.levy, feesVat: f.vat, profit: pounds(r - s - t - f.total - c) };
   }).filter(x => x.revenue || x.staff || x.rent || x.staffMins);
   const sum = k => pounds(rows.reduce((a, x) => a + x[k], 0));
   // Fees on the period's total (as the franchisor invoices), so the total matches their invoice to the penny.
   const ft = fees ? franchiseFeesOn(sum('revenue'), fees) : { fee: 0, levy: 0, vat: 0, total: 0 };
-  return { rows, total: { revenue: sum('revenue'), staff: sum('staff'), rent: sum('rent'), card: sum('card'), fees: ft.total, fee: ft.fee, levy: ft.levy, feesVat: ft.vat,
+  return { rows, total: { revenue: sum('revenue'), staff: sum('staff'), bank: sum('bank'), rent: sum('rent'), card: sum('card'), fees: ft.total, fee: ft.fee, levy: ft.levy, feesVat: ft.vat,
     profit: pounds(sum('revenue') - sum('staff') - sum('rent') - ft.total - sum('card')), staffMins: rows.reduce((a, x) => a + x.staffMins, 0), noRate: rows.reduce((a, x) => a + x.noRate, 0) } };
 }
