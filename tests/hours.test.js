@@ -140,3 +140,14 @@ test('Paid: Actual rounded to the nearest 30 min, never more than the rota', asy
   const o = calcEntry({ actual_start: '2026-12-21T08:40:00Z', actual_end: '2026-12-21T15:20:00Z', paid_mins_override: 390 }, plan, r);
   assert.equal(o.paidMins, 390); assert.equal(o.amended, true);   // the office's hours still win
 });
+
+test('planned hours use the same break rule as paid hours: half days worked as planned show no difference', async () => {
+  const { calcEntry, plannedHours } = await import('../shared/hours.js');
+  const rules = { rounding_mins: 30, count_early_arrival: false, default_break_mins: 30, full_day_mins: 360, am_before: '12:00', pm_after: '13:30' };
+  for (const [s, e, want] of [['08:00', '13:00', 300], ['12:30', '17:00', 270], ['08:00', '18:00', 570]]) {
+    const plan = { shift_date: '2026-12-21', expected_start: `${s}:00`, expected_end: `${e}:00`, unpaid_break_mins: 30 };
+    const c = calcEntry({ actual_start: `2026-12-21T${s}:00Z`, actual_end: `2026-12-21T${e}:00Z` }, plan, rules);
+    assert.equal(plannedHours(plan, rules).mins, want); assert.equal(c.paidMins, want); assert.equal(c.varianceMins, 0);
+  }
+  assert.equal(plannedHours({ shift_date: '2026-12-21', expected_start: '20:00', expected_end: '02:00', unpaid_break_mins: 15 }).mins, 345);   // overnight, no rules: the rota's break
+});

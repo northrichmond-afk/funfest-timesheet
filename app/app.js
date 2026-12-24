@@ -2,7 +2,7 @@ import { remember, rememberPlace } from '../shared/keep.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery, listenForAuthLinks } from '../shared/supabase.js';
 import { isNative, nativePosition } from '../shared/native.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, explainEntry, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
+import { calcEntry, explainEntry, plannedHours, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { loadOrg, org, breakRules } from '../shared/org.js';
@@ -211,13 +211,15 @@ async function renderToday() {
   const { data: phoneRows } = open && !pendingOut ? await sb.from('phone_events').select('*').eq('time_entry_id', open.id).then(r => r, () => ({ data: [] })) : { data: [] };
   const ph = phoneStatus(phoneRows);
 
+  const planBreak = planned ? plannedHours(planned, { ...settings, ...breakRules() }).breakMins : 0;   // none on half days, like the pay
+
   pane.innerHTML = `
     ${sites?.length ? `<div id="here" class="here card"><span class="muted">📍 Finding your location…</span></div>` : ''}
     <div class="card hero">
       <div class="muted">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       ${planned
         ? `<h2 style="margin-top:.4rem">Planned: ${planned.expected_start.slice(0,5)}–${planned.expected_end.slice(0,5)}</h2>
-           <div class="muted">${esc(planned.sites?.name || '')}${planned.unpaid_break_mins ? ` · ${planned.unpaid_break_mins} min break` : ''}</div>`
+           <div class="muted">${esc(planned.sites?.name || '')}${planBreak ? ` · ${planBreak} min break` : ''}</div>`
         : `<h2 style="margin-top:.4rem">No shift planned today</h2>`}
       <button id="clock" class="clock-btn ${onShift ? 'end' : 'start'}">${onShift ? 'End shift' : 'Start shift'}</button>
       ${onShift ? `<div class="muted">On shift since ${localTime(startedAt)}${open?.sites ? ` at ${esc(open.sites.name)}` : ''}</div>
@@ -356,7 +358,7 @@ async function renderHours() {
     sb.from('planned_shifts').select('*, sites(name)').eq('staff_id', me.id).gte('shift_date', since.slice(0, 10)),
   ]);
   // My rota: shifts an admin has put me on, today onwards
-  const rota = myRota(plans, localDate(new Date()));
+  const rota = myRota(plans, localDate(new Date()), { ...settings, ...breakRules() });
   const rotaRows = rota.map(r => `
       <div class="shift-line">
         <div>
