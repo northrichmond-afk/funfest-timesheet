@@ -1,45 +1,100 @@
-// Fun Fest Hub side of the head office dates-of-birth bookmark (shared/dobsync.js): opened as #dob-import,
-// it says it's ready, takes the children's names and D.O.B.s and keeps them in child_details (migration 073)
-// for children who don't have a date of birth yet.
+// Fun Fest Hub side of the head office bookmark (shared/dobsync.js): opened as #dob-import, it says it's ready, tells
+// the bookmark which days to read and saves each day as it comes: dates of birth, medical and SEND notes not known yet
+// (child_details, migration 073) and the contacts and collection password (child_contacts, migration 087).
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { clubsLoaded } from '../shared/clubs.js';
+import { allRows } from '../shared/allrows.js';
+import { CONTACTS_FROM, liveLines, contactDays, contactRows } from '../shared/childcontacts.js';
 import { HO_ORIGIN, HO_REGISTERS, HO_BY, registerDay, clubForLocation, mergeChildDetails, dobBookmarklet } from '../shared/dobsync.js';
 
 const clubList = () => clubsLoaded.flatMap(c => [[c.slug, c.name], [c.slug, c.label]]).filter(([, n]) => n);
 
+// One day's children into their records (child_details): date of birth, medical and SEND notes that weren't known yet
+async function saveDetails(list, dayLines, club) {
+  const { data: have, error: e1 } = await sb.from('child_details').select('*').eq('club', club);
+  if (e1) throw new Error(e1.message);
+  const rows = mergeChildDetails(list, dayLines, club, new Map((have || []).map(r => [r.child_key, r])));
+  if (rows.length) {
+    const { error } = await sb.from('child_details').upsert(rows, { onConflict: 'org_id,club,child_key' });
+    if (error) throw new Error(error.message);
+  }
+  return rows.length;
+}
+const keptContacts = club => allRows(o => sb.from('child_contacts').select('child_key,read_at,tries', o).eq('club', club).order('child_key'));
+
 export function listenForDobs(onDone) {
-  let done = false;
-  window.addEventListener('message', async e => {
-    if (e.origin !== HO_ORIGIN || done || e.data?.type !== 'ff-dob') return;
-    done = true;
-    const box = document.getElementById('view');
-    try {
-      const list = Array.isArray(e.data.children) ? e.data.children : [];
-      const club = clubForLocation(e.data.location, clubList());
-      const day = registerDay(e.data.title);
-      if (!club) throw new Error(`No club here matches head office's location “${e.data.location || '?'}”`);
-      box.innerHTML = `<div class="card"><p>Saving dates of birth for ${list.length} children…</p></div>`;
-      const [{ data: kids }, { data: have, error: e1 }] = await Promise.all([
-        day ? sb.from('booking_lines').select('child,child_id').eq('site', club).eq('day', day).eq('refunded', false) : { data: [] },
-        sb.from('child_details').select('*').eq('club', club),
-      ]);
-      if (e1) throw new Error(e1.message);
-      const rows = mergeChildDetails(list, kids, club, new Map((have || []).map(r => [r.child_key, r])));
-      if (rows.length) {
-        const { error } = await sb.from('child_details').upsert(rows, { onConflict: 'org_id,club,child_key' });
-        if (error) throw new Error(error.message);
-      }
-      e.source?.postMessage({ type: 'ff-done', saved: rows.length }, HO_ORIGIN);
-      box.innerHTML = `<div class="card"><h2>Dates of birth from head office</h2>
-        <p>${esc(e.data.location || club)}${day ? `, ${esc(day)}` : ''}: read ${list.length} children; <b>${rows.length}</b> children's records filled in (date of birth, medical and SEND notes that weren't known yet;
-        nothing already known is overwritten). Accident forms and the registers show them from now on.</p></div>`;
-      toast(`${rows.length} children's details saved ✓`, 6000);
-    } catch (err) {
-      e.source?.postMessage({ type: 'ff-error', message: err.message }, HO_ORIGIN);
-      box.innerHTML = `<div class="card msg bad">Head office dates of birth: ${esc(err.message)}</div>`;
+  let done = false, run = null, queue = Promise.resolve();
+  const box = () => document.getElementById('view');
+  const say = (m, e) => e.source?.postMessage(m, HO_ORIGIN);
+  const clubOf = loc => {
+    const club = clubForLocation(loc, clubList());
+    if (!club) throw new Error(`No club here matches head office's location “${loc || '?'}”. Pick that club's business in Fun Fest Hub first`);
+    return club;
+  };
+
+  // The bookmark is ready: tell it which other days to read, so every child booked since CONTACTS_FROM is covered
+  async function start(e) {
+    const club = clubOf(e.data.location);
+    const [lines, orders, have] = await Promise.all([
+      allRows(o => sb.from('booking_lines').select('line_id,order_id,day,child,child_id,refunded', o).eq('site', club).gte('day', CONTACTS_FROM).order('line_id')),
+      allRows(o => sb.from('recon_orders').select('order_id,status,email', o).eq('site', club).order('order_id')),
+      keptContacts(club),
+    ]);
+    const live = liveLines(lines, orders), days = contactDays(live, have, e.data.day);
+    run = { club, label: e.data.location, live, filled: 0, contacts: new Set(), unsure: 0, i: 0, n: days.length + 1 };
+    draw();
+    say({ type: 'ff-days', days }, e);
+  }
+  async function day(e) {
+    const list = Array.isArray(e.data.children) ? e.data.children : [], dayLines = run.live.filter(l => l.day === e.data.day);
+    run.filled += await saveDetails(list, dayLines, run.club);
+    const r = contactRows(list, dayLines, run.club, await keptContacts(run.club), undefined, HO_BY);
+    if (r.rows.length) {
+      const { error } = await sb.from('child_contacts').upsert(r.rows, { onConflict: 'org_id,club,child_key' });
+      if (error) throw new Error(error.message);
     }
-    onDone?.();
+    r.rows.filter(x => x.read_at).forEach(x => run.contacts.add(x.child_key)); run.unsure += r.unsure; run.i = e.data.i; run.n = e.data.n;
+    draw();
+  }
+  function draw(end) {
+    box().innerHTML = `<div class="card"><h2>${end ? 'Head office registers: done ✓' : `Reading head office: ${esc(run.label)}`}</h2>
+      ${end ? '' : `<p><progress max="${run.n}" value="${run.i}" style="width:100%"></progress><br>Day ${Math.min(run.i + 1, run.n)} of ${run.n}. Keep this window and the head office page open and showing. If you have to stop, what's been read is saved: click the bookmark again to carry on.</p>`}
+      <p><b>${run.contacts.size}</b> children's contacts and collection passwords saved; <b>${run.filled}</b> records filled in (date of birth, medical and SEND notes that weren't known yet).</p>
+      ${run.unsure ? `<p class="small muted">${run.unsure} left out: two families' children share the name that day.</p>` : ''}
+      ${end ? '<p class="small muted">See them on Dashboard › Register › 👪 Parents. You can close this window.</p>' : ''}</div>`;
+  }
+  // A bookmark dragged before contacts were added: one day, no contacts
+  async function oldBookmark(e) {
+    const list = Array.isArray(e.data.children) ? e.data.children : [], club = clubOf(e.data.location), d = registerDay(e.data.title);
+    box().innerHTML = `<div class="card"><p>Saving dates of birth for ${list.length} children…</p></div>`;
+    const { data: kids } = d ? await sb.from('booking_lines').select('child,child_id').eq('site', club).eq('day', d).eq('refunded', false) : { data: [] };
+    const n = await saveDetails(list, kids, club);
+    say({ type: 'ff-done', saved: n }, e);
+    box().innerHTML = `<div class="card"><h2>Dates of birth from head office</h2>
+      <p>${esc(e.data.location || club)}${d ? `, ${esc(d)}` : ''}: read ${list.length} children; <b>${n}</b> records filled in.</p>
+      <p class="msg warn">This is the old bookmark: it doesn't read contacts or collection passwords. Delete it and drag the new one from Setup › Connections › Head office registers.</p></div>`;
+  }
+
+  window.addEventListener('message', e => {
+    if (e.origin !== HO_ORIGIN || e.source !== window.opener) return;
+    const t = e.data?.type;
+    if (!['ff-dob', 'ff-start', 'ff-day', 'ff-end', 'ff-stop'].includes(t)) return;
+    if (t === 'ff-dob' || t === 'ff-start') { if (done) return; done = true; }
+    queue = queue.then(async () => {   // one at a time, in order
+      if (run?.failed) return;
+      if (t === 'ff-dob') { await oldBookmark(e); onDone?.(); }
+      else if (t === 'ff-start') await start(e);
+      else if (!run) return;
+      else if (t === 'ff-day') await day(e);
+      else if (t === 'ff-end') { draw(true); toast('Head office details saved ✓', 6000); onDone?.(); }
+      else box().insertAdjacentHTML('beforeend', `<div class="card msg warn">Stopped: ${esc(e.data.message)}. What was read is saved.</div>`);
+    }).catch(err => {
+      run = { ...(run || {}), failed: true };
+      const msg = /child_contacts/.test(err.message) ? 'Run supabase/087_child_contacts.sql in Supabase first' : err.message;
+      say({ type: 'ff-error', message: msg }, e);
+      box().insertAdjacentHTML('beforeend', `<div class="card msg bad">Head office registers: ${esc(msg)}</div>`);
+    });
   });
   const ping = () => { if (done) return; try { window.opener?.postMessage('ff-ready', HO_ORIGIN); } catch { /* opener gone */ } setTimeout(ping, 1500); };
   ping();
@@ -47,24 +102,26 @@ export function listenForDobs(onDone) {
 
 /** Setup › Connections card: how to use the bookmark, and how many dates of birth came from head office. */
 export async function dobCardHtml() {
-  const [{ count }, { data: last }] = await Promise.all([
+  const [{ count }, { count: cc }, { data: last }] = await Promise.all([
     sb.from('child_details').select('*', { count: 'exact', head: true }).eq('updated_by', HO_BY),
-    sb.from('child_details').select('updated_at').eq('updated_by', HO_BY).order('updated_at', { ascending: false }).limit(1),
+    sb.from('child_contacts').select('id', { count: 'exact', head: true }).not('read_at', 'is', null),
+    sb.from('child_contacts').select('read_at').not('read_at', 'is', null).order('read_at', { ascending: false }).limit(1),
   ]);
-  const when = last?.[0]?.updated_at ? new Date(last[0].updated_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
+  const when = last?.[0]?.read_at ? new Date(last[0].read_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
   return `<details class="ds-sub" id="hoDob">
-    <summary><b>Head office registers</b> <span class="small muted">children's dates of birth, medical and SEND notes · ${count || 0} saved · last ${esc(when)}</span></summary>
+    <summary><b>Head office registers</b> <span class="small muted">children's contacts and collection passwords: ${cc || 0} saved · last ${esc(when)} · dates of birth and notes: ${count || 0}</span></summary>
     <div class="stack" style="max-width:720px;margin-top:.8rem">
-      <p class="small muted">Head office's management site has the children's dates of birth, but no way for the app to read it. A bookmark does it for you:
-        it reads each child's <b>name</b>, <b>date of birth</b>, <b>medical notes</b> and <b>SEND notes</b> from that day's registers (never security words or contacts)
-        and fills in what the child's record doesn't have yet (nothing typed in or taken from an email is overwritten), so accident forms and the registers show it.</p>
+      <p class="small muted">Head office's management site has no way for the app to read it, so a bookmark does it for you. From the registers it reads each child's
+        <b>name</b>, <b>date of birth</b>, <b>medical notes</b>, <b>SEND notes</b>, <b>parent / guardian</b>, <b>emergency contacts</b> and <b>security word</b> (the collection password); not home addresses or schools.
+        Contacts and passwords show on Dashboard › Register › <b>👪 Parents</b>, for admins only, and are always replaced by head office's latest. Dates of birth and notes only fill in what's empty.</p>
       <ol class="small">
-        <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Booking Data Sync</a></li>
-        <li>Open <a href="${HO_REGISTERS}" target="_blank" rel="noopener">head office Registers</a> (signed in), pick the <b>location</b> top left and the <b>day</b>
-          (after new orders come in, the day those children start).</li>
-        <li>Click the bookmark. It opens each register in turn, then opens Fun Fest Hub and saves the dates of birth (keep both tabs open until it says done).
-          Use the browser you're <b>signed in to Fun Fest Hub</b> in, and allow pop-ups for the head office site: the bookmark warns you if either stops it.</li>
+        <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Booking Data Sync</a> (delete the one you had before: it doesn't read contacts)</li>
+        <li>Open <a href="${HO_REGISTERS}" target="_blank" rel="noopener">head office Registers</a> (signed in) and pick the <b>location</b> top left.</li>
+        <li>Click the bookmark. It reads the day shown, then the other days it needs for every child booked since 1 January 2026 who has no contacts here yet.
+          The first time takes a while (it shows how far it has got); after that only new children are read. Keep both windows open and showing until it says done.</li>
+        <li>Do the same for each club. Click it again whenever new bookings come in.</li>
       </ol>
+      <p class="small muted">Use the browser you're <b>signed in to Fun Fest Hub</b> in, and allow pop-ups for the head office site.</p>
       <div><a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open head office Registers</a></div>
     </div></details>`;
 }
