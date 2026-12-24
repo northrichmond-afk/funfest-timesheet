@@ -3,7 +3,7 @@ import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, explainEntry, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
+import { calcEntry, explainEntry, plannedHours, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
 import { phoneLabel, phoneByEntry } from '../shared/phone.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
@@ -1318,10 +1318,7 @@ async function timesheetSummary(f, entries) {
   }
   for (const p of plans || []) {
     if (f.site && p.site_id !== f.site) continue;
-    get(p.staff_id).planned += (() => {
-      const s = londonDateTime(p.shift_date, p.expected_start), en = londonDateTime(p.shift_date, p.expected_end);
-      return Math.round((en - s) / 60000) - p.unpaid_break_mins;
-    })();
+    get(p.staff_id).planned += plannedHours(p, payRules()).mins;   // same break rule as Paid: none on half days
   }
   // Planned shifts with no clock-in at all
   const noShows = (plans || []).filter(p => (!f.site || p.site_id === f.site) && p.shift_date < today() &&

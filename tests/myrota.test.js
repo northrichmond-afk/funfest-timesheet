@@ -15,3 +15,10 @@ test('upcoming rota shifts, soonest first, with hours after the break', () => {
   assert.deepEqual([r[1].start, r[1].end, r[1].venue, r[1].mins, r[1].breakMins], ['08:00', '18:00', 'School A', 570, 30]);
   assert.deepEqual(myRota(null, '2026-12-19'), []);
 });
+
+test('no break off a half day, the same rule as the pay', () => {
+  const rules = { default_break_mins: 30, full_day_mins: 360, am_before: '12:00', pm_after: '13:30' };
+  const p = (id, s, e, b = 30) => ({ id, shift_date: '2026-12-21', expected_start: s, expected_end: e, unpaid_break_mins: b });
+  const r = myRota([p('am', '08:00:00', '13:00:00'), p('pm', '12:30:00', '17:00:00'), p('day', '08:00:00', '18:00:00')], '2026-12-19', rules);
+  assert.deepEqual(r.map(x => [x.id, x.breakMins, x.mins]), [['am', 0, 300], ['day', 30, 570], ['pm', 0, 270]]);
+});

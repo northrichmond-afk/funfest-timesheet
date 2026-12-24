@@ -51,6 +51,23 @@ export function roundPaid(mins, step) {
   return mins - rem + (rem >= Math.max(1, step - 5) ? step : 0);
 }
 
+// Does a shift cover both rota sessions (morning and afternoon)? Without session times, or overnight: yes.
+const bothSessions = (a, b, rules) => !rules.am_before || !rules.pm_after || localDate(a) !== localDate(b)
+  || (localTime(a) < rules.am_before && localTime(b) > rules.pm_after);
+// The unpaid break for a shift of `mins` from a to b (see calcEntry): the same rule for the rota's hours and the hours worked
+const breakFor = (planBreak, mins, a, b, rules) => (rules.full_day_mins == null ? planBreak
+  : mins > rules.full_day_mins && bothSessions(a, b, rules) ? (planBreak || rules.default_break_mins || 0) : 0);
+
+/** A rota shift's hours: { start, end, breakMins, mins (paid: less the unpaid break, which half days don't have) }. */
+export function plannedHours(planned, rules = {}) {
+  const start = londonDateTime(planned.shift_date, planned.expected_start);
+  let end = londonDateTime(planned.shift_date, planned.expected_end);
+  if (end <= start) end = new Date(end.getTime() + 24 * 60 * MIN); // overnight shift
+  const len = Math.round((end - start) / MIN);
+  const breakMins = breakFor(planned.unpaid_break_mins || 0, len, start, end, rules);
+  return { start, end, breakMins, mins: Math.max(0, len - breakMins) };
+}
+
 /**
  * Paid minutes for one time entry.
  * entry:   { actual_start, actual_end, paid_mins_override? }
@@ -69,10 +86,6 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
                 lateMins: 0, earlyFinishMins: 0, overtimeMins: 0, open: !end };
   const planBreak = planned?.unpaid_break_mins || 0;
   const fullDay = rules.full_day_mins;
-  const hm = d => localTime(d);
-  const bothSessions = (a, b) => !rules.am_before || !rules.pm_after || (hm(a) < rules.am_before && hm(b) > rules.pm_after && localDate(a) === localDate(b)) || localDate(a) !== localDate(b);
-  const breakFor = (mins, a, b) => fullDay == null ? planBreak
-    : mins > fullDay && bothSessions(a, b) ? (planBreak || rules.default_break_mins || 0) : 0;
   if (!end) {
     out.rawMins = Math.max(0, Math.round((now - start) / MIN));
     return out;
@@ -81,11 +94,8 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
   let countedStart = start;
   let pStart = null, pEnd = null;
   if (planned) {
-    pStart = londonDateTime(planned.shift_date, planned.expected_start);
-    pEnd = londonDateTime(planned.shift_date, planned.expected_end);
-    if (pEnd <= pStart) pEnd = new Date(pEnd.getTime() + 24 * 60 * MIN); // overnight shift
-    const planLen = Math.round((pEnd - pStart) / MIN);
-    out.plannedMins = planLen - breakFor(planLen, pStart, pEnd);
+    const p = plannedHours(planned, rules);
+    pStart = p.start; pEnd = p.end; out.plannedMins = p.mins;
     if (!rules.count_early_arrival && start < pStart) countedStart = pStart;
     const late = Math.round((start - pStart) / MIN);
     if (late > (rules.late_grace_mins ?? 0)) out.lateMins = late;
@@ -95,8 +105,8 @@ export function calcEntry(entry, planned, rules = {}, now = new Date()) {
 
   out.rawMins = Math.max(0, Math.round((end - countedStart) / MIN));
   out.shiftMins = out.rawMins;
-  out.breakMins = Math.min(breakFor(out.rawMins, countedStart, end), out.rawMins);
-  out.halfDay = fullDay != null && out.rawMins > fullDay && !bothSessions(countedStart, end);
+  out.breakMins = Math.min(breakFor(planBreak, out.rawMins, countedStart, end, rules), out.rawMins);
+  out.halfDay = fullDay != null && out.rawMins > fullDay && !bothSessions(countedStart, end, rules);
   out.countedStart = countedStart;
   out.breakFrom = !out.breakMins ? null : planBreak ? 'rota' : 'default';
   // Actual: the time worked (shift less the unpaid break), to the minute. Paid: Actual rounded down to rounding_mins
