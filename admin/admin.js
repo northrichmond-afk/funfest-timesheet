@@ -105,36 +105,55 @@ function applyClub() {
   clubSiteIds = new Set(state.sites.map(s => s.id));
   state.staff = state.allStaff.filter(inClub);
 }
-// Super user (migration 081): every franchisee, for the 🛡 picker in the header; empty for everyone else.
-let superOrgs = [];
+// Super user (migrations 081, 082): every franchisee with its clubs, for one picker in the header; empty for everyone else.
+let superOrgs = [];   // [{ id, name, clubs: [{ slug, label, active }] }]
 async function loadSuperOrgs() {
   const { data: isSuper } = await sb.rpc('is_super_user');
   if (!isSuper) return;
-  const { data } = await sb.from('orgs').select('id,name').order('name');
-  superOrgs = data || [];
+  const { data } = await sb.rpc('super_all_clubs');
+  const by = new Map();
+  for (const r of data || []) {
+    const o = by.get(r.org_id) || by.set(r.org_id, { id: r.org_id, name: r.org_name, clubs: [] }).get(r.org_id);
+    if (r.slug) o.clubs.push({ slug: r.slug, label: r.label, active: r.active });
+  }
+  superOrgs = [...by.values()];
 }
 function renderClubPicker() {
   const el = document.getElementById('roleTitle');
   const clubs = clubsLoaded;
-  if (!el || !clubs.length) return;
+  if (!el) return;
+  if (superOrgs.length) return renderSuperPicker(el);
+  if (!clubs.length) return;
   const cur = curClub();
   setSelectedClub(cur);
-  el.innerHTML = `${superOrgs.length ? `<select id="orgPick" class="club-pick" aria-label="Franchisee" title="Super user: the franchisee you are looking at (every switch is logged)">${superOrgs.map(o =>
-    `<option value="${esc(o.id)}" ${o.id === org.id ? 'selected' : ''}>🛡 ${esc(o.name)}</option>`).join('')}</select> ` : ''}<select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
+  el.innerHTML = `<select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
     `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
-  const op = el.querySelector('#orgPick');
-  if (op) op.onchange = async e => {   // super user: open another franchisee (migration 081), then start again on its first club
-    op.disabled = true;
-    const { error } = await sb.rpc('super_switch_org', { p_org: e.target.value });
-    if (error) { op.disabled = false; return toast(error.message); }
-    try { sessionStorage.removeItem('ff-club'); sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
+  el.querySelector('#clubPick').onchange = e => pickClub(e.target.value);
+}
+function pickClub(slug) {
+  setSelectedClub(slug); applyClub();
+  rotaWeek = null; shiftDay = null; resetActivitiesWeek();   // the rota, Staff shifts and Activities start again on the new club's next booking day
+  try { sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
+  go(state.tab);
+}
+// Super user: one list of every franchisee's clubs (grouped by franchisee). A club of another franchisee switches
+// to it (super_switch_org, logged) and reloads on that club; a franchisee with no clubs yet can still be opened.
+function renderSuperPicker(el) {
+  const cur = clubsLoaded.length ? curClub() : '';
+  if (cur) setSelectedClub(cur);
+  el.innerHTML = `<select id="clubPick" class="club-pick" aria-label="Franchisee and club" title="Super user: any franchisee's club (switching franchisee is logged)">${superOrgs.map(o =>
+    `<optgroup label="🛡 ${esc(o.name)}">${o.clubs.length ? o.clubs.map(c =>
+      `<option value="${esc(o.id)}|${esc(c.slug)}" ${o.id === org.id && c.slug === cur ? 'selected' : ''}>${esc(c.label)}${c.active ? '' : ' (inactive)'}</option>`).join('')
+      : `<option value="${esc(o.id)}|" ${o.id === org.id ? 'selected' : ''}>${esc(o.name)}: no clubs yet</option>`}</optgroup>`).join('')}</select>`;
+  const sel = el.querySelector('#clubPick');
+  sel.onchange = async () => {
+    const [id, slug] = sel.value.split('|');
+    if (id === org.id) { if (slug) pickClub(slug); return; }
+    sel.disabled = true;
+    const { error } = await sb.rpc('super_switch_org', { p_org: id });
+    if (error) { sel.disabled = false; return toast(error.message); }
+    try { if (slug) sessionStorage.setItem('ff-club', slug); else sessionStorage.removeItem('ff-club'); sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
     location.reload();
-  };
-  el.querySelector('#clubPick').onchange = e => {
-    setSelectedClub(e.target.value); applyClub();
-    rotaWeek = null; shiftDay = null; resetActivitiesWeek();   // the rota, Staff shifts and Activities start again on the new club's next booking day
-    try { sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
-    go(state.tab);
   };
 }
 
