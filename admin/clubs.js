@@ -2,6 +2,7 @@
 // premises, invoice details, forwarded payments) and each club's clock-in venues (admin/setup.js puts the page together).
 // Admin › Franchisees (platform owner only): set up a new franchisee and invite its owner.
 
+import { forgetView } from '../shared/keep.js';
 import { templateText } from '../shared/templates.js';
 import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
@@ -153,7 +154,7 @@ async function deleteClub(ctx, c) {
     dlg.close();
     try { if (sessionStorage.getItem('ff-club') === c.slug) sessionStorage.removeItem('ff-club'); } catch { /* no storage */ }
     toast(`${c.name} and its data deleted`);
-    setTimeout(() => location.reload(), 800);
+    setTimeout(() => { forgetView(); location.reload(); }, 800);
   };
 }
 

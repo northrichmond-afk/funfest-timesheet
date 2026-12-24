@@ -3,6 +3,7 @@
 // (migration 035) and linked to the website order for that child and day, so the order counts as paid,
 // and the provider's bank payments are checked against the reports' totals.
 // Children's names stay in the database, never in the code.
+import { remember } from '../shared/keep.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { parseAutopay, matchAutopay, reportKind, parseComputershare, suggestComputershare, csvRows } from '../shared/autopay.js';
@@ -12,6 +13,7 @@ const fmtD = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleD
 const month = d => new Date(String(d).slice(0, 7) + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const SHEETJS = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 let shown = '';   // the report month open
+remember('autopayMonth', () => shown || undefined, v => { shown = v; });
 
 /** Every AutoPay line ([] with error until migration 035 is run). */
 export async function loadAutopay() {

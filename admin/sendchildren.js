@@ -2,6 +2,7 @@
 // orders, shared/childlist.js), with date of birth, medical notes and SEND needs (child_details, send_children),
 // filters All / SEND / Medical and the Register's colours. Double-click a child for their details; SEND children
 // keep 📝 SEND record (the parent's reply) and ✉ Request (email the parent the SEND request; warns if asked before).
+import { remember } from '../shared/keep.js';
 import { esc, toast } from '../shared/ui.js';
 import { SITES } from '../shared/recon.js';
 import { CLUBS } from './invoice.js';
@@ -30,6 +31,7 @@ async function allRows(q) {
 
 const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical']];
 let filter = 'all';
+remember('childFilter', () => filter, v => { filter = v; });
 
 /** Dashboard › Child details: every child booked at the club picked in the header, with date of birth, medical notes
  *  and SEND needs, coloured as on the Register (SEND orange, medical yellow). Double-click a child for their details. */

@@ -3,6 +3,7 @@
 // SEND / allergy highlight, and Sign in / Sign out by tapping. Only for roles with the Children permission.
 // A code is one per family: the scan pops up that family's children booked today, to sign in or out (one or all).
 // Signing in / out asks the same things as the admin register: who dropped off / is collecting, and a signature.
+import { remember } from '../shared/keep.js';
 import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
@@ -17,6 +18,7 @@ import { org, loadOrg } from '../shared/org.js';
 const hm = ts => (ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 let club = '';
 let day = '';   // '' = today; another day only while Setup's testing switch is on (or for admins)
+remember('children', () => ({ club, day }), v => { ({ club, day } = v); }, { daily: true });
 const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
 const pDay = () => (day && day !== todayISO() ? day : null);
 

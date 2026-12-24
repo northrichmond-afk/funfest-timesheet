@@ -1,5 +1,6 @@
 // Admin › Dashboard › Activities: children booked on each activity, session and day for one week (Mon–Sun), for the
 // club picked in the header. Starts on the week of the club's next booking day. Booking lines of live website orders.
+import { remember } from '../shared/keep.js';
 import { esc } from '../shared/ui.js';
 import { liveLines, ageGroup, AGE_GROUPS } from '../shared/bookings.js';
 
@@ -38,6 +39,7 @@ export function activityGrid(lines, days) {
 }
 
 let shownWeek = '';
+remember('activities', () => shownWeek || undefined, v => { shownWeek = v; }, { daily: true });
 /** ctx = { sb, club, clubLabel, nextDay: () => Promise<date> } */
 export async function activitiesPane(box, ctx) {
   if (!shownWeek) shownWeek = weekStart(await ctx.nextDay());

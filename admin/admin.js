@@ -1,3 +1,4 @@
+import { remember, rememberPlace, forgetView } from '../shared/keep.js';
 import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
@@ -41,7 +42,7 @@ const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pe
 const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
 
 // Pages that can be reopened from the address (#staff, #payments, …)
-const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'pnl', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status'];
+const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'pnl', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status', 'history'];
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -156,6 +157,7 @@ function renderSuperPicker(el) {
     const { error } = await sb.rpc('super_switch_org', { p_org: id });
     if (error) { sel.disabled = false; return toast(error.message); }
     try { if (slug) sessionStorage.setItem('ff-club', slug); else sessionStorage.removeItem('ff-club'); sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
+    forgetView();   // dates, venues and staff picked belong to the other franchisee
     location.reload();
   };
 }
@@ -194,6 +196,7 @@ async function boot() {
     return;
   }
   document.getElementById('who').textContent = state.me.email;
+  rememberPlace(() => state.tab);   // a refresh also comes back to the same scroll position and open sections
   document.getElementById('appBtn')?.classList.toggle('hidden', !(state.me?.job_role === 'tester' || state.limited));   // testers, and people here for their permitted menus only
   document.getElementById('nav').classList.remove('hidden');
   if (state.limited) {   // only the pages ticked for this role; no Dashboard, Staff, Admin menu or Status
@@ -314,6 +317,7 @@ function runTab(tab) {
 // ── Dashboard (sub-tabs: Staff shifts, Register, Accident forms, Activities) ──
 const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
 let todayTab = 'children';   // the Register opens first
+remember('todayTab', () => todayTab, v => { todayTab = v; });   // a refresh stays on the same sub-tab (shared/keep.js)
 function todayTabsHTML() {
   return `<div class="subtabs">${todayTabs().map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
@@ -351,6 +355,7 @@ async function nextBookingDay() {
 
 // Staff shifts: the day shown (starts on the club's next booking day; the date picker changes it)
 let shiftDay = null;
+remember('shiftDay', () => shiftDay || undefined, v => { shiftDay = v; }, { daily: true });
 
 async function todayShifts() {
   if (!shiftDay) shiftDay = await nextBookingDay();
@@ -853,6 +858,7 @@ async function tabRota() {
 const payRules = () => ({ ...state.settings, ...breakRules() });
 
 const entryFilter = { from: mondayOf(today()), to: today(), staff: '', site: '', status: '' };
+remember('entries', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
 
 async function fetchEntries(f) {
   const [from, to] = rangeTs(f.from, f.to);
@@ -1158,6 +1164,7 @@ async function tabRequests() {
 // ── Reports ──────────────────────────────────────────────────
 
 const repFilter = { from: addDays(mondayOf(today()), -7), to: addDays(mondayOf(today()), -1), site: '' };
+remember('hoursReport', () => repFilter, v => Object.assign(repFilter, v), { daily: true });
 
 // ── Reports (sub-tabs: Timesheets, Staff list) ───────────────
 
@@ -1179,6 +1186,7 @@ function tabReports() {
 
 // Missing Staff Info: DBS reference, Update Service ID, date of birth, DBS expiry, status checks, three references (starts from Sep 2026)
 const criticalFilter = { status: 'active', only: '' };
+remember('missingInfo', () => criticalFilter, v => Object.assign(criticalFilter, v));
 async function reportCritical() {
   await loadRef();
   const [{ data: profiles, error }, { data: refDocs }] = await Promise.all([
@@ -1458,6 +1466,7 @@ const STAFF_GROUPS = [
   ['archived', 'Archived', s => s.status === 'archived'],
 ];
 let staffGroup = 'active';
+remember('staffGroup', () => staffGroup, v => { staffGroup = v; });
 
 function renderStaffList() {
   const box = document.getElementById('staffList');

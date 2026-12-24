@@ -2,6 +2,7 @@
 // and Admin › Dashboard › "Register" (register from the website bookings, arrival / departure,
 // parent details).
 
+import { remember } from '../shared/keep.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars } from '../shared/accidents.js';
@@ -414,6 +415,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
 // ═════════════════ Register ═════════════════
 
 const reg = { club: '', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
+remember('register', () => (reg.club ? { club: reg.club, day: reg.day, autoNext: reg.autoNext, skipped: reg.skipped } : undefined), v => Object.assign(reg, v), { daily: true });
 const cache = {};   // `${club}|${day}` → { at, kids }
 
 // Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
