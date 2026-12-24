@@ -3,7 +3,7 @@ import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, explainEntry, plannedHours, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
+import { calcEntry, explainEntry, plannedHours, rulesFor, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
 import { phoneLabel, phoneByEntry } from '../shared/phone.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
@@ -886,6 +886,7 @@ async function tabRota() {
 
 // Pay rules: Setup › Staff rules (rounding, early arrival, late grace) plus the unpaid break for a full day
 const payRules = () => ({ ...state.settings, ...breakRules() });
+const payRulesOf = staffId => rulesFor(payRules(), (state.allStaff || []).find(s => s.id === staffId));   // their Deduct lunch break tick
 
 const entryFilter = { from: mondayOf(today()), to: today(), staff: '', site: '', status: '' };
 remember('entries', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
@@ -930,11 +931,11 @@ async function tabEntries() {
     ${sum.html}
     <div class="card">
       <h2>Shifts</h2>
-      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
+      <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules), and so is anyone with <b>Deduct lunch break</b> unticked (Employees › double-click › Admin). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
         <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
         ${entries.map(e => {
-          const c = calcEntry(e, e.planned_shifts, payRules());
+          const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
           const p = e.planned_shifts;
           return `<tr>
             <td>${dayLabel(localDate(e.actual_start))}</td>
@@ -977,7 +978,7 @@ async function tabEntries() {
   view.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteEntry(entries.find(e => e.id === b.dataset.del), tabEntries));
   view.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
     const e = entries.find(x => x.id === b.dataset.calc);
-    showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRules()));
+    showCalc(`${staffName(e.staff_id)} · ${dayLabel(localDate(e.actual_start))}`, explainEntry(e, e.planned_shifts, payRulesOf(e.staff_id)));
   });
   view.querySelectorAll('[data-hrs]').forEach(b => b.onclick = () => editHours(entries.find(e => e.id === b.dataset.hrs), tabEntries));
   $('tsCsv').onclick = () => download(`${fileBrand()}-timesheets-${f.from}-to-${f.to}.csv`, toCSV(timesheetCsvRows(entries, breaksOf, phoneOf)));
@@ -997,7 +998,7 @@ async function tabEntries() {
 function timesheetCsvRows(entries, breaksOf = {}, phoneOf = {}) {
   return [['Date', 'Staff', 'Venue', 'Planned start', 'Planned end', 'Start', 'End', 'Shift hours', 'Break (mins)', 'Actual hours', 'Calculated hours', 'Paid hours', 'Amended', 'Breaks taken (mins)', 'Break times', 'Phone', 'Status', 'Source', 'Notes'],
     ...entries.map(e => {
-      const c = calcEntry(e, e.planned_shifts, payRules()), p = e.planned_shifts, b = breakSummary(breaksOf[e.id]);
+      const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id)), p = e.planned_shifts, b = breakSummary(breaksOf[e.id]);
       return [localDate(e.actual_start), staffName(e.staff_id), siteName(e.site_id), p?.expected_start?.slice(0, 5) ?? '', p?.expected_end?.slice(0, 5) ?? '',
         localTime(e.actual_start), e.actual_end ? localTime(e.actual_end) : '', c.open ? '' : decimalHours(c.shiftMins), c.open ? '' : c.breakMins,
         c.open ? '' : decimalHours(c.actualMins), c.open ? '' : decimalHours(c.calcMins), c.open ? '' : decimalHours(c.paidMins), c.amended ? 'Yes' : '', b.count ? b.mins : '', b.times, phoneLabel(phoneOf[e.id]).replace(/^📱 /, ''), e.status, e.source ?? '', e.flag_reason ?? ''];
@@ -1006,7 +1007,7 @@ function timesheetCsvRows(entries, breaksOf = {}, phoneOf = {}) {
 
 // Timesheets › 🗑: delete a shift, after a confirmation step (admin_delete_entry, migration 066)
 function deleteEntry(e, done) {
-  const c = calcEntry(e, e.planned_shifts, payRules());
+  const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>Delete this shift?</h2>
@@ -1042,7 +1043,7 @@ function showCalc(title, lines) {
 
 // Timesheets › Hours: amend the hours actually worked (or go back to the calculated hours)
 function editHours(e, done) {
-  const c = calcEntry(e, e.planned_shifts, payRules());
+  const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
   dlg.innerHTML = `
     <form method="dialog" class="stack">
       <h2>Hours worked</h2>
@@ -1306,7 +1307,7 @@ async function timesheetSummary(f, entries) {
   const get = id => (by[id] ??= { id, shifts: 0, planned: 0, paid: 0, late: 0, early: 0, flagged: 0, open: 0, unapproved: 0 });
   const detail = [];
   for (const e of entries) {
-    const c = calcEntry(e, e.planned_shifts, payRules());
+    const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
     const r = get(e.staff_id);
     r.shifts++; r.paid += c.paidMins;
     if (c.lateMins) r.late++;
@@ -1318,7 +1319,7 @@ async function timesheetSummary(f, entries) {
   }
   for (const p of plans || []) {
     if (f.site && p.site_id !== f.site) continue;
-    get(p.staff_id).planned += plannedHours(p, payRules()).mins;   // same break rule as Paid: none on half days
+    get(p.staff_id).planned += plannedHours(p, payRulesOf(p.staff_id)).mins;   // same break rule as Paid
   }
   // Planned shifts with no clock-in at all
   const noShows = (plans || []).filter(p => (!f.site || p.site_id === f.site) && p.shift_date < today() &&
@@ -1750,6 +1751,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
         <label>Phone<input name="phone" value="${esc(s.phone || '')}"></label>
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" value="${s.hourly_rate ?? ''}"></label>
         <label class="check" title="On payroll: holiday pay (Setup › Staff rules) is added on the Timesheets summary"><input type="checkbox" name="on_payroll" style="width:auto" ${s.on_payroll === false ? '' : 'checked'}> On payroll (gets ${holidayPayRate()}% holiday pay)</label>
+        <label class="check" title="Unticked: the unpaid lunch break is never taken off this person's hours"><input type="checkbox" name="deduct_break" style="width:auto" ${s.deduct_break === false ? '' : 'checked'}> Deduct lunch break (${breakRules().default_break_mins} min, full days)</label>
       </div>
       <div class="row">
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
@@ -1775,6 +1777,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
     f.on_payroll = fd.has('on_payroll');
+    f.deduct_break = fd.has('deduct_break');
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;
     const { error } = await sb.from('staff').update(f).eq('id', s.id);
     toast(error ? error.message : 'Saved');

@@ -55,8 +55,11 @@ export function roundPaid(mins, step) {
 const bothSessions = (a, b, rules) => !rules.am_before || !rules.pm_after || localDate(a) !== localDate(b)
   || (localTime(a) < rules.am_before && localTime(b) > rules.pm_after);
 // The unpaid break for a shift of `mins` from a to b (see calcEntry): the same rule for the rota's hours and the hours worked
-const breakFor = (planBreak, mins, a, b, rules) => (rules.full_day_mins == null ? planBreak
+const breakFor = (planBreak, mins, a, b, rules) => (rules.no_break ? 0 : rules.full_day_mins == null ? planBreak
   : mins > rules.full_day_mins && bothSessions(a, b, rules) ? (planBreak || rules.default_break_mins || 0) : 0);
+
+/** The pay rules for one person: with Deduct lunch break unticked (staff.deduct_break, migration 088), no break is taken. */
+export const rulesFor = (rules, person) => (person?.deduct_break === false ? { ...rules, no_break: true } : rules);
 
 /** A rota shift's hours: { start, end, breakMins, mins (paid: less the unpaid break, which half days don't have) }. */
 export function plannedHours(planned, rules = {}) {
@@ -76,6 +79,7 @@ export function plannedHours(planned, rules = {}) {
  * With full_day_mins set (Setup › Staff rules), the unpaid break (the rota's, else default_break_mins) is taken
  * only from a full day: more than full_day_mins, and (with am_before / pm_after, the rota sessions) covering both
  * the morning and the afternoon, i.e. starting before am_before and ending after pm_after (London time).
+ * no_break (Employees › Admin › Deduct lunch break unticked, see rulesFor): no break is ever taken.
  * Half days are paid in full. Without full_day_mins, the rota's break is always taken.
  * paid_mins_override (Timesheets › Hours) replaces the calculated paid minutes; shiftMins stays the clocked time.
  */
@@ -140,6 +144,8 @@ export function explainEntry(entry, planned, rules = {}) {
   if (c.breakMins) {
     const why = fullDay == null ? 'from the rota' : `because it's a full day (more than ${fmtHours(fullDay)}${rules.am_before ? ', morning and afternoon' : ''})`;
     lines.push(`Unpaid break: − ${c.breakMins} min (${c.breakFrom === 'rota' ? "the rota's break" : 'the default break'}), ${why}.`);
+  } else if (rules.no_break) {
+    lines.push('No unpaid break: Deduct lunch break is switched off for this person.');
   } else if (c.halfDay) {
     lines.push(`No unpaid break: a half day (it doesn't cover both the morning, before ${rules.am_before}, and the afternoon, after ${rules.pm_after}).`);
   } else if (fullDay != null) {

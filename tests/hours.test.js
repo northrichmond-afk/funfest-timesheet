@@ -151,3 +151,18 @@ test('planned hours use the same break rule as paid hours: half days worked as p
   }
   assert.equal(plannedHours({ shift_date: '2026-12-21', expected_start: '20:00', expected_end: '02:00', unpaid_break_mins: 15 }).mins, 345);   // overnight, no rules: the rota's break
 });
+
+test('Deduct lunch break unticked: no break off the hours worked or the rota, even when the rota has its own', async () => {
+  const { calcEntry, plannedHours, explainEntry, rulesFor } = await import('../shared/hours.js');
+  const base = { rounding_mins: 30, default_break_mins: 30, full_day_mins: 360, am_before: '12:00', pm_after: '13:30' };
+  const plan = { shift_date: '2026-12-21', expected_start: '08:00:00', expected_end: '18:00:00', unpaid_break_mins: 45 };
+  const e = { actual_start: '2026-12-21T08:00:00Z', actual_end: '2026-12-21T18:00:00Z' };
+  const off = rulesFor(base, { deduct_break: false });
+  const c = calcEntry(e, plan, off);
+  assert.deepEqual([c.breakMins, c.paidMins, c.plannedMins, c.varianceMins, c.capped], [0, 600, 600, 0, false]);
+  assert.equal(plannedHours(plan, off).mins, 600);
+  assert.equal(calcEntry(e, null, off).paidMins, 600);
+  assert.ok(explainEntry(e, plan, off).some(l => l.includes('Deduct lunch break is switched off')));
+  for (const who of [{ deduct_break: true }, {}, undefined]) assert.equal(calcEntry(e, null, rulesFor(base, who)).paidMins, 570);   // ticked, or not loaded: as before
+  assert.equal(base.no_break, undefined);
+});
