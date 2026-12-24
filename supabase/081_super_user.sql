@@ -97,3 +97,10 @@ create or replace view staff_names as
          and (s.role = 'admin' or s.default_site_id = any(my_club_site_ids()) or s.site_ids && my_club_site_ids())));
 revoke all on staff_names from anon;
 grant select on staff_names to authenticated;
+
+-- The Franchisees menu (setting up franchisees, the onboarding report) is the super user's alone now:
+-- "platform owner" means the super user, and the old platform_owners list no longer counts.
+create or replace function is_platform_owner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select is_super_user()
+$$;
