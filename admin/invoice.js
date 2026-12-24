@@ -77,7 +77,7 @@ const made = [];              // invoices created this session
 export function connectionCard(extra = '') {   // extra: the order loading schedule (connections.js)
   const c = conn();
   return `
-    <details class="card" open>
+    <details class="ds-sub" ${c.user && c.pass ? '' : 'open'}>
       <summary><b>Website connection</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
       <form id="invConn" class="stack" style="max-width:520px;margin-top:.8rem">
         <p class="small muted">One login is used for all the club sites (${Object.values(CLUBS).map(k => esc(k.label)).join(', ')}).</p>

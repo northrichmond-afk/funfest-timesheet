@@ -262,7 +262,7 @@ export function bookmarklet() {
 
 let sourcesSettings = {};
 /** Admin › Setup › Connections › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
-export async function dataSourcesHtml(afterOrders = '') {   // afterOrders: the Website connection card, shown under WooCommerce Orders
+export async function dataSourcesHtml(extra = {}) {   // extra: { orders, ponchopay, after }: the Website connection, PonchoPay key and Head office cards (connections.js)
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
   sourcesSettings = settings || {};
@@ -278,7 +278,8 @@ export async function dataSourcesHtml(afterOrders = '') {   // afterOrders: the 
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000;
   return `
     <div class="card" id="dataSources">
-      <h2>Data sources</h2>
+      <h2 style="margin-top:0">Data sources and connections</h2>
+      <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
         <tr><td><b>WooCommerce Orders</b><div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))} (Setup › Connections › Website connection).</div>
@@ -287,18 +288,20 @@ export async function dataSourcesHtml(afterOrders = '') {   // afterOrders: the 
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
-        ${afterOrders ? `<tr><td colspan="3" style="padding-top:0">${afterOrders}</td></tr>` : ''}
+        ${extra.orders ? `<tr class="ds-subrow"><td colspan="3">${extra.orders}</td></tr>` : ''}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
             Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
             <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ Fun Fest sync</a></div></td></tr>
+        ${extra.ponchopay ? `<tr class="ds-subrow"><td colspan="3">${extra.ponchopay}</td></tr>` : ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
           <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose bank statement CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
       </table></div>
+      ${extra.after || ''}
     </div>`;
 }
 

@@ -33,20 +33,15 @@ export const webhookUrl = (orgId, event) => `${SUPABASE_URL}/functions/v1/poncho
 const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export async function connectionsHtml() {
-  const { data: rsEarly } = await sb.from('recon_settings').select('*').maybeSingle();   // the order schedule, for the Website connection card
-  const [{ data: saved }, { data: events }, sources, { data: rs }, hoDob] = await Promise.all([
+  const [{ data: saved }, { data: events }, { data: rs }, hoDob] = await Promise.all([
     sb.rpc('recon_pp_key_saved'),
     sb.from('pp_events').select('event,reference,received_at').order('received_at', { ascending: false }).limit(5),
-    dataSourcesHtml(connectionCard(scheduleForm(rsEarly))).catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`),
     sb.from('recon_settings').select('*').maybeSingle(),
-    dobCardHtml().catch(e => `<div class="card msg warn">Head office registers: ${esc(e.message)}</div>`),
+    dobCardHtml().catch(e => `<div class="msg warn">Head office registers: ${esc(e.message)}</div>`),
   ]);
-  return `
-    ${sources}
-    <h2 style="margin:.2rem 0 .6rem">Connections</h2>
-    ${hoDob}
-    <details class="card">
-      <summary><b>PonchoPay</b> <span class="small muted">${saved ? 'integration key saved' : 'not set up'}</span></summary>
+  // One card: each source's row, with its login / key / bookmark folded in underneath
+  const ppKey = `<details class="ds-sub">
+      <summary><b>PonchoPay integration key and messages</b> <span class="small muted">${saved ? 'key saved' : 'not set up'}</span></summary>
       <div class="stack" style="max-width:720px;margin-top:.8rem">
         <p class="small muted">PonchoPay tells the app straight away when a payment is completed, found in the bank, refunded, cancelled or changed.
           The integration key lets the app check each message really came from PonchoPay. It's kept in the database and can't be read back.</p>
@@ -69,6 +64,8 @@ export async function connectionsHtml() {
             : '<p class="small muted">None yet.</p>'}</div>
       </div>
     </details>`;
+  return dataSourcesHtml({ orders: connectionCard(scheduleForm(rs)), ponchopay: ppKey, after: hoDob })
+    .catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`);
 }
 
 export function bindConnections(root, redraw) {
