@@ -46,7 +46,7 @@ export function setupSteps(s) {
     ['Add your club(s)', (s.clubs?.length || 0) > 0, 'business', '“+ Add club” and paste the club’s booking website.'],
     ['Invoice details for each club', (s.clubs || []).length > 0 && s.clubs.every(c => !clubMissing(c).length), 'business',
       (s.clubs || []).filter(c => clubMissing(c).length).map(c => `Edit ${c.label}: ${clubMissing(c).join(', ')}.`).join(' ') || 'Edit each club: premises, Ofsted number, setting reference and invoice details.'],
-    ['Clock-in venues', !!s.venues, 'business', 'Under each club: “+ Add venue”, at the school or hall.'],
+    ['Clock-in venues', !!s.venues, 'business', 'Made when a club is added (from its premises address); else “Set up the venue” under the club.'],
     ['Website connection', !!s.wpSaved, 'connections', 'Save the WordPress login, then “🔌 Test connection” on each club.'],
     ['PonchoPay', !!s.ppKey, 'connections', 'Save the PonchoPay integration key and paste the webhook addresses into PonchoPay.'],
     ['Payments start date', !!s.startDate, 'payments', 'The date the payment checks start from.'],
