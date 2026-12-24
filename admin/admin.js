@@ -105,14 +105,31 @@ function applyClub() {
   clubSiteIds = new Set(state.sites.map(s => s.id));
   state.staff = state.allStaff.filter(inClub);
 }
+// Super user (migration 081): every franchisee, for the 🛡 picker in the header; empty for everyone else.
+let superOrgs = [];
+async function loadSuperOrgs() {
+  const { data: isSuper } = await sb.rpc('is_super_user');
+  if (!isSuper) return;
+  const { data } = await sb.from('orgs').select('id,name').order('name');
+  superOrgs = data || [];
+}
 function renderClubPicker() {
   const el = document.getElementById('roleTitle');
   const clubs = clubsLoaded;
   if (!el || !clubs.length) return;
   const cur = curClub();
   setSelectedClub(cur);
-  el.innerHTML = `<select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
+  el.innerHTML = `${superOrgs.length ? `<select id="orgPick" class="club-pick" aria-label="Franchisee" title="Super user: the franchisee you are looking at (every switch is logged)">${superOrgs.map(o =>
+    `<option value="${esc(o.id)}" ${o.id === org.id ? 'selected' : ''}>🛡 ${esc(o.name)}</option>`).join('')}</select> ` : ''}<select id="clubPick" class="club-pick" aria-label="Club" title="The club every page shows">${clubs.map(c =>
     `<option value="${esc(c.slug)}" ${c.slug === cur ? 'selected' : ''}>${esc(c.label || c.name)}</option>`).join('')}</select>`;
+  const op = el.querySelector('#orgPick');
+  if (op) op.onchange = async e => {   // super user: open another franchisee (migration 081), then start again on its first club
+    op.disabled = true;
+    const { error } = await sb.rpc('super_switch_org', { p_org: e.target.value });
+    if (error) { op.disabled = false; return toast(error.message); }
+    try { sessionStorage.removeItem('ff-club'); sessionStorage.removeItem(ROTA_WEEK_KEY); } catch { /* storage off */ }
+    location.reload();
+  };
   el.querySelector('#clubPick').onchange = e => {
     setSelectedClub(e.target.value); applyClub();
     rotaWeek = null; shiftDay = null; resetActivitiesWeek();   // the rota, Staff shifts and Activities start again on the new club's next booking day
@@ -180,7 +197,8 @@ async function boot() {
   document.addEventListener('click', e => { if (!menus.some(m => m.contains(e.target))) closeAdminMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
   const mine = state.limited ? (await sb.rpc('my_club_slugs')).data || [] : null;   // Managers / Deputies: their clubs only
-  await Promise.all([loadRef(), state.limited ? null : ensureConn(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb)]);
+  await Promise.all([loadRef(), state.limited ? null : ensureConn(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb), state.limited ? null : loadSuperOrgs().catch(() => {})]);
+  renderClubPicker();
   applyClub();
   if (!state.limited) import('./recruitinbox.js').then(m => m.moveRecruitFiles()).then(n => { if (n) toast(`${n} recruitment file${n === 1 ? '' : 's'} from email added to Employees`); }).catch(() => {});   // migration 078
   setHelpContact({ name: org.name, phone: org.details?.phone, email: org.details?.sendFrom });
@@ -207,7 +225,7 @@ async function loadRef() {
     sb.from('settings').select('*').single(),
     state.limited ? { count: 0 } : sb.from('correction_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
   ]);
-  state.allStaff = st.data || []; state.allSites = si.data || []; state.settings = se.data || {};
+  state.allStaff = (st.data || []).filter(x => !x.is_super); state.allSites = si.data || []; state.settings = se.data || {};
   applyClub();
   const rc = document.getElementById('reqCount');
   rc.textContent = rq.count || ''; rc.classList.toggle('hidden', !rq.count);
