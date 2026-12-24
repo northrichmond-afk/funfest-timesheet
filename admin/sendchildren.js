@@ -10,24 +10,13 @@ import { brand, defaultSender } from '../shared/org.js';
 import { fillTemplate, templateVars } from '../shared/sendscript.js';
 import { sendDatesText } from '../shared/sendchildren.js';
 import { buildChildList, filterChildren, rowClass } from '../shared/childlist.js';
+import { allRows } from '../shared/allrows.js';
 import { childDetailsDialog } from './childdetails.js';
 import { gmailToken, sendGmail } from './gmail.js';
 
 const STATUS = { asked: ['warn', 'Details asked for'], received: ['ok', 'Details received'], 'not needed': ['muted', 'Not needed'] };
 const fmt = t => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 let search = '';
-
-// Every row of a table for the club, 1000 at a time (Supabase returns at most 1000 per request)
-async function allRows(q) {
-  const out = [];
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await q().range(from, from + 999);
-    if (error) throw error;
-    out.push(...(data || []));
-    if (!data || data.length < 1000) break;
-  }
-  return out;
-}
 
 const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical']];
 let filter = 'all';
@@ -41,10 +30,10 @@ export async function sendChildrenPane(box, ctx) {
   let list;
   try {
     const [lines, orders, details, sendAll] = await Promise.all([
-      allRows(() => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded').eq('site', club).order('line_id')),
-      allRows(() => sb.from('recon_orders').select('order_id,status,parent,email').eq('site', club).order('order_id')),
-      allRows(() => sb.from('child_details').select('*').eq('club', club).order('child_key')),
-      allRows(() => sb.from('send_children').select('*').eq('last_site', club).order('id')),
+      allRows(o => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded', o).eq('site', club).order('line_id')),
+      allRows(o => sb.from('recon_orders').select('order_id,status,parent,email', o).eq('site', club).order('order_id')),
+      allRows(o => sb.from('child_details').select('*', o).eq('club', club).order('child_key')),
+      allRows(o => sb.from('send_children').select('*', o).eq('last_site', club).order('id')),
     ]);
     list = buildChildList({ lines, orders, details, sendKids: sendAll });
   } catch (e) {

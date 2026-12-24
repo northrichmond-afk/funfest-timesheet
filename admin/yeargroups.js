@@ -3,22 +3,12 @@
 import { esc, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { fileBrand } from '../shared/org.js';
+import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { attendedDays, yearReport, yearsIn, yearLabel } from '../shared/yearreport.js';
 
 const pick = { view: 'term', year: null, by: 'group' };
 remember('yearGroups', () => pick, v => Object.assign(pick, v));
-
-// Every row (Supabase returns at most 1000 a time): the first page with the count, then the rest together
-async function all(q) {
-  const first = await q({ count: 'exact' }).range(0, 999);
-  if (first.error) throw first.error;
-  const pages = Math.ceil((first.count ?? first.data.length) / 1000);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => q().range((i + 1) * 1000, (i + 2) * 1000 - 1)));
-  const bad = rest.find(r => r.error);
-  if (bad) throw bad.error;
-  return [first, ...rest].flatMap(r => r.data);
-}
 
 /** ctx = { sb, club, clubLabel } */
 export async function yearGroupsPane(box, { sb, club, clubLabel }) {
@@ -26,10 +16,10 @@ export async function yearGroupsPane(box, { sb, club, clubLabel }) {
   let got;
   try {
     const [lines, orders, attendance, details] = await Promise.all([
-      all(o => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded', o).eq('site', club).lte('day', today).order('line_id')),
-      all(o => sb.from('recon_orders').select('order_id,status,email', o).eq('site', club).order('order_id')),
-      all(o => sb.from('attendance').select('day,child_key,arrived_at,absent_at', o).eq('club', club).order('day').order('child_key')),
-      all(o => sb.from('child_details').select('child_key,date_of_birth', o).eq('club', club).not('date_of_birth', 'is', null).order('child_key')),
+      allRows(o => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded', o).eq('site', club).lte('day', today).order('line_id')),
+      allRows(o => sb.from('recon_orders').select('order_id,status,email', o).eq('site', club).order('order_id')),
+      allRows(o => sb.from('attendance').select('day,child_key,arrived_at,absent_at', o).eq('club', club).order('day').order('child_key')),
+      allRows(o => sb.from('child_details').select('child_key,date_of_birth', o).eq('club', club).not('date_of_birth', 'is', null).order('child_key')),
     ]);
     got = attendedDays({ lines, orders, attendance, details, today });
   } catch (e) { box.innerHTML = `<div class="card"><div class="msg bad">${esc(e.message || String(e))}</div></div>`; return; }
