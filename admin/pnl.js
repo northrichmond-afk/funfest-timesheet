@@ -55,14 +55,14 @@ function bankCard(bank, from, to) {
   const counted = bank.payees.filter(p => p.counts && (bank.byPayee.get(p.key) || inPeriod(p).length)), others = bank.payees.filter(p => !p.counts && inPeriod(p).length);
   if (!counted.length && !others.length) return '';
   const line = p => {
-    const seen = inPeriod(p), here = bank.byPayee.get(p.key) || 0;
+    const seen = p.counts ? [...(bank.paid.get(p.key) || [])] : inPeriod(p), here = bank.byPayee.get(p.key) || 0;
     return `<tr><td><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-bs="${esc(p.key)}" ${p.counts ? 'checked' : ''} style="width:auto"> <span>${esc(p.label)}</span></label></td>
-      <td class="small">${seen.map(x => `${esc(dayName(x.date))} ${gbp(x.amount)}`).join('<br>') || '<span class="muted">paid outside these dates</span>'}</td>
-      <td>${bank.clubs.length > 1 && p.counts ? `<select data-bc="${esc(p.key)}" aria-label="Club for ${esc(p.label)}"><option value="">${p.own.length === 1 ? `Their club (${esc(bank.clubs.find(c => c.slug === p.own[0])?.label || '')})` : 'Shared by bookings'}</option>
+      <td class="small">${seen.map(x => `${esc(dayName(x.date))} ${gbp(x.amount)}`).join('<br>') || '<span class="muted">all for another club or other dates</span>'}</td>
+      <td>${bank.clubs.length > 1 && p.counts ? `<select style="min-width:10em" data-bc="${esc(p.key)}" aria-label="Club for ${esc(p.label)}"><option value="">${p.own.length === 1 ? `Their club (${esc(bank.clubs.find(c => c.slug === p.own[0])?.label || '')})` : 'Shared by bookings'}</option>
         ${bank.clubs.map(c => `<option value="${esc(c.slug)}" ${p.club === c.slug ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>` : ''}</td>
       <td class="num">${p.counts ? gbp(here) : ''}</td></tr>`;
   };
-  const head = '<tr><th>Paid to (tick = staff cost)</th><th>Payments in these dates</th><th>Club</th><th class="num">In this P&amp;L</th></tr>';
+  const head = '<tr><th>Paid to (tick = staff cost)</th><th>Payments</th><th>Club</th><th class="num">In this P&amp;L</th></tr>';
   return `<details class="card" id="bankStaff" ${bankOpen ? 'open' : ''}><summary><b>🏦 Staff pay from the bank: ${gbp(bank.total)}</b></summary>
     <p class="small muted">${bank.timesheetsFrom ? `Timesheets start on ${esc(dayName(bank.timesheetsFrom))} ${bank.timesheetsFrom.slice(0, 4)}: before that, staff cost is` : 'This club has no Timesheets yet, so staff cost is'} what was paid from the bank account.
       Each payment is spread over the days the club was open since that person was last paid, so pay on 1 August for July counts in July. Someone with no single club is shared between the clubs by sessions booked, unless you pick one.

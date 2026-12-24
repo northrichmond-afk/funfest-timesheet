@@ -71,7 +71,7 @@ export const staffClubs = (s, sites = []) => [...new Set(sites.filter(x => x.clu
  * clubs: the club picked in the rule, else the club of their venues, else every club. No open days: the payment's own date.
  *   tx: bank rows; staff, sites; days: [{ site, day, sessions }]; clubs: [{ slug, since }] (since: first day the business ran it);
  *   rules: [{ payee, counts, club }]
- * Returns { payees: [{ key, label, counts, club, auto, payments, total, parts: [{ club, day, amount }] }] }.
+ * Returns { payees: [{ key, label, counts, club, auto, payments, total, parts: [{ club, day, amount, pay }] }] } (pay: the payment it's part of).
  */
 export function bankStaffCost({ tx = [], staff = [], sites = [], days = [], clubs = [], rules = [] }) {
   const rule = new Map(rules.map(r => [r.payee, r])), slugs = clubs.map(c => c.slug);
@@ -97,10 +97,10 @@ export function bankStaffCost({ tx = [], staff = [], sites = [], days = [], club
       const from = prev >= earliest ? addDays(prev, 1) : earliest;
       const ds = open.filter(d => at.includes(d.site) && d.day >= from && d.day <= pay.date);
       const sum = ds.reduce((a, d) => a + +d.sessions, 0);
-      if (sum) for (const d of ds) parts.push({ club: d.site, day: d.day, amount: pay.amount * d.sessions / sum });
+      if (sum) for (const d of ds) parts.push({ club: d.site, day: d.day, amount: pay.amount * d.sessions / sum, pay });
       else {   // no club days to share it over: its own date, evenly over the clubs running by then
         const run = at.filter(c => pay.date >= since.get(c)), to = run.length ? run : at;
-        for (const c of to) parts.push({ club: c, day: pay.date, amount: pay.amount / to.length });
+        for (const c of to) parts.push({ club: c, day: pay.date, amount: pay.amount / to.length, pay });
       }
     }
     return { key: p.key, label: p.label, counts, club, auto, own, payments: p.payments, total: p.payments.reduce((a, x) => a + x.amount, 0), parts };
@@ -108,15 +108,17 @@ export function bankStaffCost({ tx = [], staff = [], sites = [], days = [], club
   return { payees };
 }
 
-/** One club's share in a period, on days before its Timesheets start: { days: { [day]: £ }, byPayee: Map(key → £), total }. */
+/** One club's share in a period, on days before its Timesheets start: { days: { [day]: £ }, byPayee: Map(key → £), paid: Map(key → Set of the payments), total }. */
 export function clubBankDays(payees, club, from, to, timesheetsFrom = null) {
-  const days = {}, byPayee = new Map(); let total = 0;
+  const days = {}, byPayee = new Map(), paid = new Map(); let total = 0;
   for (const p of payees) for (const x of p.parts) {
     if (x.club !== club || x.day < from || x.day > to || (timesheetsFrom && x.day >= timesheetsFrom)) continue;
     days[x.day] = (days[x.day] || 0) + x.amount; total += x.amount;
     byPayee.set(p.key, (byPayee.get(p.key) || 0) + x.amount);
+    if (!paid.has(p.key)) paid.set(p.key, new Set());
+    paid.get(p.key).add(x.pay);
   }
-  return { days, byPayee, total };
+  return { days, byPayee, paid, total };
 }
 
 /** Timesheets' cost per day (staffCostByDay) with the bank's on its days: { [day]: { cost, mins, noRate, bank } }. */
