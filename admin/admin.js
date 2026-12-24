@@ -221,7 +221,6 @@ async function boot() {
     document.getElementById('so').onclick = (e) => { e.preventDefault(); signOut(); };
     return;
   }
-  document.getElementById('who').textContent = state.me.email;
   rememberPlace(() => state.tab);   // a refresh also comes back to the same scroll position and open sections
   document.getElementById('appBtn')?.classList.toggle('hidden', !(state.me?.job_role === 'tester' || state.limited));   // testers, and people here for their permitted menus only
   document.getElementById('nav').classList.remove('hidden');
@@ -230,7 +229,7 @@ async function boot() {
     document.getElementById('navAdmin')?.classList.add('hidden');
   }
   const statusBtn = document.getElementById('statusBtn');   // Status sits next to Sign out, not in the tabs
-  if (!state.limited) statusBtn.classList.remove('hidden');
+  statusBtn.classList.remove('hidden');   // everyone: it says who is logged in (Managers / Deputies see only that)
   statusBtn.onclick = () => { closeAdminMenu(); statusBtn.blur(); go('status'); };
   if (!state.limited) { loadStatusColour(sb); setInterval(() => loadStatusColour(sb), 15 * 60000); }   // red / green ● Status
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => {
@@ -277,7 +276,7 @@ async function boot() {
   const page = decodeURIComponent(location.hash.slice(1));
   go(PAGES.includes(page) ? page : 'today');
 }
-const allowed = tab => !state.limited || state.areas.includes(tab);
+const allowed = tab => !state.limited || state.areas.includes(tab) || tab === 'status';
 // Features per club (migration 083, shared/features.js): what the super user switched on for the club picked
 const feat = key => featureOn(key, clubsLoaded.find(c => c.slug === curClub()), clubsLoaded);
 const todayTabs = () => TODAY_TABS.filter(([k]) => feat(TODAY_FEATURE[k]));
@@ -339,7 +338,7 @@ async function onShiftGate(tab) {
 }
 function runTab(tab) {
   ({ today: tabToday, rota: () => { todayTab = 'rota'; go('today'); }, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, staff: state.allStaff, rules: payRules() })), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, staff: state.allStaff, rules: payRules() })), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view, email: state.me.email, limited: state.limited }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────
