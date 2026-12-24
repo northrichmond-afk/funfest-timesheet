@@ -4,7 +4,7 @@
 import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { esc } from '../shared/ui.js';
-import { calcEntry, localDate, fmtHours } from '../shared/hours.js';
+import { calcEntry, rulesFor, localDate, fmtHours } from '../shared/hours.js';
 import { revenueByDay, staffCostByDay, rentByDay, pnlRows, cardFeesByDay } from '../shared/pnl.js';
 import { franchiseFees } from '../shared/org.js';
 
@@ -41,8 +41,8 @@ export async function tabPnl(ctx) {
       .in('site_id', siteIds).gte('actual_start', fromTs).lt('actual_start', toTs).order('actual_start').order('id')) : [];
     const { data: rooms, error: e3 } = siteIds.length ? await sb.from('venue_rooms').select('site_id,day,classrooms').in('site_id', siteIds).gte('day', from).lte('day', to) : { data: [] };
     if (e3 && !/venue_rooms|schema cache/i.test(e3.message)) throw e3;
-    const rate = new Map(staff.map(s => [s.id, s.hourly_rate]));
-    const shifts = entries.filter(e => e.actual_end).map(e => ({ day: localDate(e.actual_start), paidMins: calcEntry(e, e.planned_shifts, rules).paidMins, rate: rate.get(e.staff_id) }));
+    const rate = new Map(staff.map(s => [s.id, s.hourly_rate])), who = new Map(staff.map(s => [s.id, s]));
+    const shifts = entries.filter(e => e.actual_end).map(e => ({ day: localDate(e.actual_start), paidMins: calcEntry(e, e.planned_shifts, rulesFor(rules, who.get(e.staff_id))).paidMins, rate: rate.get(e.staff_id) }));
     const revenue = revenueByDay(orders, lines);
     const openDays = [...new Set(lines.filter(l => !l.refunded).map(l => l.day))];
     const rent = rentByDay(openDays, sites, rooms || []);

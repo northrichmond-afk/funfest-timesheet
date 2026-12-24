@@ -2,7 +2,7 @@ import { remember, rememberPlace } from '../shared/keep.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery, listenForAuthLinks } from '../shared/supabase.js';
 import { isNative, nativePosition } from '../shared/native.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
-import { calcEntry, explainEntry, plannedHours, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
+import { calcEntry, explainEntry, plannedHours, rulesFor, fmtHours, localDate, localTime, decimalHours, distanceM } from '../shared/hours.js';
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { loadOrg, org, breakRules } from '../shared/org.js';
@@ -25,6 +25,7 @@ const QUEUE_KEY = 'ff_offline_queue';
 
 let me = null;          // staff row
 let settings = {};
+const myPayRules = () => rulesFor({ ...settings, ...breakRules() }, me);   // with their own Deduct lunch break tick (migration 088)
 let timer = null;
 
 if (!isNative && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -211,7 +212,7 @@ async function renderToday() {
   const { data: phoneRows } = open && !pendingOut ? await sb.from('phone_events').select('*').eq('time_entry_id', open.id).then(r => r, () => ({ data: [] })) : { data: [] };
   const ph = phoneStatus(phoneRows);
 
-  const planBreak = planned ? plannedHours(planned, { ...settings, ...breakRules() }).breakMins : 0;   // none on half days, like the pay
+  const planBreak = planned ? plannedHours(planned, myPayRules()).breakMins : 0;   // none on half days, like the pay
 
   pane.innerHTML = `
     ${sites?.length ? `<div id="here" class="here card"><span class="muted">📍 Finding your location…</span></div>` : ''}
@@ -358,7 +359,7 @@ async function renderHours() {
     sb.from('planned_shifts').select('*, sites(name)').eq('staff_id', me.id).gte('shift_date', since.slice(0, 10)),
   ]);
   // My rota: shifts an admin has put me on, today onwards
-  const rota = myRota(plans, localDate(new Date()), { ...settings, ...breakRules() });
+  const rota = myRota(plans, localDate(new Date()), myPayRules());
   const rotaRows = rota.map(r => `
       <div class="shift-line">
         <div>
@@ -384,7 +385,7 @@ async function renderHours() {
   let weekMins = 0;
 
   const rows = (entries || []).map(e => {
-    const c = calcEntry(e, planById[e.planned_shift_id], { ...settings, ...breakRules() });
+    const c = calcEntry(e, planById[e.planned_shift_id], myPayRules());
     if (new Date(e.actual_start) >= monday) weekMins += c.paidMins;
     const status = reqByEntry[e.id] === 'pending' ? '<span class="pill info">Change requested</span>'
       : e.status === 'flagged' ? '<span class="pill warn">Under review</span>'
@@ -425,7 +426,7 @@ async function renderHours() {
     const e = (entries || []).find(x => x.id === b.dataset.calc);
     dlg.innerHTML = `<form method="dialog" class="stack"><h2>🧮 Paid hours</h2>
       <p class="muted">${new Date(e.actual_start).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-      <ol>${explainEntry(e, planById[e.planned_shift_id], { ...settings, ...breakRules() }).map(l => `<li>${esc(l)}</li>`).join('')}</ol>
+      <ol>${explainEntry(e, planById[e.planned_shift_id], myPayRules()).map(l => `<li>${esc(l)}</li>`).join('')}</ol>
       <div class="row"><button class="primary" value="ok">Close</button></div></form>`;
     dlg.showModal();
   });
