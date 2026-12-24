@@ -59,7 +59,7 @@ export async function dobCardHtml() {
         it reads each child's <b>name</b>, <b>date of birth</b>, <b>medical notes</b> and <b>SEND notes</b> from that day's registers (never security words or contacts)
         and fills in what the child's record doesn't have yet (nothing typed in or taken from an email is overwritten), so accident forms and the registers show it.</p>
       <ol class="small">
-        <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Fun Fest Hub: dates of birth</a></li>
+        <li>Add the bookmark once by dragging this to your bookmarks bar: <a class="btn small" id="hoBm" href="#">⭐ Booking Data Sync</a></li>
         <li>Open <a href="${HO_REGISTERS}" target="_blank" rel="noopener">head office Registers</a> (signed in), pick the <b>location</b> top left and the <b>day</b>
           (after new orders come in, the day those children start).</li>
         <li>Click the bookmark. It opens each register in turn, then opens Fun Fest Hub and saves the dates of birth (keep both tabs open until it says done).
