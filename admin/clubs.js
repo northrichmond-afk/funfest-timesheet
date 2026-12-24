@@ -49,16 +49,24 @@ export async function tabClubs(ctx) {
   const missing = [!od.companyNo && 'company number', !od.phone && 'phone', !od.address && 'registered address', !od.sendFrom && 'send-from Gmail'].filter(Boolean);
   const defClub = clubs.find(c => c.active !== false) || clubs[0];   // the club the header picker starts on
   view.innerHTML = `
-    <div class="card">
+    <div class="card biz-card">
+      <div class="section-kicker">🏢 Business</div>
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(org?.name || 'Your business')}</h2><button id="orgEdit">Edit</button></div>
       <p class="small">${esc(org?.brand || 'Fun Fest')}${od.companyNo ? ` · Company no. ${esc(od.companyNo)}` : ''}${od.phone ? ` · ${esc(od.phone)}` : ''}${od.address ? `<br>${esc(od.address)}` : ''}
         ${od.sendFrom ? `<br>Emails sent from ${esc(od.sendFrom)}` : ''}${defClub && clubs.length > 1 ? `<br>Admin pages open on <b>${esc(defClub.label || defClub.name)}</b> (the first club below); switch club at the top of the page` : ''}</p>
       ${missing.length ? `<div class="msg warn small">Still to fill in: ${esc(missing.join(', '))}.</div>` : ''}
     </div>
 
+    <div class="clubs-head">
+      <h2 style="margin:0">🏫 Clubs <span class="muted small">(${clubs.length})</span></h2>
+      <button class="primary" id="addClub">+ Add club</button>
+    </div>
+    ${clubs.length ? '' : '<p class="muted">No clubs yet: “+ Add club” with the club’s booking website.</p>'}
+
     ${clubs.map(c => {
       const vs = sites.filter(s => s.club_slug === c.slug);
-      return `<div class="card">
+      return `<div class="card club-card">
+        <div class="section-kicker">Club</div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
           <h2 style="margin:0">${esc(c.name)} ${c.active ? '' : '<span class="pill bad">Inactive</span>'}</h2>
           <div class="actions"><button data-test="${esc(c.slug)}">🔌 Test connection</button><button data-edit="${esc(c.slug)}">Edit</button><button class="danger" data-delclub="${esc(c.slug)}">🗑 Delete club data</button></div>
@@ -76,7 +84,7 @@ export async function tabClubs(ctx) {
           <tr><th>Name</th><th>Address</th><th>Location</th><th class="num">Radius</th><th class="num" title="Per classroom per day (P&amp;L)">Rent</th><th>Status</th><th></th></tr>
           ${vs.map(s => venueRow(s)).join('') || '<tr><td colspan="7" class="muted">No venue yet: staff can’t clock in for this club.</td></tr>'}
         </table></div>
-        <p><button data-addv="${esc(c.slug)}">+ Add venue</button></p>
+        ${vs.length ? '' : `<p><button data-addv="${esc(c.slug)}">Set up the venue</button></p>`}
       </div>`;
     }).join('')}
 
@@ -85,7 +93,6 @@ export async function tabClubs(ctx) {
       <div class="table-wrap"><table>${sites.filter(s => !s.club_slug || !clubs.some(c => c.slug === s.club_slug)).map(s => venueRow(s)).join('')}</table></div>
     </div>` : ''}
 
-    <p><button class="primary" id="addClub">+ Add club</button></p>
     ${deletions?.length ? `<div class="card"><h3>Deleted clubs</h3>
       <p class="small muted">A permanent record of club data deleted here: it can’t be changed or removed.</p>
       <div class="table-wrap"><table><tr><th>When</th><th>Club</th><th>Deleted by</th><th>What was deleted</th></tr>
@@ -99,7 +106,8 @@ export async function tabClubs(ctx) {
   view.querySelector('#orgEdit').onclick = () => editOrg(ctx, org, clubs, () => tabClubs(ctx));
   view.querySelector('#addClub').onclick = () => editClub(ctx, null, clubs, reload);
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editClub(ctx, clubs.find(c => c.slug === b.dataset.edit), clubs, reload));
-  view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => ctx.editSite({ geofence_radius_m: defaultRadius(), active: true, club_slug: b.dataset.addv }, () => tabClubs(ctx)));
+  view.querySelectorAll('[data-addv]').forEach(b => b.onclick = () => { const c = clubs.find(x => x.slug === b.dataset.addv) || {};
+    ctx.editSite(newVenue(c), () => tabClubs(ctx)); });
   view.querySelectorAll('[data-delv]').forEach(b => b.onclick = () => deleteVenue(ctx, sites.find(s => s.id === b.dataset.delv), () => tabClubs(ctx)));
   view.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => ctx.editSite(sites.find(s => s.id === b.dataset.ed), () => tabClubs(ctx)));
   view.querySelectorAll('[data-delclub]').forEach(b => b.onclick = () => deleteClub(ctx, clubs.find(c => c.slug === b.dataset.delclub)));
@@ -228,6 +236,9 @@ export function newClubDetails(o, clubs = []) {
   return Object.fromEntries(Object.entries(out).filter(([, v]) => String(v || '').trim()).map(([k, v]) => [k, String(v).trim()]));
 }
 
+/** A club's clock-in venue, made with the club: its short name and premises address (the location is found from the postcode). */
+const newVenue = c => ({ name: c.label || c.name || '', address: c.premises || '', club_slug: c.slug, geofence_radius_m: defaultRadius(), active: true });
+
 function editClub(ctx, c, clubs, after) {
   const { dlg, sb } = ctx;
   const isNew = !c;
@@ -289,7 +300,11 @@ function editClub(ctx, c, clubs, after) {
       ({ error } = await sb.from('clubs').update(row).eq('slug', c.slug));
     }
     toast(error ? error.message : 'Club saved');
-    if (!error) after();
+    if (error) return;
+    if (isNew) {   // every club gets its clock-in venue straight away (the venue pop-up, filled in from the club)
+      await after();
+      ctx.editSite(newVenue({ ...row, slug: slugify(f.slug || f.label) }), after);
+    } else after();
   };
 }
 
@@ -306,7 +321,7 @@ export function onboardingItems(r) {
     { label: 'Business details', ok: !biz.length, how: `Setup › Business and clubs › Edit: ${biz.join(', ')}.` },
     { label: 'Clubs added', ok: k.clubs > 0, how: 'Setup › Business and clubs › “+ Add club” with the booking website.' },
     { label: 'Invoice details for each club', ok: k.clubs > 0 && !(k.clubsNoInvoice || []).length, how: `Edit ${list(k.clubsNoInvoice) || 'each club'}: premises, Ofsted number and who signs invoices.` },
-    { label: 'Clock-in venues', ok: k.clubs > 0 && !(k.clubsNoVenue || []).length, how: `“+ Add venue” under ${list(k.clubsNoVenue) || 'each club'}.` },
+    { label: 'Clock-in venues', ok: k.clubs > 0 && !(k.clubsNoVenue || []).length, how: `“Set up the venue” under ${list(k.clubsNoVenue) || 'each club'} (made when a club is added).` },
     { label: 'WordPress login saved', ok: !!k.wpLogin, how: 'Setup › Connections: save the WordPress login, then “🔌 Test connection” on each club.' },
     { label: 'Website orders fetched', ok: k.orders > 0 && !k.fetchError,
       how: k.fetchError ? `The last order fetch failed: ${k.fetchError}` : k.wpLogin ? 'No orders yet: “🔌 Test connection”, or wait for the 5am fetch.' : 'Needs the WordPress login first.',

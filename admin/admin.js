@@ -1,3 +1,4 @@
+import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
@@ -506,7 +507,7 @@ const rememberRotaSite = id => { try { localStorage.setItem(ROTA_SITE_KEY, id); 
 async function tabRota() {
   if (!rotaWeek) rotaWeek = mondayOf(await nextBookingDay());
   try { sessionStorage.setItem(ROTA_WEEK_KEY, rotaWeek); } catch { /* storage off: just not remembered */ }
-  if (!state.sites.length) { view.innerHTML = `${todayTabsHTML()}<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › + Add venue under the club.</div>`; wireTodayTabs(); return; }
+  if (!state.sites.length) { view.innerHTML = `${todayTabsHTML()}<div class="card msg warn">${esc(clubLabel(curClub()) || 'This club')} has no clock-in venues yet: <b>Setup › Business and clubs</b> › “Set up the venue” under the club.</div>`; wireTodayTabs(); return; }
   if (!state.sites.some(s => s.id === rotaSite)) rotaSite = state.sites.find(s => s.active)?.id || state.sites[0].id;
   const week = [...Array(7)].map((_, i) => addDays(rotaWeek, i));
   const club = state.sites.find(s => s.id === rotaSite)?.club_slug;
@@ -1756,6 +1757,7 @@ function editSite(s, after = tabSites) {
       <p class="small muted">Stand at the venue entrance and tap <em>Use my location</em>, or in Google Maps right-click the spot and click the coordinates to copy them, then paste "lat, lng" into Latitude.</p>
       <div class="row">
         <button type="button" id="here">📍 Use my location</button>
+        <button type="button" id="fromPc">📮 Find from postcode</button>
         <label>Radius (m)<input name="geofence_radius_m" type="number" min="20" max="2000" value="${s.geofence_radius_m}" required></label>
         <label title="For the P&amp;L: rent per classroom per day (the Rota's Classrooms row, 1 unless changed)">Rent £ per classroom per day<input name="rent_per_day" type="number" min="0" step="0.01" value="${s.rent_per_day ?? ''}" style="width:8rem"></label>
         <label>Status<select name="active"><option value="true" ${s.active ? 'selected' : ''}>Active</option><option value="false" ${!s.active ? 'selected' : ''}>Inactive</option></select></label>
@@ -1769,6 +1771,17 @@ function editSite(s, after = tabSites) {
     if (m) { form.lat.value = m[1]; form.lng.value = m[2]; }
   });
   form.lat.type = 'text';
+  // Find the location from the postcode in the address (api.postcodes.io); done straight away for a new venue
+  const findPc = async (quiet) => {
+    const pc = ukPostcode(form.address.value);
+    if (!pc) { if (!quiet) toast('Put the postcode in the address first'); return; }
+    const ll = await postcodeLatLng(pc);
+    if (!ll) { if (!quiet) toast(`Couldn’t find ${pc}: use your location or paste it from Google Maps`); return; }
+    form.lat.value = ll.lat.toFixed(6); form.lng.value = ll.lng.toFixed(6);
+    toast(`Location set from ${pc} (the postcode’s centre: check the radius covers the entrance)`, 6000);
+  };
+  document.getElementById('fromPc').onclick = () => findPc(false);
+  if (!s.id && !form.lat.value && form.address.value) findPc(true);
   document.getElementById('here').onclick = () => navigator.geolocation.getCurrentPosition(
     p => { form.lat.value = p.coords.latitude.toFixed(6); form.lng.value = p.coords.longitude.toFixed(6);
            toast(`Location set (accuracy ±${Math.round(p.coords.accuracy)} m)`); },
