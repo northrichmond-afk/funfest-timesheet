@@ -347,7 +347,6 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
   const docRows = (docs || []).map(d => `<tr>
       <td>${esc(d.kind)}<div class="small muted">${esc(d.file_name)}</div></td>
       <td class="small">${fmtDay(d.uploaded_at)}</td>
-      <td class="small">${d.synced_at ? '✅ ' + esc(d.synced_path || 'in iCloud') : '<span class="pill info">Not copied yet</span>'}</td>
       <td><div class="actions"><button data-open="${d.id}">View</button><button class="danger" data-del="${d.id}">Delete</button></div></td></tr>`).join('');
   const dbsLine = p?.dbs_certificate_number ? `${esc(p.dbs_certificate_number)}${p.dbs_issue_date ? ' · issued ' + esc(displayValue('date', p.dbs_issue_date)) : ''}` : '';
   dlg.innerHTML = `
@@ -383,7 +382,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
       <div id="det">${p ? detailsViewHTML(p) : '<p class="muted small">Not filled in yet. They can do this in the staff app under <b>My details</b>.</p>'}</div>
 
       <h3>Certificates uploaded in the app</h3>
-      ${docRows ? `<div class="table-wrap"><table><tr><th>Document</th><th>Uploaded</th><th>iCloud</th><th></th></tr>${docRows}</table></div>` : '<p class="muted small">Nothing uploaded yet.</p>'}
+      ${docRows ? `<div class="table-wrap"><table><tr><th>Document</th><th>Uploaded</th><th></th></tr>${docRows}</table></div>` : '<p class="muted small">Nothing uploaded yet.</p>'}
       <details><summary class="small">Upload a document for ${esc(s.name)}</summary>
         <form id="aUp" class="row" style="margin-top:.6rem">
           <label>Type<select name="kind" required>${DOC_KINDS.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
@@ -392,31 +391,10 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
         </form>
       </details>
 
-      <h3>Staff file in iCloud</h3>
-      <div id="fold">${canPick() ? '<p class="small muted">Loading…</p>' : '<p class="small muted">Needs Chrome or Edge on the Mac.</p>'}</div>
-      <label class="small">iCloud folder name (under Staff)<input id="foldName" value="${esc(p?.folder_name || '')}" placeholder="${esc(s.name)} (found automatically)"></label>
-
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Office record: references, employment, safeguarding</h3><button id="editOffice">Edit</button></div>
       <p class="small muted" style="margin-top:.2rem">Only admins can see and change these.</p>
       <div id="off">${detailsViewHTML(p || {}, OFFICE_SECTIONS)}</div>
     </div>`;
-
-  // Files in iCloud
-  const foldBox = dlg.querySelector('#fold');
-  const showFolder = async (ask) => {
-    if (!canPick()) return;
-    let r;
-    try { r = await personFolder(s, p, ask); } catch (e) { r = { error: e.message }; }
-    foldBox.innerHTML = folderHTML(r);
-    foldBox.querySelector('#fAllow')?.addEventListener('click', () => showFolder(true));
-    foldBox.querySelectorAll('[data-fopen]').forEach(b => b.onclick = async () => {
-      const f = await r.files[+b.dataset.fopen].h.getFile();
-      const url = URL.createObjectURL(f);
-      window.open(url, '_blank');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    });
-  };
-  showFolder(false);
 
   dlg.querySelector('#reqRenewal').onclick = () => requestRenewal(dlg, s, p, again);
   dlg.querySelector('#reqDbsCheck').onclick = () => requestDbsCheck(dlg, s, p);
@@ -439,7 +417,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
   });
   dlg.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const d = docs.find(x => x.id === b.dataset.del);
-    if (!window.confirm(`Delete “${d.kind}” from the app? ${d.synced_at ? 'The copy in iCloud is kept.' : 'It hasn’t been copied to iCloud yet.'}`)) return; // eslint-disable-line no-alert
+    if (!window.confirm(`Delete “${d.kind}” from the app? This can’t be undone.`)) return; // eslint-disable-line no-alert
     await sb.storage.from(BUCKET).remove([d.storage_path]);
     const { error } = await sb.from('staff_documents').delete().eq('id', d.id);
     toast(error ? error.message : 'Deleted'); again();
@@ -453,12 +431,6 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
     const { error: e3 } = await sb.from('staff_documents').insert({ staff_id: s.id, kind: ev.target.kind.value, file_name: f.name, storage_path: path, size_bytes: f.size, mime_type: f.type || null });
     if (e3) { await sb.storage.from(BUCKET).remove([path]); return toast(e3.message); }
     toast('Uploaded'); again();
-  };
-  dlg.querySelector('#foldName').onchange = async (ev) => {
-    const v = safeName(ev.target.value) || null;
-    const { error } = await sb.from('staff_profiles').upsert({ staff_id: s.id, ...(p ? {} : { full_name: s.name }), folder_name: v }, { onConflict: 'staff_id' });
-    toast(error ? error.message : 'Folder name saved');
-    if (!error) again();
   };
   const editor = (boxSel, sections, fields) => () => {
     const box = dlg.querySelector(boxSel);
