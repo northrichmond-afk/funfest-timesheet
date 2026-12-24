@@ -155,7 +155,8 @@ async function render() {
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>
     <div id="pane"><p class="center muted">Loading…</p></div>
-    ${installHint()}`;
+    ${installHint()}
+    <p class="small muted center" id="loggedIn">Logged in as ${esc(me.email)}</p>`;
   // Notifications (critical information the staff member needs to add or act on): the 🔔 at the top right, with a count
   loadNotifications(me).then(items => {
     for (const [t, n] of [['details', items.filter(i => i.go === 'details').length], ['forms', items.filter(i => i.go === 'forms').length]]) {

@@ -1,4 +1,4 @@
-// Status: is the club websites' connection (WordPress orders) working and up to date? PonchoPay and bank statements are on Setup › Connections.
+// Status: who is logged in, and is the club websites' connection (WordPress orders) working and up to date? PonchoPay and bank statements are on Setup › Connections.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { refreshOrders } from './payments.js';
@@ -6,8 +6,11 @@ import { judge, when } from '../shared/connstatus.js';
 import { setStatusColour } from './statusbtn.js';
 
 
-export async function tabStatus({ view }) {
-  view.innerHTML = '<div class="card"><p class="muted">Checking connections…</p></div>';
+/** ctx = { view, email (who is logged in), limited (Managers / Deputies: only who is logged in, no connection checks) } */
+export async function tabStatus({ view, email, limited }) {
+  const who = `<p id="stWho">Logged in as <strong>${esc(email || '')}</strong></p>`;
+  if (limited) { view.innerHTML = `<div class="card stack"><h2 style="margin:0">Status</h2>${who}</div>`; return; }
+  view.innerHTML = `<div class="card stack"><h2 style="margin:0">Status</h2>${who}<p class="muted">Checking connections…</p></div>`;
   const render = async (note = '') => {
     const [{ data: clubs }, { data: set }] = await Promise.all([
       sb.from('clubs').select('slug,name,label,active').eq('active', true).order('sort'),
@@ -29,6 +32,7 @@ export async function tabStatus({ view }) {
     view.innerHTML = `
       <div class="card stack">
         <div class="toolbar"><h2 style="margin:0">Status</h2><button class="primary" id="stRefresh">↻ Refresh orders</button></div>
+        ${who}
         ${note ? `<div class="msg info small">${note}</div>` : ''}
         ${card('WordPress (club websites)', s.wp, 'Orders last fetched')}
         <p class="small muted">Orders are also fetched automatically (Setup › Connections › WooCommerce Orders). PonchoPay and bank statements are updated on Setup › Connections › Data sources.</p>
@@ -50,5 +54,5 @@ export async function tabStatus({ view }) {
     toast('Refreshed ✓');
   };
 
-  try { await render(); } catch (e) { view.innerHTML = `<div class="card msg bad">${esc(e.message)}</div>`; }
+  try { await render(); } catch (e) { view.innerHTML = `<div class="card stack"><h2 style="margin:0">Status</h2>${who}<div class="msg bad">${esc(e.message)}</div></div>`; }
 }
