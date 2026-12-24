@@ -31,7 +31,7 @@ export async function tabStatus({ view }) {
         <div class="toolbar"><h2 style="margin:0">Status</h2><button class="primary" id="stRefresh">↻ Refresh orders</button></div>
         ${note ? `<div class="msg info small">${note}</div>` : ''}
         ${card('WordPress (club websites)', s.wp, 'Orders last fetched')}
-        <p class="small muted">Orders are also fetched automatically (Setup › Connections › Website connection). PonchoPay and bank statements are updated on Setup › Connections › Data sources.</p>
+        <p class="small muted">Orders are also fetched automatically (Setup › Connections › WooCommerce Orders). PonchoPay and bank statements are updated on Setup › Connections › Data sources.</p>
       </div>`;
     view.querySelector('#stRefresh').onclick = refreshAll;
   };

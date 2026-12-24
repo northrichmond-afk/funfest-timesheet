@@ -282,13 +282,13 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { orders, poncho
       <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
-        <tr><td><b>WooCommerce Orders</b><div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))} (Setup › Connections › Website connection).</div>
+        <tr><td><b>WooCommerce Orders</b><div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))} (login and schedule below).</div>
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
-            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved on Setup › Connections:' : 'Add it on Admin › Settings (Website connection) first, then come back here.'}</div>`}</td>
+            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved in this browser:' : 'Add it below (WordPress login and order schedule).'}</div>`}</td>
+            ${extra.orders || ''}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
-        ${extra.orders ? `<tr class="ds-subrow"><td colspan="3">${extra.orders}</td></tr>` : ''}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
             Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
