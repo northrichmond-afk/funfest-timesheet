@@ -4,6 +4,7 @@
 //  • Shift changes: times and venues changed on Timesheets or Staff shifts (table adjustments).
 //  • Mobile phones: handed in at reception / taken out, and the answer when the shift started (phone_events, migration 068).
 //  • Deletions: clubs whose data was deleted on Setup, staff accounts and shifts deleted on Timesheets (table data_deletions, migrations 043 / 045 / 066).
+import { remember } from '../shared/keep.js';
 import { PHONE_EVENT } from '../shared/phone.js';
 import { esc } from '../shared/ui.js';
 import { localTime, londonDateTime } from '../shared/hours.js';
@@ -58,6 +59,7 @@ const shortDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { w
 const londonDay = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(iso));
 const LIMIT = 5000;
 let query = '', kindSel = '';
+remember('history', () => (range ? { range, kindSel } : undefined), v => { ({ range, kindSel } = v); }, { daily: true });
 
 /** ctx = { sb, view, club, clubLabel, staffName, siteName, clubSiteIds } */
 export async function tabHistory(ctx) {

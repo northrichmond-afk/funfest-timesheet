@@ -3,6 +3,7 @@
 // Declarations: who has / hasn't completed one this year, manager sign-off with any follow-on
 // action and a PDF made on demand (declarations are kept in the database).
 
+import { remember } from '../shared/keep.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { signaturePad } from '../shared/signature.js';
@@ -12,6 +13,7 @@ import { loadJsPDF, imageData } from './invoice.js';
 
 const FORM_TABS = [['all', 'All forms'], ['suitability', 'Suitability declarations']];
 let formTab = 'all';
+remember('formTab', () => formTab, v => { formTab = v; });
 
 // Every form in the app and where it lives: [title, what it is, who fills it in, [button label, target]]
 // target: [admin tab, sub-tab] opened with ctx.open, or 'suitability' (the tab next door)
@@ -42,6 +44,7 @@ function allFormsPane(box, ctx) {
   });
 }
 let suitFilter = 'all';
+remember('suitFilter', () => suitFilter, v => { suitFilter = v; });
 const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const LIST_COLS = 'id,staff_id,signed_at,signed_name,answers,further_info,completed_by,manager_name,manager_signed_at,follow_up_action,action_date,pdf_synced_at,pdf_path';
 

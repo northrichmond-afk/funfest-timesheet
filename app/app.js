@@ -1,3 +1,4 @@
+import { remember, rememberPlace } from '../shared/keep.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery, listenForAuthLinks } from '../shared/supabase.js';
 import { isNative, nativePosition } from '../shared/native.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
@@ -132,6 +133,8 @@ function showConsent() {
 // ── Main screen ─────────────────────────────────────────────
 
 let tab = 'today';
+remember('staffTab', () => tab, v => { tab = v; });   // a refresh stays on the same tab (shared/keep.js)
+rememberPlace(() => (me ? tab : ''));
 // Forms (the suitability declaration) are only for Active staff, not Invited
 const isActive = () => me?.status === 'active';
 

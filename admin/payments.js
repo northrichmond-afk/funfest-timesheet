@@ -4,6 +4,7 @@
 //   HSBC bank transactions           ← CSVs in iCloud › FunFest › Accounts › Business Bank Account
 // Matching rules: shared/recon.js.
 
+import { remember } from '../shared/keep.js';
 import { scheduleText } from '../shared/woosched.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast, download } from '../shared/ui.js';
@@ -34,6 +35,7 @@ const addDays = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T12
 const SCHEME = { card: 'Card', 'tax-free-childcare': 'Tax-Free Childcare', 'childcare-voucher': 'Voucher' };
 
 const filter = { site: '', status: 'problems', q: '', bank: '', view: 'orders' };   // view: 'orders', 'credits' or 'autopay'
+remember('payments', () => ({ status: filter.status, view: filter.view }), v => Object.assign(filter, v));
 
 // Bank search: plain text matches anywhere ("WIG" finds "NATIONAL SAVINGS A SWIG97510");
 // * = any characters, ? = one character; a number also matches the amount

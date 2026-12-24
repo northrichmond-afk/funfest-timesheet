@@ -1,6 +1,7 @@
 // P&L tab: for the club picked in the header and a period, revenue (website orders spread over the days booked),
 // staff cost (Timesheets' Paid hours × hourly rate) and rent (classrooms × the venue's rent per day, on the days
 // with bookings). Sums in shared/pnl.js (tested); data: migration 080 (sites.rent_per_day, venue_rooms).
+import { remember } from '../shared/keep.js';
 import { esc } from '../shared/ui.js';
 import { calcEntry, localDate, fmtHours } from '../shared/hours.js';
 import { revenueByDay, staffCostByDay, rentByDay, pnlRows, cardFeesByDay } from '../shared/pnl.js';
@@ -11,6 +12,7 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const monthOf = (d = new Date()) => [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
 const dayName = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 let range = monthOf();
+remember('pnl', () => range, v => { range = v; }, { daily: true });
 
 async function all(q) {   // every row (pages of 1000)
   let out = [];
