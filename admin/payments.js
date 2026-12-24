@@ -10,7 +10,7 @@ import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, ponchoSyncSince, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
-import { defaultClub } from '../shared/org.js';
+import { defaultClub, orgKey } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrder } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
@@ -46,8 +46,9 @@ export function bankMatcher(q) {
 }
 
 // A PonchoPay payments export (CSV) to check against the bank: kept in this browser
-const PP_EXPORT_KEY = 'ff-pp-export';
-const loadExport = () => { try { return JSON.parse(localStorage.getItem(PP_EXPORT_KEY) || 'null'); } catch { return null; } };
+const PP_EXPORT_BASE = 'ff-pp-export';
+const PP_EXPORT_KEY_ = () => orgKey(PP_EXPORT_BASE);   // per franchisee
+const loadExport = () => { try { return JSON.parse(localStorage.getItem(PP_EXPORT_KEY_()) || 'null'); } catch { return null; } };
 function parsePonchoExport(text, name) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
   const head = csvRow(lines[0] || '').map(h => h.trim().toLowerCase());
@@ -288,9 +289,10 @@ export async function dataSourcesHtml() {
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
-            Add it once by dragging this to your bookmarks bar: <a class="btn small" id="pmBm" href="#">⭐ Fun Fest sync</a></div></td>
+            Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
-          <td><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></td></tr>
+          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
+            <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ Fun Fest sync</a></div></td></tr>
         <tr><td><b>HSBC</b> bank statements (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new HSBC CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
@@ -666,12 +668,12 @@ function render(view, settings, data, res) {
     try {
       const x = parsePonchoExport(await f.text(), f.name);
       if (!x.payments.length) throw new Error('No PonchoPay payments (PP-…) in that file.');
-      localStorage.setItem(PP_EXPORT_KEY, JSON.stringify(x));
+      localStorage.setItem(PP_EXPORT_KEY_(), JSON.stringify(x));
       filter.status = 'export'; render(view, settings, data, res);
     } catch (err) { toast(err.message); }
   };
   $('pmExpShow')?.addEventListener('click', () => { filter.status = 'export'; render(view, settings, data, res); });
-  $('pmExpClear')?.addEventListener('click', () => { localStorage.removeItem(PP_EXPORT_KEY); if (filter.status === 'export') filter.status = 'problems'; render(view, settings, data, res); });
+  $('pmExpClear')?.addEventListener('click', () => { localStorage.removeItem(PP_EXPORT_KEY_()); if (filter.status === 'export') filter.status = 'problems'; render(view, settings, data, res); });
   let bankTimer;
   $('pmBankQ').oninput = () => { clearTimeout(bankTimer); bankTimer = setTimeout(() => { filter.bank = $('pmBankQ').value; $('pmBankRes').innerHTML = bankResults(filter.bank); }, 200); };
   view.querySelectorAll('[data-note]').forEach(t => t.onchange = async () => {

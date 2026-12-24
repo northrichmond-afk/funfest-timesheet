@@ -4,11 +4,11 @@
 import { sb } from '../shared/supabase.js';
 import { esc } from '../shared/ui.js';
 import { DBS_STATUS, dbsCheckBlocker } from '../shared/staffdetails.js';
-import { org } from '../shared/org.js';
+import { org, orgKey } from '../shared/org.js';
 
-const LS = 'ff.dbscheck';
-const settings = () => { try { return { organisation: org.name || '', forename: '', surname: '', ...JSON.parse(localStorage.getItem(LS) || '{}') }; } catch { return { organisation: org.name || '', forename: '', surname: '' }; } };
-const save = v => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch { /* private mode */ } };
+const LS_BASE = 'ff.dbscheck';
+const settings = () => { try { return { organisation: org.name || '', forename: '', surname: '', ...JSON.parse(localStorage.getItem(orgKey(LS_BASE)) || '{}') }; } catch { return { organisation: org.name || '', forename: '', surname: '' }; } };
+const save = v => { try { localStorage.setItem(orgKey(LS_BASE), JSON.stringify(v)); } catch { /* private mode */ } };
 
 const fmtWhen = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 

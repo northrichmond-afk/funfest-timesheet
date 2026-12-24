@@ -217,7 +217,8 @@ async function boot() {
   document.addEventListener('click', e => { if (!menus.some(m => m.contains(e.target))) closeAdminMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminMenu(); });
   const mine = state.limited ? (await sb.rpc('my_club_slugs')).data || [] : null;   // Managers / Deputies: their clubs only
-  await Promise.all([loadRef(), state.limited ? null : ensureConn(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb), state.limited ? null : loadSuperOrgs().catch(() => {})]);
+  await Promise.all([loadRef(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb).then(() => state.limited ? null : ensureConn()),   // the WordPress login is kept per franchisee, so after loadOrg
+    state.limited ? null : loadSuperOrgs().catch(() => {})]);
   renderClubPicker();
   applyClub();
   if (!state.limited) import('./recruitinbox.js').then(m => m.moveRecruitFiles()).then(n => { if (n) toast(`${n} recruitment file${n === 1 ? '' : 's'} from email added to Employees`); }).catch(() => {});   // migration 078

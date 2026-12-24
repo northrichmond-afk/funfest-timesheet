@@ -45,7 +45,7 @@ export async function connectionsHtml() {
     <h2 style="margin:.2rem 0 .6rem">Connections</h2>
     ${connectionCard(scheduleForm(rs))}
     ${hoDob}
-    <details class="card" open>
+    <details class="card">
       <summary><b>PonchoPay</b> <span class="small muted">${saved ? 'integration key saved' : 'not set up'}</span></summary>
       <div class="stack" style="max-width:720px;margin-top:.8rem">
         <p class="small muted">PonchoPay tells the app straight away when a payment is completed, found in the bank, refunded, cancelled or changed.
