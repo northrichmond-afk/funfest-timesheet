@@ -7,7 +7,7 @@ const clubs = [{ slug: 'a', label: 'Club A' }, { slug: 'b', label: 'Club B' }];
 
 test('status: all green', () => {
   const s = judge({ clubs, tests: { a: { ok: true, message: 'Connected' }, b: { ok: true, message: 'Connected' } },
-    settings: { pp_synced_at: '2026-12-05T08:30:00Z' }, lastBankDate: '2026-12-04', now });
+    settings: { pp_synced_at: '2026-12-05T08:30:00Z', woo_synced_at: '2026-12-05T05:00:00Z' }, lastBankDate: '2026-12-04', now });
   assert.deepEqual([s.wp.ok, s.pp.ok, s.bank.ok], [true, true, true]);
 });
 
@@ -28,4 +28,16 @@ test('status: PonchoPay stays green on webhook messages for a week after a sync'
   assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-12-01T09:00:00Z' }, lastEventAt: '2026-12-05T08:00:00Z' }).pp.ok, true);
   assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-11-20T09:00:00Z' }, lastEventAt: '2026-12-05T08:00:00Z' }).pp.ok, false);
   assert.equal(judge({ ...base, settings: { pp_synced_at: '2026-12-01T09:00:00Z' } }).pp.ok, false);
+});
+
+test('status: WordPress goes red when orders haven\'t been fetched for over a day', async () => {
+  const { ordersFresh } = await import('../shared/connstatus.js');
+  const ok = { a: { ok: true, message: 'Connected' }, b: { ok: true, message: 'Connected' } };
+  assert.equal(judge({ clubs, tests: ok, settings: { woo_synced_at: '2026-12-04T10:00:00Z' }, now }).wp.ok, true);
+  const old = judge({ clubs, tests: ok, settings: { woo_synced_at: '2026-12-04T08:00:00Z' }, now });
+  assert.equal(old.wp.ok, false);
+  assert.match(old.wp.detail, /over a day/);
+  assert.equal(ordersFresh({ woo_synced_at: '2026-12-04T10:00:00Z' }, now), true);
+  assert.equal(ordersFresh({ woo_synced_at: '2026-12-04T10:00:00Z', woo_last_error: 'x' }, now), false);
+  assert.equal(ordersFresh({}, now), false);
 });
