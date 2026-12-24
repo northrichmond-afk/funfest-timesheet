@@ -123,6 +123,31 @@ async function loadSuperOrgs() {
   }
   superOrgs = [...by.values()];
 }
+// The super user's login is in one franchisee at a time (super_switch_org), for every tab and device. If another one
+// was opened elsewhere, a tab still showing this one would find nothing, and could save to the wrong one: so before a
+// page is drawn, and when coming back to the tab, the login is put back to the franchisee this tab shows (logged).
+let orgCheck = null;
+function ensureTabOrg() {
+  if (!superOrgs.length || !org.id) return Promise.resolve();
+  orgCheck ||= (async () => {
+    const { data: now, error } = await sb.rpc('current_org_id');
+    if (error || !now || now === org.id) return;
+    const { error: e2 } = await sb.rpc('super_switch_org', { p_org: org.id });
+    toast(e2 ? `This tab shows ${org.name}, but your login is in another franchisee: refresh the page.` : `Back in ${org.name}: another franchisee had been opened in a different tab or device.`, 6000);
+  })().catch(() => {}).finally(() => { orgCheck = null; });
+  return orgCheck;
+}
+/** A refresh, when the login was moved elsewhere: go back to the franchisee of the club this tab was on. */
+async function backToTabClub() {
+  let slug = ''; try { slug = sessionStorage.getItem('ff-club') || ''; } catch { /* storage off */ }
+  if (!slug || !superOrgs.length || clubKeys().includes(slug)) return false;
+  const o = superOrgs.find(x => x.id !== org.id && x.clubs.some(c => c.slug === slug));
+  if (!o) return false;
+  const { error } = await sb.rpc('super_switch_org', { p_org: o.id });
+  if (error) return false;
+  location.reload();
+  return true;
+}
 function renderClubPicker() {
   const el = document.getElementById('roleTitle');
   const clubs = clubsLoaded;
@@ -232,6 +257,8 @@ async function boot() {
   const mine = state.limited ? (await sb.rpc('my_club_slugs')).data || [] : null;   // Managers / Deputies: their clubs only
   await Promise.all([loadRef(), loadClubs(sb, undefined, mine).then(setClubsFromDb), loadOrg(sb).then(() => state.limited ? null : ensureConn()),   // the WordPress login is kept per franchisee, so after loadOrg
     state.limited ? null : loadSuperOrgs().catch(() => {})]);
+  if (await backToTabClub()) return;
+  if (superOrgs.length) { window.addEventListener('focus', ensureTabOrg); document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureTabOrg(); }); }
   renderClubPicker();
   applyClub();
   if (!state.limited) import('./recruitinbox.js').then(m => m.moveRecruitFiles()).then(n => { if (n) toast(`${n} recruitment file${n === 1 ? '' : 's'} from email added to Employees`); }).catch(() => {});   // migration 078
@@ -297,6 +324,7 @@ function go(tab) {
   renderClubPicker();   // Setup may have added, renamed or removed a club
   // Managers / Deputies (limited mode): orders only for a club they're on shift at (migration 069; the database checks it too)
   if (state.limited && ['payments', 'invoices'].includes(tab)) return onShiftGate(tab);
+  if (superOrgs.length) return ensureTabOrg().then(() => { if (state.tab === tab) runTab(tab); });
   runTab(tab);
 }
 async function onShiftGate(tab) {
@@ -327,6 +355,7 @@ function wireTodayTabs() {
   view.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { todayTab = b.dataset.tt; tabToday(); });
 }
 async function tabToday() {
+  if (superOrgs.length) await ensureTabOrg();
   const tt = todayTabs();
   if (!tt.length) { view.innerHTML = '<div class="card msg info">Nothing on the Dashboard is switched on for this club.</div>'; return; }
   if (!tt.some(([k]) => k === todayTab)) todayTab = tt[0][0];
