@@ -25,6 +25,7 @@ import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, accidentsPane, nextBookedDay } from './today.js';
 import { sendChildrenPane } from './sendchildren.js';
+import { yearGroupsPane } from './yeargroups.js';
 import { openDays, liveLines, childrenByGroup, kidsTotal, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
@@ -254,6 +255,7 @@ const allowed = tab => !state.limited || state.areas.includes(tab);
 const feat = key => featureOn(key, clubsLoaded.find(c => c.slug === curClub()), clubsLoaded);
 const todayTabs = () => TODAY_TABS.filter(([k]) => feat(TODAY_FEATURE[k]));
 function tabOk(tab) {
+  if (tab === 'reports' && !state.limited) return reportsOn().length > 0;
   if (TAB_FEATURE[tab]) return feat(TAB_FEATURE[tab]);
   if (tab === 'today' || tab === 'rota') return todayTabs().length > 0;
   if (tab === 'forms') return feat('onboarding') || feat('accidents');
@@ -1166,14 +1168,17 @@ async function tabRequests() {
 const repFilter = { from: addDays(mondayOf(today()), -7), to: addDays(mondayOf(today()), -1), site: '' };
 remember('hoursReport', () => repFilter, v => Object.assign(repFilter, v), { daily: true });
 
-// ── Reports (sub-tabs: Timesheets, Staff list) ───────────────
+// ── Reports (sub-tabs: Missing Staff Info, Children by Year Group) ───────────────
 
 // Admins: Missing Staff Info (the hours summary is at the top of Admin › Timesheets); Managers / Deputies: the hours report
-const REPORTS = [['critical', 'Missing Staff Info']];
+// Children by Year Group: how many children attended, by term or school year (admin/yeargroups.js)
+const REPORTS = [['critical', 'Missing Staff Info', 'timesheets'], ['years', 'Children by Year Group', 'children']];
+const reportsOn = () => REPORTS.filter(([, , f]) => feat(f));   // Features per club
 let reportTab = 'critical';
+remember('reportTab', () => reportTab, v => { reportTab = v; });
 function reportTabsHTML() {
   if (state.limited) return '';   // Managers / Deputies: Timesheets (hours) only
-  return `<div class="subtabs">${REPORTS.map(([k, l]) => `<button data-rt="${k}" class="${reportTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+  return `<div class="subtabs">${reportsOn().map(([k, l]) => `<button data-rt="${k}" class="${reportTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
 function wireReportTabs() {
   view.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { reportTab = b.dataset.rt; tabReports(); });
@@ -1181,6 +1186,12 @@ function wireReportTabs() {
 function tabReports() {
   view.innerHTML = '<p class="center muted">Loading…</p>';
   if (state.limited) reportTab = 'timesheets';
+  else if (!reportsOn().some(([k]) => k === reportTab)) reportTab = reportsOn()[0]?.[0] || 'critical';
+  if (reportTab === 'years') {
+    view.innerHTML = `${reportTabsHTML()}<div id="repPane"><p class="center muted">Loading…</p></div>`;
+    wireReportTabs();
+    return yearGroupsPane(document.getElementById('repPane'), { sb, club: curClub(), clubLabel });
+  }
   return reportTab === 'critical' ? reportCritical() : reportTimesheets();
 }
 
