@@ -874,6 +874,7 @@ async function tabEntries() {
   const breaksOf = byEntry(brkRows);
   const { data: phRows } = ids.length ? await sb.from('phone_events').select('*').in('time_entry_id', ids).then(r => r, () => ({ data: [] })) : { data: [] };
   const phoneOf = phoneByEntry(phRows);
+  const sum = await timesheetSummary(f, entries);   // the hours summary (was Reports › Timesheets), at the top
 
   view.innerHTML = `
     <div class="card">
@@ -888,6 +889,11 @@ async function tabEntries() {
         <button class="primary" id="add">+ Add manual entry</button>
         <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
+      <div class="toolbar small" style="margin-top:.4rem"><button id="thisw" class="small">This week</button><button id="lastw" class="small">Last week</button><button id="thism" class="small">This month</button></div>
+    </div>
+    ${sum.html}
+    <div class="card">
+      <h2>Shifts</h2>
       <p class="small muted">Shift = clocked start to end. ${breakRules().default_break_mins} min unpaid break (or the rota's) is taken from full days only (more than ${breakRules().fullDayHours} hours, morning and afternoon); half days are paid in full (Setup › Staff rules). <b>🧮</b> explains a shift's paid hours; <b>Hours</b> amends the hours actually worked; <b>🗑</b> deletes a shift (with a reason, kept in History).</p>
       <div class="table-wrap"><table>
         <tr><th>Date</th><th>Staff</th><th>Venue</th><th>Planned</th><th>Start</th><th>End</th><th class="num">Shift</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th><th>Status</th><th>Notes</th><th></th></tr>
@@ -922,6 +928,13 @@ async function tabEntries() {
   const $ = id => document.getElementById(id);
   const refilter = () => { Object.assign(f, { from: $('from').value, to: $('to').value, staff: $('fs').value, site: $('fv').value, status: $('fst').value }); tabEntries(); };
   ['from', 'to', 'fs', 'fv', 'fst'].forEach(id => $(id).onchange = refilter);
+  const setRange = (from, to) => { Object.assign(f, { from, to }); tabEntries(); };
+  $('thisw').onclick = () => setRange(mondayOf(today()), addDays(mondayOf(today()), 6));
+  $('lastw').onclick = () => setRange(addDays(mondayOf(today()), -7), addDays(mondayOf(today()), -1));
+  $('thism').onclick = () => { const t = today(); const first = t.slice(0, 8) + '01';
+    const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
+    setRange(first, addDays(next.toISOString().slice(0, 10), -1)); };
+  sum.bind(tabEntries);
   $('add').onclick = () => addEntry();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(entries.find(e => e.id === b.dataset.edit), tabEntries));
   view.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => history(b.dataset.hist));
@@ -1148,8 +1161,9 @@ const repFilter = { from: addDays(mondayOf(today()), -7), to: addDays(mondayOf(t
 
 // ── Reports (sub-tabs: Timesheets, Staff list) ───────────────
 
-const REPORTS = [['timesheets', 'Timesheets'], ['stafflist', 'Staff list'], ['critical', 'Missing info']];
-let reportTab = 'timesheets';
+// Admins: Missing Staff Info (the hours summary is at the top of Admin › Timesheets); Managers / Deputies: the hours report
+const REPORTS = [['critical', 'Missing Staff Info']];
+let reportTab = 'critical';
 function reportTabsHTML() {
   if (state.limited) return '';   // Managers / Deputies: Timesheets (hours) only
   return `<div class="subtabs">${REPORTS.map(([k, l]) => `<button data-rt="${k}" class="${reportTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
@@ -1160,71 +1174,10 @@ function wireReportTabs() {
 function tabReports() {
   view.innerHTML = '<p class="center muted">Loading…</p>';
   if (state.limited) reportTab = 'timesheets';
-  return reportTab === 'stafflist' ? reportStaffList() : reportTab === 'critical' ? reportCritical() : reportTimesheets();
+  return reportTab === 'critical' ? reportCritical() : reportTimesheets();
 }
 
-const staffListFilter = { status: 'active', q: '' };
-async function reportStaffList() {
-  await loadRef();
-  const { data: profiles, error } = await sb.from('staff_profiles')
-    .select('staff_id, full_name, personal_email, phone, address, date_of_birth, dbs_certificate_number, dbs_issue_date, dbs_update_service, dbs_update_service_number, dbs_update_renewal_date, dbs_checked_on');
-  const prof = Object.fromEntries((profiles || []).map(p => [p.staff_id, p]));
-  const fmtD = d => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
-  const f = staffListFilter;
-  const rows = state.staff
-    .filter(s => f.status === 'all' || (f.status === 'current' ? isCurrent(s) : s.status === f.status))
-    .map(s => {
-      const p = prof[s.id] || {};
-      return {
-        s, name: s.name, email: s.email, personal: p.personal_email && p.personal_email.toLowerCase() !== s.email.toLowerCase() ? p.personal_email : '',
-        phone: p.phone || s.phone || '', address: p.address || '', dob: p.date_of_birth || '',
-        dbs: p.dbs_certificate_number || '', issued: p.dbs_issue_date || '',
-        update: p.dbs_update_service ? (p.dbs_update_service_number || 'Yes') : p.dbs_update_service === false ? 'No' : '',
-        checked: p.dbs_checked_on || '', renewal: p.dbs_update_renewal_date || '',
-      };
-    })
-    .filter(r => !f.q || [r.name, r.email, r.personal, r.phone, r.address, r.dbs, r.update].join(' ').toLowerCase().includes(f.q.toLowerCase()));
-  const missing = rows.filter(r => !r.dbs && !(r.update && r.update !== 'No')).length;
-  view.innerHTML = `${reportTabsHTML()}
-    <div class="card">
-      <h2>Staff list</h2>
-      ${error ? `<div class="msg warn small">${esc(error.message)}</div>` : ''}
-      <div class="toolbar">
-        <label>Show<select id="slStatus">${[['current', 'Current (invited or active)'], ['all', 'Everyone'], ['active', 'Active'], ['invited', 'Invited'], ['left', 'Left']]
-          .map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label style="flex:1 1 220px">Search<input id="slQ" type="search" value="${esc(f.q)}" placeholder="Name, email, address, DBS number"></label>
-        <button id="slCsv">⬇️ CSV</button>
-        <button id="slPrint">🖨 Print</button>
-      </div>
-      <p class="small muted">${rows.length} ${rows.length === 1 ? 'person' : 'people'}${missing ? ` · <span class="pill warn">${missing} without a DBS number</span>` : ''}</p>
-      <div class="table-wrap"><table>
-        <tr><th>Name</th><th>Email</th><th>Address</th><th>Date of birth</th><th>DBS certificate</th><th>Issued</th><th>Update Service ID</th><th>Checked</th><th></th></tr>
-        ${rows.map((r, i) => `<tr>
-          <td>${esc(r.name)}${r.s.status === 'left' ? ' <span class="pill bad">Left</span>' : ''}</td>
-          <td class="small">${esc(r.email)}${r.personal ? `<div class="muted">${esc(r.personal)}</div>` : ''}${r.phone ? `<div class="muted">${esc(r.phone)}</div>` : ''}</td>
-          <td class="small" style="max-width:260px">${esc(r.address)}</td>
-          <td class="small" style="white-space:nowrap">${r.dob ? fmtD(r.dob) : '<span class="muted">—</span>'}</td>
-          <td class="small">${r.dbs ? esc(r.dbs) : '<span class="pill warn">Missing</span>'}</td>
-          <td class="small">${fmtD(r.issued)}</td>
-          <td class="small">${esc(r.update)}${r.renewal ? `<div class="muted">renews ${fmtD(r.renewal)}</div>` : ''}</td>
-          <td class="small">${fmtD(r.checked)}</td>
-          <td><button data-sl="${i}" class="small">Details</button></td></tr>`).join('')}
-      </table></div>
-    </div>`;
-  wireReportTabs();
-  const $ = id => document.getElementById(id);
-  $('slStatus').onchange = () => { f.status = $('slStatus').value; reportStaffList(); };
-  let t; $('slQ').oninput = () => { clearTimeout(t); t = setTimeout(() => { f.q = $('slQ').value; reportStaffList().then(() => { const q = $('slQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 300); };
-  $('slCsv').onclick = () => download(`${fileBrand()}-staff-list-${today()}.csv`, toCSV([
-    ['Name', 'Login email', 'Personal email', 'Phone', 'Address', 'Date of birth', 'DBS certificate number', 'DBS issue date', 'DBS Update Service ID', 'Update Service renewal date', 'DBS checked on', 'Status'],
-    ...rows.map(r => [r.name, r.email, r.personal, r.phone, r.address, r.dob, r.dbs, r.issued, r.update, r.renewal, r.checked, r.s.status]),
-  ]));
-  $('slPrint').onclick = () => window.print();
-  view.querySelectorAll('[data-sl]').forEach(b => b.onclick = () => openStaffDetails(dlg, rows[+b.dataset.sl].s, { siteName, me: state.me }));
-}
-
-
-// Missing info: DBS reference, Update Service ID, date of birth, DBS expiry, status checks, three references (starts from Sep 2026)
+// Missing Staff Info: DBS reference, Update Service ID, date of birth, DBS expiry, status checks, three references (starts from Sep 2026)
 const criticalFilter = { status: 'active', only: '' };
 async function reportCritical() {
   await loadRef();
@@ -1295,9 +1248,9 @@ async function reportCritical() {
   view.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => openStaffDetails(dlg, rows[+b.dataset.cr].s, { siteName, me: state.me }));
 }
 
-async function reportTimesheets() {
-  const f = repFilter;
-  const entries = await fetchEntries(f);
+/** The hours summary for a period (stats, summary by staff with CSV / print, exceptions, lock): at the top of Admin › Timesheets, and
+ *  the Managers' / Deputies' Reports. f: { from, to, site }; entries: that period's shifts. Returns { html, bind(rerender) }. */
+async function timesheetSummary(f, entries) {
   const plans = forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data);
   const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
   const isLocked = (locks || []).some(l => l.period_start <= f.from && l.period_end >= f.to);
@@ -1333,16 +1286,7 @@ async function reportTimesheets() {
   const totPay = rows.reduce((s, r) => s + (rate(r.id) ? (r.paid / 60) * rate(r.id) : 0), 0);
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
-  view.innerHTML = `${reportTabsHTML()}
-    <div class="card">
-      <div class="toolbar">
-        <label>From<input type="date" id="from" value="${f.from}"></label>
-        <label>To<input type="date" id="to" value="${f.to}"></label>
-        <label>Venue<select id="fv">${siteOptions(f.site, true)}</select></label>
-        <button id="thisw">This week</button><button id="lastw">Last week</button><button id="thism">This month</button>
-      </div>
-    </div>
-    <div class="stats">
+  const html = `    <div class="stats">
       <div class="stat"><div class="v">${decimalHours(totPaid)}</div><div class="k">Paid hours</div></div>
       <div class="stat"><div class="v">${entries.length}</div><div class="k">Shifts</div></div>
       <div class="stat"><div class="v">${exceptions.length + noShows.length}</div><div class="k">Exceptions</div></div>
@@ -1380,20 +1324,10 @@ async function reportTimesheets() {
       ${isLocked ? `<p class="msg ok">🔒 ${f.from} to ${f.to} is locked. Times can't be changed.</p>`
         : `<p class="muted">After payroll, lock this period so nobody can change its times or rota.</p>
            <button class="primary" id="lock" ${rows.some(r => r.unapproved) ? 'disabled title="Approve all entries first"' : ''}>Lock ${f.from} to ${f.to}</button>
-           ${rows.some(r => r.unapproved) ? '<p class="small muted">Approve all entries in the Timesheets tab before locking.</p>' : ''}`}
+           ${rows.some(r => r.unapproved) ? '<p class="small muted">Approve all shifts below (or in Timesheets) before locking.</p>' : ''}`}
     </div>`;
-
-  const $ = id => document.getElementById(id);
-  wireReportTabs();
-  const set = (from, to) => { Object.assign(f, { from, to }); reportTimesheets(); };
-  $('from').onchange = () => set($('from').value, f.to);
-  $('to').onchange = () => set(f.from, $('to').value);
-  $('fv').onchange = () => { f.site = $('fv').value; reportTimesheets(); };
-  $('thisw').onclick = () => set(mondayOf(today()), addDays(mondayOf(today()), 6));
-  $('lastw').onclick = () => set(addDays(mondayOf(today()), -7), addDays(mondayOf(today()), -1));
-  $('thism').onclick = () => { const t = today(); const first = t.slice(0, 8) + '01';
-    const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
-    set(first, addDays(next.toISOString().slice(0, 10), -1)); };
+  const bind = rerender => {
+    const $ = id => document.getElementById(id);
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
     ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay'],
@@ -1410,8 +1344,38 @@ async function reportTimesheets() {
   if ($('lock')) $('lock').onclick = async () => {
     if (!confirmBox(`Lock ${f.from} to ${f.to}? Times in this period can no longer be edited.`)) return;
     const { error } = await sb.from('locked_periods').insert({ period_start: f.from, period_end: f.to, locked_by: state.me.id });
-    if (error) toast(error.message); else { toast('Period locked'); reportTimesheets(); }
+    if (error) toast(error.message); else { toast('Period locked'); rerender(); }
   };
+  };
+  return { html, bind };
+}
+
+async function reportTimesheets() {   // Managers / Deputies (limited mode): Reports = this hours report
+  const f = repFilter;
+  const entries = await fetchEntries(f);
+  const sum = await timesheetSummary(f, entries);
+  view.innerHTML = `${reportTabsHTML()}
+    <div class="card">
+      <div class="toolbar">
+        <label>From<input type="date" id="from" value="${f.from}"></label>
+        <label>To<input type="date" id="to" value="${f.to}"></label>
+        <label>Venue<select id="fv">${siteOptions(f.site, true)}</select></label>
+        <button id="thisw">This week</button><button id="lastw">Last week</button><button id="thism">This month</button>
+      </div>
+    </div>
+    ${sum.html}`;
+  const $ = id => document.getElementById(id);
+  wireReportTabs();
+  const set = (from, to) => { Object.assign(f, { from, to }); reportTimesheets(); };
+  $('from').onchange = () => set($('from').value, f.to);
+  $('to').onchange = () => set(f.from, $('to').value);
+  $('fv').onchange = () => { f.site = $('fv').value; reportTimesheets(); };
+  $('thisw').onclick = () => set(mondayOf(today()), addDays(mondayOf(today()), 6));
+  $('lastw').onclick = () => set(addDays(mondayOf(today()), -7), addDays(mondayOf(today()), -1));
+  $('thism').onclick = () => { const t = today(); const first = t.slice(0, 8) + '01';
+    const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
+    set(first, addDays(next.toISOString().slice(0, 10), -1)); };
+  sum.bind(reportTimesheets);
 }
 
 // ── Staff & onboarding ───────────────────────────────────────
