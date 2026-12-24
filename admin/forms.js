@@ -1,15 +1,13 @@
 // Admin › Forms: All forms (a list of every form in the app with a button to open it), and staff suitability
 // (safeguarding) declarations (accident forms are on Dashboard, next to Attending children).
 // Declarations: who has / hasn't completed one this year, manager sign-off with any follow-on
-// action, a PDF, and filing it in iCloud Drive › FunFest › Staff › <person>.
+// action and a PDF made on demand (declarations are kept in the database).
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { signaturePad } from '../shared/signature.js';
-import { matchFolder, safeName } from '../shared/staffdetails.js';
 import { SUIT_TITLE, SUIT_INTRO, SUIT_QUESTIONS, SUIT_STATEMENTS, suitabilityFormHTML, readSuitabilityForm, suitabilityViewHTML,
-  suitabilityStatus, suitabilityFileName, yesAnswers } from '../shared/suitability.js';
-import { getRoot, permission } from './stafffiles.js';
+  suitabilityStatus, yesAnswers } from '../shared/suitability.js';
 import { loadJsPDF, imageData } from './invoice.js';
 
 const FORM_TABS = [['all', 'All forms'], ['suitability', 'Suitability declarations']];
@@ -44,7 +42,6 @@ function allFormsPane(box, ctx) {
   });
 }
 let suitFilter = 'all';
-const canPick = () => typeof window.showDirectoryPicker === 'function';
 const day = ts => (ts ? new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const LIST_COLS = 'id,staff_id,signed_at,signed_name,answers,further_info,completed_by,manager_name,manager_signed_at,follow_up_action,action_date,pdf_synced_at,pdf_path';
 
@@ -90,8 +87,6 @@ export async function suitabilityPane(box, ctx) {
     : suitFilter === 'yes' ? p.yes : true)
     .sort((a, b) => (b.st.due - a.st.due) || a.s.name.localeCompare(b.s.name));
   const pill = st => `<span class="pill ${st.key === 'ok' ? 'ok' : st.key === 'soon' ? 'warn' : 'bad'}">${st.label}</span>`;
-  const root = canPick() ? await getRoot() : null;
-  const toFile = rows.filter(needsFiling).length;
 
   box.innerHTML = `
     <div class="card">
@@ -112,13 +107,7 @@ export async function suitabilityPane(box, ctx) {
           </div></td></tr>`).join('')}
       </table></div>` : '<p class="muted">Nobody here.</p>'}
     </div>
-    <div class="card">
-      <h2>Filing in iCloud</h2>
-      <p class="small muted">${!canPick() ? '⚠️ Filing PDFs in iCloud needs Chrome or Edge on the Mac.'
-        : root ? `Signed declarations are saved as PDFs in each person’s folder in <b>${esc(root.name)}</b>. ${toFile ? `<b>${toFile}</b> to file.` : 'All filed.'}`
-        : 'Choose the <b>Staff</b> folder on the Staff tab (Staff files → iCloud) first.'}
-        ${root && toFile ? ' <button id="suitFile" class="small primary">File now</button>' : ''}</p>
-    </div>`;
+`;
 
   const again = () => suitabilityPane(box, ctx);
   box.querySelectorAll('[data-sf]').forEach(b => b.onclick = () => { suitFilter = b.dataset.sf; again(); });
@@ -129,16 +118,7 @@ export async function suitabilityPane(box, ctx) {
     window.open(doc.output('bloburl'), '_blank');
   });
   box.querySelectorAll('[data-snew]').forEach(b => b.onclick = () => recordDialog(ctx, ctx.staff.find(s => s.id === b.dataset.snew), again));
-  box.querySelector('#suitFile')?.addEventListener('click', async () => { await fileDeclarations(ctx, true); again(); });
-  if (root && toFile && !autoTried && (await root.queryPermission({ mode: 'readwrite' })) === 'granted') {
-    autoTried = true;
-    await fileDeclarations(ctx, false);
-    again();
-  }
 }
-let autoTried = false;
-
-const needsFiling = r => !r.pdf_synced_at || (r.manager_signed_at && new Date(r.manager_signed_at) > new Date(r.pdf_synced_at));
 
 async function fullRow(id) {
   const { data, error } = await sb.from('suitability_declarations').select('*').eq('id', id).single();
@@ -235,7 +215,6 @@ async function reviewDialog(ctx, id, done) {
     const { error } = await sb.from('suitability_declarations').update(upd).eq('id', d.id);
     if (error) { out.innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     dlg.close(); toast(signedOff ? 'Saved' : 'Signed off ✓');
-    await fileDeclarations(ctx, false);
     done();
   };
 }
@@ -297,34 +276,4 @@ export async function suitabilityPdf(d, person, deps = {}) {
   para(`Follow-on action taken: ${d.follow_up_action || 'N/A'}`, 9.5);
   para(`Date action taken: ${d.action_date ? day(d.action_date) : 'N/A'}`, 9.5);
   return doc;
-}
-
-// ── Filing in iCloud Drive › FunFest › Staff › <person> ──
-async function fileDeclarations(ctx, ask) {
-  const root = canPick() ? await getRoot() : null;
-  if (!root || !(await permission(root, ask))) return;
-  const { data: rows } = await sb.from('suitability_declarations').select(LIST_COLS);
-  const todo = (rows || []).filter(needsFiling);
-  if (!todo.length) return;
-  const { data: profiles } = await sb.from('staff_profiles').select('staff_id,folder_name,full_name');
-  const prof = Object.fromEntries((profiles || []).map(p => [p.staff_id, p]));
-  const dirs = [];
-  for await (const [n, h] of root.entries()) if (h.kind === 'directory') dirs.push(n);
-  let ok = 0, bad = 0;
-  for (const r of todo) {
-    const person = ctx.staffName(r.staff_id);
-    try {
-      const p = prof[r.staff_id];
-      const folder = p?.folder_name || matchFolder(dirs, person) || matchFolder(dirs, p?.full_name) || safeName(person);
-      const dir = await root.getDirectoryHandle(folder, { create: true });
-      const full = await fullRow(r.id);
-      const name = suitabilityFileName(person, r.signed_at);
-      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-      await w.write((await suitabilityPdf(full, person)).output('blob')); await w.close();
-      const { error } = await sb.from('suitability_declarations').update({ pdf_synced_at: new Date().toISOString(), pdf_path: `${folder}/${name}` }).eq('id', r.id);
-      if (error) throw error;
-      ok++;
-    } catch (e) { bad++; console.warn('suitability filing', person, e); }
-  }
-  toast(bad ? `Filed ${ok}, ${bad} failed` : `Filed ${ok} declaration${ok === 1 ? '' : 's'} in iCloud ✓`, 5000);
 }

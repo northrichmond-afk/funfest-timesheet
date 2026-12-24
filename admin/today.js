@@ -1,4 +1,4 @@
-// Dashboard › "Accident forms", next to Attending children (parent signs at collection, signed PDF filed in iCloud)
+// Dashboard › "Accident forms", next to Attending children (parent signs at collection; the form is kept in the database, PDF made on demand)
 // and Admin › Dashboard › "Attending children" (register from the website bookings, arrival / departure,
 // parent details).
 
@@ -24,7 +24,6 @@ import { gmailToken, sendGmail, isEmail } from './gmail.js';
 const pad = n => String(n).padStart(2, '0');
 const isoDay = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = ts => (ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
-const canPick = () => typeof window.showDirectoryPicker === 'function';
 
 // ═════════════════ Accident forms ═════════════════
 
@@ -49,13 +48,10 @@ export async function accidentsPane(box, ctx) {
     <td class="small">${fmtWhen(a.occurred_at)}${isoDay(new Date(a.occurred_at)) !== today && !signedList ? ' <span class="pill warn">not today</span>' : ''}</td>
     <td class="small">${esc(a.injury || a.what_happened || '').slice(0, 80)}</td>
     <td class="small">${esc(ctx.staffName(a.reported_by))}</td>
-    ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>
-      <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
+    ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>` : ''}
     <td><div class="actions">
       ${signedList ? '' : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button>`}
     </div></td></tr>`;
-  const root = canPick() ? await getAccRoot() : null;
-  const toFile = (signed || []).filter(a => !a.pdf_synced_at).length;
   box.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
@@ -69,12 +65,9 @@ export async function accidentsPane(box, ctx) {
     </div>
     <div class="card">
       <h2>Completed <span class="small muted" style="font-weight:normal">(signed in the last 30 days)</span></h2>
-      <p class="small muted">${!canPick() ? '⚠️ Filing PDFs in iCloud needs Chrome or Edge on the Mac.'
-        : root ? `Signed PDFs are filed in <b>${esc(root.name)}</b> (a folder per month). ${toFile ? `<b>${toFile}</b> to file.` : 'All filed.'}`
-        : 'Choose your club’s folder (or an <b>Accidents</b> folder inside it) once, to file signed PDFs automatically.'}
-        ${canPick() ? `<button id="accFolder" class="small">${root ? 'Change folder…' : 'Choose folder…'}</button> ${root && toFile ? '<button id="accFile" class="small primary">File now</button>' : ''}` : ''}</p>
+      <p class="small muted">Signed forms are kept here in the app. Double-click one to view it, print a PDF or email it to the parent.</p>
       ${(signed || []).length ? `<div class="table-wrap"><table>
-        <tr><th>Child</th><th>Club</th><th>When</th><th>Details</th><th>Recorded by</th><th>Signed by</th><th>iCloud</th><th></th></tr>
+        <tr><th>Child</th><th>Club</th><th>When</th><th>Details</th><th>Recorded by</th><th>Signed by</th><th></th></tr>
         ${signed.map(a => row(a, true)).join('')}</table></div>` : '<p class="muted small">None.</p>'}
     </div>`;
   const again = () => accidentsPane(box, ctx);
@@ -86,15 +79,7 @@ export async function accidentsPane(box, ctx) {
     window.getSelection()?.removeAllRanges();
     viewAccident(ctx, all.find(a => a.id === tr.dataset.acc), again);
   });
-  box.querySelector('#accFolder')?.addEventListener('click', async () => { if (await pickAccRoot()) again(); });
-  box.querySelector('#accFile')?.addEventListener('click', async () => { await fileSigned(ctx, true); again(); });
-  if (root && toFile && !accAutoTried && (await root.queryPermission({ mode: 'readwrite' })) === 'granted') {
-    accAutoTried = true;
-    await fileSigned(ctx, false);
-    again();
-  }
 }
-let accAutoTried = false;
 
 const sigBox = (id, label, has) => `<div><div class="small" style="font-weight:600;margin-bottom:.3rem">${label}${has ? ' <span class="pill ok">signed</span> <span class="small muted">(sign again below to replace it)</span>' : ''}</div>
   <canvas id="${id}" style="width:100%;height:140px;border:1.5px dashed var(--line);border-radius:10px;background:#fff"></canvas>
@@ -143,14 +128,12 @@ function editAccident(ctx, a, done, { full = false } = {}) {
     }
     if (pads.sgStaff && !pads.sgStaff.isEmpty()) row.staff_signature = pads.sgStaff.toDataURL();
     if (!pads.sgMgr.isEmpty()) row.manager_signature = pads.sgMgr.toDataURL();
-    if (wasSigned) row.pdf_synced_at = null;   // file the PDF again with the changes
     const { error } = a ? await sb.from('accident_reports').update(row).eq('id', a.id) : await sb.from('accident_reports').insert(row);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     // keep the child's date of birth for their next form (migration 073); a failure here doesn't stop the form
     const kept = childDetailsFrom({ ...a, ...row }, ctx.me?.name);
     if (kept) { const { error: e2 } = await sb.from('child_details').upsert(kept, { onConflict: 'org_id,club,child_key' }); if (e2) console.warn('child_details', e2.message); }
     dlg.close(); toast('Saved');
-    if (wasSigned) await fileSigned(ctx, false);
     done();
   };
   dlg.querySelector('#accDel')?.addEventListener('click', async () => {
@@ -347,7 +330,6 @@ function signAccident(ctx, a, done) {
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
     dlg.close();
     toast('Signed ✓ Thank you');
-    await fileSigned(ctx, false);
     done();
   };
 }
@@ -427,54 +409,6 @@ export async function accidentPdf(a, ctx, deps = {}) {
   signature('Manager', a.manager_name, a.manager_signature, a.manager_signed_at);
   footer();
   return doc;
-}
-
-// ── Filing in iCloud (FunFest › Accidents › YYYY-MM) ──
-const DB = 'ff-folders', STORE = 'handles', KEY = 'accidentsRoot';
-function idb(mode, fn) {
-  return new Promise((ok, fail) => {
-    const open = indexedDB.open(DB, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-    open.onerror = () => fail(open.error);
-    open.onsuccess = () => { const tx = open.result.transaction(STORE, mode); const req = fn(tx.objectStore(STORE)); tx.oncomplete = () => ok(req?.result); tx.onerror = () => fail(tx.error); };
-  });
-}
-const getAccRoot = () => idb('readonly', s => s.get(KEY)).catch(() => null);
-async function pickAccRoot() {
-  try {
-    let h = await window.showDirectoryPicker({ id: 'ff-accidents', mode: 'readwrite', startIn: 'documents' });
-    if (h.name !== 'Accidents') h = await h.getDirectoryHandle('Accidents', { create: true });   // picked FunFest
-    await idb('readwrite', s => s.put(h, KEY));
-    toast(`Accident forms will be filed in “${h.name}”`);
-    return h;
-  } catch (e) { if (e.name !== 'AbortError') toast(e.message); return null; }
-}
-
-let filing = false;
-async function fileSigned(ctx, ask) {
-  if (filing || !canPick()) return;
-  let root = await getAccRoot();
-  if (!root) { if (!ask) return; root = await pickAccRoot(); if (!root) return; }
-  let perm = await root.queryPermission({ mode: 'readwrite' });
-  if (perm !== 'granted' && ask) { try { perm = await root.requestPermission({ mode: 'readwrite' }); } catch { /* needs a click */ } }
-  if (perm !== 'granted') return;
-  filing = true;
-  try {
-    const { data } = await sb.from('accident_reports').select('*').not('signed_at', 'is', null).is('pdf_synced_at', null);
-    let ok = 0;
-    for (const a of data || []) {
-      try {
-        const { folder, name } = accidentFile(a);
-        const dir = await root.getDirectoryHandle(folder, { create: true });
-        const doc = await accidentPdf(a, ctx);
-        const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-        await w.write(doc.output('blob')); await w.close();
-        await sb.from('accident_reports').update({ pdf_synced_at: new Date().toISOString(), pdf_path: `${folder}/${name}` }).eq('id', a.id);
-        ok++;
-      } catch (e) { toast(`Couldn't file ${a.child_name}: ${e.message}`, 6000); }
-    }
-    if (ok) toast(`Filed ${ok} signed accident form${ok === 1 ? '' : 's'} in iCloud`);
-  } finally { filing = false; }
 }
 
 // ═════════════════ Attending children ═════════════════
@@ -911,7 +845,6 @@ async function signAccidentsAtCollection(ctx, forms, who, sig, comments) {
     .in('id', forms.map(a => a.id)).is('signed_at', null);
   if (error) { toast(`The accident form wasn't signed: ${error.message}`, 8000); return; }
   toast(`Accident form${forms.length === 1 ? '' : 's'} signed ✓`);
-  fileSigned(ctx, false);
 }
 
 // done(who, signature, signForms): signForms is { comments } when accident forms were shown, read and signed, else false

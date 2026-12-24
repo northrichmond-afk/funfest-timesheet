@@ -27,7 +27,7 @@ import { sendChildrenPane } from './sendchildren.js';
 import { openDays, liveLines, childrenByGroup, kidsTotal, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
 import { copySources } from '../shared/rota.js';
 import { tabForms } from './forms.js';
-import { staffFilesCard, openStaffDetails } from './stafffiles.js';
+import { openStaffDetails } from './stafffiles.js';
 import { dbsStatusHTML, dbsCheckForm } from './dbscheck.js';
 import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
@@ -1397,12 +1397,10 @@ async function tabStaff() {
   recruitment = await loadRecruitment().catch(() => new Map());
   view.innerHTML = `
     <div class="card" id="staffList"></div>
-    <div class="card" id="staffFiles"></div>
     <div class="card" id="staffImport"></div>`;
 
   renderStaffList();
-  staffFilesCard(document.getElementById('staffFiles'), state.staff);
-  importCard(document.getElementById('staffImport'), async () => { await loadRef(); staffFilesCard(document.getElementById('staffFiles'), state.staff); });
+  importCard(document.getElementById('staffImport'), async () => { await loadRef(); renderStaffList(); });
 
 }
 

@@ -1,6 +1,6 @@
 // Staff app › "My details": staff keep their own details up to date and upload certificates.
 // Details → staff_profiles; files → private Storage bucket "staff-docs" (<staff id>/…) + staff_documents.
-// The office copies both into iCloud Drive › FunFest › Staff › <name> from the admin pages.
+// Admins see both in the person's pop-up on the admin pages (kept in the database and storage).
 
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
