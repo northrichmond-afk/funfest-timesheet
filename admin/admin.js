@@ -1542,7 +1542,7 @@ async function staffHub(s, tab = 'det') {
   dlg.classList.remove('xwide'); dlg.style.maxWidth = '';
   const refresh = async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); };
   if (tab === 'rec') await recruitDialog(dlg, s, { onChange: refresh });
-  else if (tab === 'adm') editStaff(s, async () => { await refresh(); staffHub(state.staff.find(x => x.id === s.id) || s, 'adm'); }, { readOnly: !canEditAdmin() });
+  else if (tab === 'adm') editStaff(s, async () => { if (dlg.open) dlg.close(); await refresh(); }, { readOnly: !canEditAdmin() });   // Save closes the pop-up
   else await openStaffDetails(dlg, s, { siteName, me: state.me });
   put();
   hubWatch = new MutationObserver(put); hubWatch.observe(dlg, { childList: true });
