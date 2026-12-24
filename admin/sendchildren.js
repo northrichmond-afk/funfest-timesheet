@@ -1,6 +1,6 @@
 // Dashboard › Child details (was SEND): every child booked at the club picked in the header (booking lines of live
 // orders, shared/childlist.js), with date of birth, medical notes and SEND needs (child_details, send_children),
-// and filters All / SEND / Medical. Rows have the Register's colours (SEND orange, medical light pink). Double-click a
+// and filters All / SEND / Medical / No password (child_contacts: only whether there is one, never the password). Rows have the Register's colours (SEND orange, medical light pink). Double-click a
 // child for their details; SEND children keep 📝 SEND record (the parent's reply) and ✉ Request (email the parent the SEND request; warns if asked before).
 import { remember } from '../shared/keep.js';
 import { esc, toast } from '../shared/ui.js';
@@ -9,7 +9,7 @@ import { CLUBS } from './invoice.js';
 import { brand, defaultSender } from '../shared/org.js';
 import { fillTemplate, templateVars } from '../shared/sendscript.js';
 import { sendDatesText } from '../shared/sendchildren.js';
-import { buildChildList, filterChildren, rowClass } from '../shared/childlist.js';
+import { buildChildList, filterChildren, rowClass, markPasswords, inFilter } from '../shared/childlist.js';
 import { allRows } from '../shared/allrows.js';
 import { childDetailsDialog } from './childdetails.js';
 import { gmailToken, sendGmail } from './gmail.js';
@@ -18,7 +18,8 @@ const STATUS = { asked: ['warn', 'Details asked for'], received: ['ok', 'Details
 const fmt = t => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 let search = '';
 
-const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical']];
+const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical'], ['nopass', '🔑 No password']];
+const NO_PASS = { none: ['warn', '🔑 No password', 'Head office has no security word for this child: ask the parent'], contacts: ['bad', '🔑 No contacts yet', 'Not read from head office yet: use the ⭐ Booking Data Sync bookmark (Setup › Connections)'] };
 let filter = 'all';
 remember('childFilter', () => filter, v => { filter = v; });
 
@@ -29,25 +30,27 @@ export async function sendChildrenPane(box, ctx) {
   const again = () => sendChildrenPane(box, ctx);
   let list;
   try {
-    const [lines, orders, details, sendAll] = await Promise.all([
+    const [lines, orders, details, sendAll, read, withWord] = await Promise.all([
       allRows(o => sb.from('booking_lines').select('order_id,day,child,child_id,timetable,refunded', o).eq('site', club).order('line_id')),
       allRows(o => sb.from('recon_orders').select('order_id,status,parent,email', o).eq('site', club).order('order_id')),
       allRows(o => sb.from('child_details').select('*', o).eq('club', club).order('child_key')),
       allRows(o => sb.from('send_children').select('*', o).eq('last_site', club).order('id')),
+      allRows(o => sb.from('child_contacts').select('child_key,read_at', o).eq('club', club).order('child_key')),
+      allRows(o => sb.from('child_contacts').select('child_key', o).eq('club', club).not('security_word', 'is', null).order('child_key')),
     ]);
-    list = buildChildList({ lines, orders, details, sendKids: sendAll });
+    list = markPasswords(buildChildList({ lines, orders, details, sendKids: sendAll }), read, withWord.map(r => r.child_key));
   } catch (e) {
     box.innerHTML = `<div class="card"><div class="msg warn">${esc(e.message || String(e))}</div></div>`;
     return;
   }
-  const count = f => list.filter(r => f === 'send' ? r.isSend : f === 'medical' ? r.isMedical : true).length;
+  const count = f => list.filter(r => inFilter(r, f)).length;
   const draw = () => {
     const rows = filterChildren(list, { filter, q: search });
     box.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('active', b.dataset.cf === filter));
-    box.querySelector('#scList').innerHTML = rows.length ? `<div class="table-wrap"><table>
+    box.querySelector('#scList').innerHTML = (filter === 'nopass' ? '<p class="small muted">Children booked since 1 January 2026 with no collection password. Once head office has it, open a day they are booked on and click the ⭐ Booking Data Sync bookmark.</p>' : '') + (rows.length ? `<div class="table-wrap"><table>
       <tr><th>Child</th><th>Age group</th><th>Date of birth</th><th>Parent</th><th>Medical</th><th>SEND</th><th>Last booked</th><th></th></tr>
       ${rows.map(r => `<tr class="cd-row ${rowClass(r)}" data-k="${esc(r.key)}" title="Double-click for ${esc(r.name)}’s details">
-        <td><b>${esc(r.name)}</b></td>
+        <td><b>${esc(r.name)}</b>${r.password ? `<div><span class="pill ${NO_PASS[r.password][0]}" title="${esc(NO_PASS[r.password][2])}">${NO_PASS[r.password][1]}</span></div>` : ''}</td>
         <td class="small">${esc(r.ageGroup)}</td>
         <td class="small">${r.details?.date_of_birth ? fmt(r.details.date_of_birth) : '<span class="muted">—</span>'}</td>
         <td class="small">${esc(r.parent?.name || '')}${r.parent?.email ? `<div><a href="mailto:${esc(r.parent.email)}">${esc(r.parent.email)}</a></div>` : ''}</td>
@@ -58,7 +61,7 @@ export async function sendChildrenPane(box, ctx) {
           <button class="small ${r.send.requested_at || r.send.status !== 'asked' ? '' : 'primary'}" data-scr="${r.send.id}" title="Email the parent the SEND request for this child">✉ Request</button>` : ''}</div></td>
       </tr>`).join('')}
     </table></div><p class="small muted">${rows.length} child${rows.length === 1 ? '' : 'ren'} shown.</p>`
-      : `<p class="muted">${list.length ? 'No children match.' : 'No children booked at this club yet.'}</p>`;
+      : `<p class="muted">${list.length ? 'No children match.' : 'No children booked at this club yet.'}</p>`);
     const sendRows = list.map(r => r.send).filter(Boolean);
     box.querySelectorAll('[data-scd]').forEach(b => b.onclick = () => detailsDialog(ctx, sendRows.find(r => r.id === b.dataset.scd), again));
     box.querySelectorAll('[data-scr]').forEach(b => b.onclick = () => requestChild(ctx, sendRows.find(r => r.id === b.dataset.scr), again));
