@@ -1506,17 +1506,27 @@ const STAFF_GROUPS = [
 ];
 let staffGroup = 'active';
 remember('staffGroup', () => staffGroup, v => { staffGroup = v; });
+let staffFind = '';   // Employees › Search: looks through every sub-tab (not kept on a refresh)
 
 function renderStaffList() {
   const box = document.getElementById('staffList');
   if (!box) return;
   const [, label, test] = STAFF_GROUPS.find(g => g[0] === staffGroup) || ['add', 'Add Employee', () => false];
-  const list = state.staff.filter(test);
+  const finding = !!staffFind.trim();
+  // name, email, phone, status, role and any of their venues (shared/search.js)
+  const list = finding ? state.staff.filter(s => staffMatches(s, staffFind, '', [...new Set([s.default_site_id, ...(s.site_ids || [])])].filter(Boolean).map(siteName).concat(roleLabel(jobRole(s)), s.status === 'left' ? 'inactive' : '').join(' ')))
+    : state.staff.filter(test);
+  const adding = staffGroup === 'add' && !finding;
   const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
-  const showRecruit = ['pending', 'invited', 'archived'].includes(staffGroup);
+  const showRecruit = !finding && ['pending', 'invited', 'archived'].includes(staffGroup);
   box.innerHTML = `
-    <div class="subtabs">${STAFF_GROUPS.filter(([k]) => k !== 'pending' || feat('onboarding')).map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add Employee</button></div>
-    ${staffGroup === 'add' ? '<div id="staffAddPane"></div>' : list.length ? `<div class="table-wrap"><table id="staffTable">
+    <form id="staffFind" class="toolbar" role="search" style="margin-bottom:.7rem">
+      <input type="search" name="q" value="${esc(staffFind)}" placeholder="Search employees: name, email, phone, role or venue" aria-label="Search employees" autocomplete="off" style="flex:1 1 220px">
+      <button class="primary">🔍 Search</button>${finding ? '<button type="button" id="staffFindX">Clear</button>' : ''}
+    </form>
+    <div class="subtabs">${STAFF_GROUPS.filter(([k]) => k !== 'pending' || feat('onboarding')).map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup && !finding ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${adding ? 'active' : ''}">➕ Add Employee</button></div>
+    ${finding ? `<p class="small muted">Found ${list.length} of ${state.staff.length} employees for “${esc(staffFind.trim())}”, in every list including Archived.</p>` : ''}
+    ${adding ? '<div id="staffAddPane"></div>' : list.length ? `<div class="table-wrap"><table id="staffTable">
       <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
       ${list.map(s => `<tr data-id="${s.id}" class="staff-row" title="Double-click to open ${esc(s.name)}">
         <td>${esc(s.name)}</td><td class="small">${esc(s.email)}</td><td class="small">${esc(s.phone || '')}</td>
@@ -1530,9 +1540,14 @@ function renderStaffList() {
           ${s.status === 'invited' ? `<button data-arch="${s.id}">Archive</button>` : ''}
           ${s.status === 'archived' ? `<button data-unarch="${s.id}">Restore</button> <button class="danger" data-delstaff="${s.id}" title="Delete this account">🗑 Delete</button>` : ''}
         </div></td></tr>`).join('')}
-    </table></div>` : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
-  box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; renderStaffList(); });
-  if (staffGroup === 'add') { addStaffPane(box); return; }
+    </table></div>` : finding ? '' : `<p class="muted">No ${label.toLowerCase()} staff.</p>`}`;
+  const findForm = box.querySelector('#staffFind');
+  const find = q => { staffFind = q; renderStaffList(); const i = document.querySelector('#staffFind [name=q]'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); };
+  findForm.onsubmit = e => { e.preventDefault(); find(findForm.q.value); };
+  findForm.q.addEventListener('search', () => { if (!findForm.q.value && staffFind) find(''); });   // the box's own ✕
+  box.querySelector('#staffFindX')?.addEventListener('click', () => find(''));
+  box.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { staffGroup = b.dataset.sg; staffFind = ''; renderStaffList(); });
+  if (adding) { addStaffPane(box); return; }
   const one = id => state.staff.find(s => s.id === id);
   const setStatus = async (s, status, msg, group) => {
     const { error } = await sb.from('staff').update({ status }).eq('id', s.id);
