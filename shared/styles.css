@@ -164,7 +164,6 @@ table.formgrid td input { width: 100%; min-width: 120px; }
 @media (max-width: 480px) {
   .topbar-inner { gap: .4rem; padding: .4rem .6rem; }
   .topbar button, .topbar a.btn, .help-menu > summary { padding: .3rem .55rem; }
-  .topbar .club-pick { max-width: 6.5rem; }
 }
 
 /* Setup page: each section folds away (admin/setup.js) */
