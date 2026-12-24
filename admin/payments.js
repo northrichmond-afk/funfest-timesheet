@@ -10,7 +10,7 @@ import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, ponchoSyncSince, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
-import { defaultClub } from '../shared/org.js';
+import { defaultClub, orgKey } from '../shared/org.js';
 import { fileBrand } from '../shared/org.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrder } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
@@ -46,8 +46,9 @@ export function bankMatcher(q) {
 }
 
 // A PonchoPay payments export (CSV) to check against the bank: kept in this browser
-const PP_EXPORT_KEY = 'ff-pp-export';
-const loadExport = () => { try { return JSON.parse(localStorage.getItem(PP_EXPORT_KEY) || 'null'); } catch { return null; } };
+const PP_EXPORT_BASE = 'ff-pp-export';
+const PP_EXPORT_KEY_ = () => orgKey(PP_EXPORT_BASE);   // per franchisee
+const loadExport = () => { try { return JSON.parse(localStorage.getItem(PP_EXPORT_KEY_()) || 'null'); } catch { return null; } };
 function parsePonchoExport(text, name) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
   const head = csvRow(lines[0] || '').map(h => h.trim().toLowerCase());
@@ -666,12 +667,12 @@ function render(view, settings, data, res) {
     try {
       const x = parsePonchoExport(await f.text(), f.name);
       if (!x.payments.length) throw new Error('No PonchoPay payments (PP-…) in that file.');
-      localStorage.setItem(PP_EXPORT_KEY, JSON.stringify(x));
+      localStorage.setItem(PP_EXPORT_KEY_(), JSON.stringify(x));
       filter.status = 'export'; render(view, settings, data, res);
     } catch (err) { toast(err.message); }
   };
   $('pmExpShow')?.addEventListener('click', () => { filter.status = 'export'; render(view, settings, data, res); });
-  $('pmExpClear')?.addEventListener('click', () => { localStorage.removeItem(PP_EXPORT_KEY); if (filter.status === 'export') filter.status = 'problems'; render(view, settings, data, res); });
+  $('pmExpClear')?.addEventListener('click', () => { localStorage.removeItem(PP_EXPORT_KEY_()); if (filter.status === 'export') filter.status = 'problems'; render(view, settings, data, res); });
   let bankTimer;
   $('pmBankQ').oninput = () => { clearTimeout(bankTimer); bankTimer = setTimeout(() => { filter.bank = $('pmBankQ').value; $('pmBankRes').innerHTML = bankResults(filter.bank); }, 200); };
   view.querySelectorAll('[data-note]').forEach(t => t.onchange = async () => {

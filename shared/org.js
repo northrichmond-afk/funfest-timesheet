@@ -64,6 +64,14 @@ export function franchiseFees() {
 /** The radius new clock-in venues start with (Setup › Staff rules). */
 export const defaultRadius = () => Math.min(2000, Math.max(20, Math.round(+org.details?.defaultRadius) || 150));
 
+/**
+ * A browser-storage key for this franchisee only (e.g. the WordPress login kept in this browser), so switching
+ * franchisee (the super user) never shows or re-saves another franchisee's details. The old shared key is removed.
+ */
+export function orgKey(base) {
+  try { localStorage.removeItem(base); } catch { /* storage off */ }
+  return `${base}:${org.id || 'none'}`;
+}
 /** Name used in emails and sign-offs, e.g. "Fun Fest". */
 export const brand = () => org.brand || 'Fun Fest';
 /** For file names, e.g. "funfest". */

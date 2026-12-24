@@ -12,10 +12,10 @@
 import { esc, toast } from '../shared/ui.js';
 import { gmailConfigured, gmailToken, sendGmail, isEmail } from './gmail.js';
 import { extractInvoice, mergeInvoices, parseOrderList, invoiceFileName, longDate, gbp } from '../shared/invoice.js';
-import { defaultClub, defaultSender } from '../shared/org.js';
+import { defaultClub, defaultSender, orgKey } from '../shared/org.js';
 import { renderTemplate } from '../shared/templates.js';
 
-const LS_CONN = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
+const LS_CONN_BASE = 'ff.invoice.wc';      // { user, pass } – one WordPress login works for every club site
 const DB = 'ff-invoice', STORE = 'handles', DIR_KEY = 'invoiceDir';
 const FOLDER_HINT = 'your invoices folder';
 
@@ -39,9 +39,11 @@ export function setClubsFromDb(rows) {
   if (!CLUBS[clubId]) clubId = defaultClub(Object.keys(CLUBS));
 }
 
+// per franchisee (orgKey): a browser that opens another franchisee (super user) keeps their logins apart
+const LS_CONN_KEY = () => orgKey(LS_CONN_BASE);
 const getJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 const setJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
-export const conn = () => ({ user: '', pass: '', ...getJSON(LS_CONN, {}) });
+export const conn = () => ({ user: '', pass: '', ...getJSON(LS_CONN_KEY(), {}) });
 
 /**
  * Put the WordPress login back in this browser if it has been cleared (Chrome can delete site
@@ -53,7 +55,7 @@ export async function ensureConn() {
   try {
     const { sb } = await import('../shared/supabase.js');
     const { data } = await sb.rpc('recon_get_wp_login');
-    if (data?.user && data?.pass) { setJSON(LS_CONN, { user: data.user, pass: data.pass }); return conn(); }
+    if (data?.user && data?.pass) { setJSON(LS_CONN_KEY(), { user: data.user, pass: data.pass }); return conn(); }
   } catch { /* not set up yet */ }
   return c;
 }
@@ -93,13 +95,13 @@ export function bindConnectionCard(root, redraw) {
   root.querySelector('#invConn').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
-    setJSON(LS_CONN, { user: f.user.trim(), pass: f.pass.trim() });
+    setJSON(LS_CONN_KEY(), { user: f.user.trim(), pass: f.pass.trim() });
     try { await wc('/wp-json/wc/v3/orders?per_page=1'); await saveConnToDb(f.user.trim(), f.pass.trim()); toast('Connected to WordPress ✓ (also saved for the daily order fetch)'); redraw(); }
     catch (e) { toast(e.message, 8000); }
   };
   root.querySelector('#connForget').onclick = async () => {
     if (!window.confirm('Forget the WordPress login on this browser and in the database? Invoices, Attending children and the daily order fetch will stop until it is entered again.')) return; // eslint-disable-line no-alert
-    localStorage.removeItem(LS_CONN); await saveConnToDb('', ''); toast('Connection removed'); redraw();
+    localStorage.removeItem(LS_CONN_KEY()); await saveConnToDb('', ''); toast('Connection removed'); redraw();
   };
 }
 
@@ -173,7 +175,7 @@ export async function wc(path, base = club().base, retried = false) {
       const { sb } = await import('../shared/supabase.js');
       const { data } = await sb.rpc('recon_get_wp_login');
       if (data?.user && data?.pass && (data.user !== c.user || data.pass !== c.pass)) {
-        setJSON(LS_CONN, { user: data.user, pass: data.pass });
+        setJSON(LS_CONN_KEY(), { user: data.user, pass: data.pass });
         return wc(path, base, true);
       }
     } catch { /* no saved copy */ }
