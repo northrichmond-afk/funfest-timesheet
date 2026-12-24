@@ -136,3 +136,7 @@ tr.ds-subrow > td { border-top: none; padding-top: 0; }
 
 /* Timesheets summary: paid more than planned */
 tr.over-planned > td { background: #fee2e2; }
+
+/* Employees list: double-click a person to open them */
+tr.staff-row { cursor: pointer; user-select: none; }
+tr.staff-row:hover td { background: #f5f3ff; }

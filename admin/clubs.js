@@ -327,7 +327,7 @@ export function onboardingItems(r) {
       how: k.fetchError ? `The last order fetch failed: ${k.fetchError}` : k.wpLogin ? 'No orders yet: “🔌 Test connection”, or wait for the 5am fetch.' : 'Needs the WordPress login first.',
       note: fetched && `${k.orders} orders, last fetched ${fetched}` },
     { label: 'Safeguarding phone number', ok: !!k.safeguardingPhone, how: 'Setup › Recruitment: the local council’s safeguarding number.' },
-    { label: 'Staff invited', ok: k.staff > 0, how: 'Staff tab › “+ Add staff”.', note: k.staff > 0 && `${k.staff} staff, ${k.staffSignedIn} signed in` },
+    { label: 'Staff invited', ok: k.staff > 0, how: 'Staff tab › “➕ Add Employee”.', note: k.staff > 0 && `${k.staff} staff, ${k.staffSignedIn} signed in` },
     { label: 'PonchoPay key', ok: !!k.ppKey, optional: true, how: 'If they take card payments through PonchoPay: Setup › Connections, then paste the webhook addresses into PonchoPay.' },
     { label: 'Own logo', ok: !!k.logo, optional: true, how: 'Setup › Logo (otherwise the standard Fun Fest logo is used).' },
     { label: 'Rota started', ok: k.rota > 0, optional: true, how: 'Dashboard › Rota: add shifts for the first booking week.' },
