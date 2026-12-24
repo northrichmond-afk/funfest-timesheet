@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildChildList, filterChildren, rowClass, lineKey } from '../shared/childlist.js';
+import { joinDetails } from '../shared/samechild.js';
 
 const orders = [
   { order_id: 1, status: 'completed', parent: 'Pat Example', email: 'pat@example.com' },
@@ -49,4 +50,22 @@ test('a SEND record marked not needed is not SEND', () => {
 test('line key matches the register (child id, else the name)', () => {
   assert.equal(lineKey({ child_id: 7, child: 'X' }), '7');
   assert.equal(lineKey({ child: 'Sam   Smith' }), 'sam smith');
+});
+
+test('a child added twice on the booking site is one row, with the notes from both', () => {
+  const twice = [...lines, { order_id: 1, day: '2027-02-15', child: 'amy  example', child_id: '99', timetable: '8-12 Years' },
+    { order_id: 3, day: '2026-12-21', child: 'Amy Example', child_id: '55', timetable: '3-4 Years' }];   // another family's Amy
+  const both = [...details, { child_key: '99', child_name: 'Amy Example', medical_notes: 'Asthma', updated_at: '2026-12-20' }];
+  const rows = buildChildList({ lines: twice, orders, details: both, sendKids });
+  const amys = rows.filter(r => /amy/i.test(r.name));
+  assert.equal(amys.length, 2);
+  const amy = amys.find(r => r.keys.length === 2);
+  assert.deepEqual([...amy.keys].sort(), ['11', '99']); assert.equal(amy.key, '99'); assert.equal(amy.days, 3);
+  assert.equal(amy.details.medical_notes, 'Asthma\nNut allergy\nEpiPen in bag'); assert.equal(amy.details.date_of_birth, '2019-03-01');
+});
+
+test('joining details keeps every different note once', () => {
+  assert.equal(joinDetails([]), null);
+  const j = joinDetails([{ medical_notes: 'Nut allergy', updated_at: '1' }, { medical_notes: 'Nut  allergy, EpiPen', date_of_birth: '2019-01-01', updated_at: '2' }]);
+  assert.equal(j.medical_notes, 'Nut  allergy, EpiPen'); assert.equal(j.date_of_birth, '2019-01-01');
 });

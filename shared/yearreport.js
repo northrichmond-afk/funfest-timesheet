@@ -4,8 +4,9 @@
 // Attended: on a day the register was used, the children signed in; on any other day (before the register was in
 // use) the children booked on live orders, less anyone marked absent. Days still to come aren't counted.
 
+import { sameChild, lineKey } from './samechild.js';
+
 const DEAD = ['cancelled', 'refunded', 'failed', 'trash', 'pending'];
-const norm = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The holiday clubs of a school year (September to August), in order. from = first month-day it can run. */
 export const TERMS = [
@@ -44,15 +45,12 @@ const order = g => (g === 'Nursery' ? -2 : g === 'Reception' ? -1 : g === NOT_KN
  */
 export function attendedDays({ lines = [], orders = [], attendance = [], details = [], today }) {
   const ord = new Map(orders.map(o => [String(o.order_id), o]));
-  const parent = new Map();
-  const find = k => { let r = k; while (parent.has(r) && parent.get(r) !== r) r = parent.get(r); parent.set(k, r); return r; };
+  const childOf = sameChild(lines, l => ord.get(String(l.order_id))?.email);
   const booked = new Map();   // day → Map(register key → { group })
   for (const l of lines) {
     const o = ord.get(String(l.order_id));
     if (l.refunded || !l.day || !o || DEAD.includes(o.status) || l.day > today) continue;
-    const key = l.child_id ? String(l.child_id) : String(l.child || 'Unnamed child').toLowerCase().replace(/\s+/g, ' ');
-    const a = find(`k:${key}`);
-    if (l.child && o.email) { const b = find(`n:${norm(l.child)}|${norm(o.email)}`); if (a !== b) parent.set(b, a); }
+    const key = lineKey(l);
     const kids = booked.get(l.day) || booked.set(l.day, new Map()).get(l.day);
     const k = kids.get(key) || kids.set(key, { group: '' }).get(key);
     if (l.timetable) k.group = String(l.timetable).trim();
@@ -60,7 +58,7 @@ export function attendedDays({ lines = [], orders = [], attendance = [], details
   const reg = new Map();
   for (const a of attendance) (reg.get(a.day) || reg.set(a.day, new Map()).get(a.day)).set(a.child_key, a);
   const dobs = new Map();
-  for (const d of details) if (d.date_of_birth) dobs.set(find(`k:${d.child_key}`), d.date_of_birth);
+  for (const d of details) if (d.date_of_birth) dobs.set(childOf(d.child_key), d.date_of_birth);
 
   const out = [], days = { register: 0, booked: 0 };
   for (const [day, kids] of [...booked].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -73,7 +71,7 @@ export function attendedDays({ lines = [], orders = [], attendance = [], details
     for (const [key, k] of kids) {
       const a = r.get(key);
       if (used ? !a?.arrived_at : (a?.absent_at && !a.arrived_at)) continue;
-      const child = find(`k:${key}`);
+      const child = childOf(key);
       out.push({ child, day, year, term, group: k.group || 'No group', dob: dobs.get(child) || '' });
     }
   }

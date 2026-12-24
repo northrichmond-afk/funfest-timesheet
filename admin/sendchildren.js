@@ -78,7 +78,7 @@ export async function sendChildrenPane(box, ctx) {
       window.getSelection()?.removeAllRanges();
       const r = list.find(x => x.key === tr.dataset.k);
       if (r.key.startsWith('send:')) return detailsDialog(ctx, r.send, again);   // SEND record with no booking found
-      childDetailsDialog(ctx, { club, key: r.key, name: r.name }, again);
+      childDetailsDialog(ctx, { club, key: r.key, name: r.name, keys: r.keys }, again);
     });
   };
   box.innerHTML = `<div class="card">
