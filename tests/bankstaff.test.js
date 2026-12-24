@@ -4,7 +4,7 @@ import { payeeStaff, payeeOf, isTransfer, bankStaffCost, clubBankDays, withBankC
 import { pnlRows } from '../shared/pnl.js';
 
 const staff = [{ id: 'a', name: 'Annabel Testerton', site_ids: ['v1'] }, { id: 'b', name: 'Priyanka Sampleson', site_ids: ['v1', 'v2'] },
-  { id: 'c', name: 'Rob Aamer', site_ids: ['v2'] }, { id: 'd', name: 'Nuz Example' }, { id: 'e', name: 'Mo Sampleson' }];
+  { id: 'c', name: 'Rob Aamer', site_ids: ['v2'] }, { id: 'd', name: 'Nuz Example' }, { id: 'e', name: 'Mo Sampleson' }, { id: 'f', name: 'Mary J Ann Testwell' }, { id: 'g', name: 'Kit Foo' }];
 const sites = [{ id: 'v1', club_slug: 'x' }, { id: 'v2', club_slug: 'y' }];
 const who = d => payeeStaff(d, staff)?.id || null;
 
@@ -17,6 +17,8 @@ test('payeeStaff: names as the bank writes them', () => {
   assert.equal(who('HSBC Sampleson Priyanka Salary'), 'b');
   assert.equal(who('Rob Amer FunFest'), 'c');                    // a letter out
   assert.equal(who('Nusrat K Example Fun Fest'), 'd');
+  assert.equal(who('Mary Ann Testwell · Feb2026'), 'f');         // Mary isn't March
+  assert.equal(who('Kit Foo · Apr 2026'), 'g');                  // a short surname
   assert.equal(who('HSBC Sampleson Fuel'), null);                // a surname alone isn't enough
   assert.equal(who('Annabel Otherwise Refund'), null);           // someone else with the same first name
   assert.equal(who('Zara Sampleson Fun Fest'), null);

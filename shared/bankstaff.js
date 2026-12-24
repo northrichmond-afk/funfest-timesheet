@@ -5,7 +5,7 @@
 const DAY = 864e5;
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 const words = s => String(s || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^A-Z]+/).filter(Boolean);
-const MONTH = /^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*$/;
+const MONTH = /^(JAN(UARY)?|FEB(RUARY)?|MAR(CH)?|APR(IL)?|MAY|JUNE?|JULY?|AUG(UST)?|SEPT?(EMBER)?|OCT(OBER)?|NOV(EMBER)?|DEC(EMBER)?)$/;   // whole words: Mary isn't March
 const NOT_NAMES = new Set(['MR', 'MRS', 'MISS', 'MS', 'DR', 'HSBC', 'FUNFEST', 'FUN', 'FEST', 'INV', 'INVOICE', 'SALARY', 'WAGES', 'PAY']);
 // letters changed to turn a into b, 2 at most counted (Aamir / Amir)
 const near = (a, b) => {
@@ -35,7 +35,7 @@ export function payeeStaff(description, staff = []) {
   const stop = all.findIndex(w => NOT_NAMES.has(w) || MONTH.test(w));
   const w = stop < 0 ? all : all.slice(0, stop);
   if (!w.length) return null;
-  const sameSurname = (x, sur) => x.length >= 4 && (near(x, sur) || (sur.length > x.length && sur.startsWith(x)));
+  const sameSurname = (x, sur) => x === sur || x.length >= 4 && (near(x, sur) || (sur.length > x.length && sur.startsWith(x)));
   let best = null, score = 0;
   for (const s of staff) {
     const n = words(s.name); if (!n.length) continue;
