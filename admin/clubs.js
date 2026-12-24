@@ -7,6 +7,7 @@ import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
 import { setClubsFromDb } from './invoice.js';
 import { loadOrg, defaultRadius } from '../shared/org.js';
+import { FEATURES, FEATURE_KEYS, hasFeature } from '../shared/features.js';
 
 const DETAIL_FIELDS = [
   ['phone', 'Phone (on invoices)'], ['email', 'Email (on invoices)'], ['sendFrom', 'Send invoices from (Gmail address)'],
@@ -337,6 +338,34 @@ async function onboardingCard(ctx, box) {
   box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(onboardingText(data[+b.dataset.copy])).then(() => toast('Copied')));
 }
 
+// Features per club (super user only; migration 083, shared/features.js): a tick per feature group for every club
+// of every franchisee. Unticked groups are hidden in that club's admin pages and staff app.
+async function featuresCard(ctx, box) {
+  const { sb } = ctx;
+  const { data, error } = await sb.rpc('super_all_clubs');
+  if (error) { box.innerHTML = `<div class="msg warn">${esc(/super_all_clubs|features/.test(error.message) ? 'Run supabase/083_club_features.sql in Supabase first.' : error.message)}</div>`; return; }
+  const clubs = (data || []).filter(r => r.slug);
+  const orgs = [...new Set((data || []).map(r => r.org_name))];
+  box.innerHTML = `<h2 style="margin-top:0">Features per club</h2>
+    <p class="small muted">Untick a feature to hide it in that club’s admin pages and staff app (nothing is deleted). <b>Staff onboarding</b> is for the whole business: it shows if any of its clubs has it.
+      New franchisees’ first club starts with the ✳ features; a franchisee’s next club copies its other club.</p>
+    <div class="table-wrap"><table>
+      <tr><th>Club</th>${FEATURES.map(([k, l, what, scope, def]) => `<th class="center small" title="${esc(what)}">${esc(l)}${def ? ' ✳' : ''}${scope === 'business' ? '<br><span class="muted">(business)</span>' : ''}</th>`).join('')}<th></th></tr>
+      ${orgs.map(o => `<tr><th colspan="${FEATURES.length + 2}" style="text-align:left">🛡 ${esc(o)}</th></tr>${clubs.filter(c => c.org_name === o).map(c => `
+        <tr data-fslug="${esc(c.slug)}"><td>${esc(c.label)}${c.active ? '' : ' <span class="pill">inactive</span>'}</td>
+          ${FEATURE_KEYS.map(k => `<td class="center"><input type="checkbox" data-fk="${k}" style="width:auto" ${hasFeature(c, k) ? 'checked' : ''}></td>`).join('')}
+          <td><button class="small primary" data-fsave="${esc(c.slug)}">Save</button></td></tr>`).join('') || `<tr><td colspan="${FEATURES.length + 2}" class="small muted">No clubs yet.</td></tr>`}`).join('')}
+    </table></div>`;
+  box.querySelectorAll('[data-fsave]').forEach(b => b.onclick = async () => {
+    const row = box.querySelector(`[data-fslug="${CSS.escape(b.dataset.fsave)}"]`);
+    const features = [...row.querySelectorAll('[data-fk]')].filter(x => x.checked).map(x => x.dataset.fk);
+    b.disabled = true;
+    const { error: e } = await sb.rpc('super_set_club_features', { p_slug: b.dataset.fsave, p_features: features });
+    b.disabled = false;
+    toast(e ? e.message : 'Features saved: the club sees the change when its pages are refreshed');
+  });
+}
+
 export async function tabFranchisees(ctx) {
   const { sb, view } = ctx;
   const { data, error } = await sb.rpc('platform_orgs');
@@ -353,6 +382,7 @@ export async function tabFranchisees(ctx) {
           <td class="small">${new Date(o.created_at).toLocaleDateString('en-GB')}</td></tr>`).join('')}
       </table></div>
     </div>
+    <div class="card" id="featCard"><p class="muted">Loading features per club…</p></div>
     <div class="card" id="onbReport"><p class="muted">Loading the onboarding report…</p></div>
     <div class="card">
       <h2>Set up a new franchisee</h2>
@@ -366,6 +396,7 @@ export async function tabFranchisees(ctx) {
       </form>
       <div id="nfDone"></div>
     </div>`;
+  featuresCard(ctx, view.querySelector('#featCard'));
   onboardingCard(ctx, view.querySelector('#onbReport'));
   const form = view.querySelector('#nf');
   form.onsubmit = async ev => {

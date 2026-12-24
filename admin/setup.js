@@ -17,10 +17,14 @@ import { org, loadOrg, franchiseFees } from '../shared/org.js';
 import { TEMPLATES, templateText } from '../shared/templates.js';
 import { wordpressLinks } from './info.js';
 import { clubMissing } from './clubs.js';
+import { clubsLoaded } from '../shared/clubs.js';
+import { businessHas } from '../shared/features.js';
 import { JOB_ROLES, FULL_ACCESS, PERMISSION_ROLES, STAFF_APP_AREAS, ADMIN_AREAS, canUse, canAdmin } from '../shared/roles.js';
 import { lateRules } from '../shared/latefee.js';
 import { recText, SAFEGUARDING, REHAB, CONSENTS, DECLARATION, REFERENCES_NEEDED, REFS_FROM } from '../shared/recruitment.js';
 
+// Recruitment shows only when the business has Staff onboarding (features per club, migration 083)
+const shownSections = () => SECTIONS.filter(([k]) => k !== 'recruitment' || businessHas(clubsLoaded, 'onboarding'));
 export const SECTIONS = [
   ['business', '1. Business and clubs'],
   ['logo', '2. Logo'],
@@ -48,7 +52,7 @@ export function setupSteps(s) {
     ['Payments start date', !!s.startDate, 'payments', 'The date the payment checks start from.'],
     ['Safeguarding phone number', !!d.recruitment?.safeguardingPhone, 'recruitment', 'Your local council’s safeguarding number, shown on the job application form.'],
     ['Invite your staff', (s.staff || 0) > 1, null, 'Staff tab › “+ Add staff” (they get an invite email).'],
-  ];
+  ].filter(st => st[2] !== 'recruitment' || businessHas(s.clubs || clubsLoaded, 'onboarding'));
 }
 
 /** Lines "Title | https://…" → [{ title, url }] (a line with only a link uses the link as its title). */
@@ -68,7 +72,7 @@ export async function tabSetup(ctx) {
   const { sb, view } = ctx;
   view.innerHTML = `
     <div class="card" id="suTop"><h2>Setup</h2><p class="muted">Loading…</p></div>
-    ${SECTIONS.map(([k, t]) => `<details id="su-${k}" class="setup-section card"><summary><h2 class="setup-h">${esc(t)}</h2></summary><div class="su-body"><p class="muted">Loading…</p></div></details>`).join('')}
+    ${SECTIONS.map(([k, t]) => `<details id="su-${k}" class="setup-section card${shownSections().some(x => x[0] === k) ? '' : ' feat-off'}"><summary><h2 class="setup-h">${esc(t)}</h2></summary><div class="su-body"><p class="muted">Loading…</p></div></details>`).join('')}
     <div class="card" id="suStatus"><h2>Onboarding Status</h2><p class="muted">Loading…</p></div>`;   // sections closed until opened
   const body = k => view.querySelector(`#su-${k} .su-body`);
   const status = {};
@@ -79,7 +83,7 @@ export async function tabSetup(ctx) {
       <h2>Setup</h2>
       <p class="small muted">Everything about your business and clubs, in the order a new club is set up.
         <a href="#" id="suToStatus">Onboarding status: ${done} of ${steps.length} done ↓</a></p>
-      <p class="small">${SECTIONS.map(([k, t]) => `<a href="#" data-goto="${k}">${esc(t)}</a>`).join(' · ')}</p>`;
+      <p class="small">${shownSections().map(([k, t]) => `<a href="#" data-goto="${k}">${esc(t)}</a>`).join(' · ')}</p>`;
     view.querySelector('#suStatus').innerHTML = `
       <h2>Onboarding Status <span class="small muted">(${done} of ${steps.length} done)</span></h2>
       <ol class="setup">${steps.map(([t, ok, sec, how]) => `<li class="${ok ? 'ok' : ''}">${ok ? '✅' : '⬜'} <b>${esc(t)}</b>

@@ -112,3 +112,6 @@ input[type=date].is-empty:focus { color: inherit; }
 .med-block.med-due p, .med-block.med-due label { color: #fff; }
 .cmt-block .tell { background: #dc2626; color: #fff; padding: .05rem .4rem; border-radius: 4px; }
 .med-note { color: #b91c1c; font-weight: 600; margin: .1rem 0 .2rem; }
+
+/* features switched off for the club picked (migration 083) */
+.feat-off { display: none !important; }

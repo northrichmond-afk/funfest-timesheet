@@ -9,6 +9,7 @@ import { staffMatches } from '../shared/search.js';
 import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
+import { featureOn, TAB_FEATURE, TODAY_FEATURE } from '../shared/features.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
 import { JOB_ROLES, FULL_ACCESS, jobRole, roleLabel, ADMIN_AREAS, canAdmin } from '../shared/roles.js';
@@ -236,6 +237,18 @@ async function boot() {
   go(PAGES.includes(page) ? page : 'today');
 }
 const allowed = tab => !state.limited || state.areas.includes(tab);
+// Features per club (migration 083, shared/features.js): what the super user switched on for the club picked
+const feat = key => featureOn(key, clubsLoaded.find(c => c.slug === curClub()), clubsLoaded);
+const todayTabs = () => TODAY_TABS.filter(([k]) => feat(TODAY_FEATURE[k]));
+function tabOk(tab) {
+  if (TAB_FEATURE[tab]) return feat(TAB_FEATURE[tab]);
+  if (tab === 'today' || tab === 'rota') return todayTabs().length > 0;
+  if (tab === 'forms') return feat('onboarding') || feat('accidents');
+  return true;
+}
+function applyFeatureNav() {
+  document.querySelectorAll('#nav button[data-tab]').forEach(b => b.classList.toggle('feat-off', !tabOk(b.dataset.tab)));
+}
 
 async function loadRef() {
   const [st, si, se, rq] = await Promise.all([
@@ -258,6 +271,8 @@ function closeAdminMenu() {   // closes every top-bar menu (Admin, Info)
 
 function go(tab) {
   if (!allowed(tab)) tab = state.areas[0];   // Managers / Deputies: only the pages ticked for their role
+  applyFeatureNav();
+  if (!tabOk(tab)) tab = ['today', 'staff', 'history'].find(t => allowed(t) && tabOk(t)) || tab;   // switched off for this club
   state.tab = tab;
   location.hash = tab;
   document.querySelectorAll('#nav button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -290,12 +305,15 @@ function runTab(tab) {
 const TODAY_TABS = [['shifts', 'Staff shifts'], ['rota', 'Rota'], ['children', 'Attending children'], ['accidents', 'Accident forms'], ['activities', 'Activities'], ['send', 'SEND']];
 let todayTab = 'children';   // Attending children opens first
 function todayTabsHTML() {
-  return `<div class="subtabs">${TODAY_TABS.map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+  return `<div class="subtabs">${todayTabs().map(([k, l]) => `<button data-tt="${k}" class="${todayTab === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
 }
 function wireTodayTabs() {
   view.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { todayTab = b.dataset.tt; tabToday(); });
 }
 async function tabToday() {
+  const tt = todayTabs();
+  if (!tt.length) { view.innerHTML = '<div class="card msg info">Nothing on the Dashboard is switched on for this club.</div>'; return; }
+  if (!tt.some(([k]) => k === todayTab)) todayTab = tt[0][0];
   if (todayTab === 'shifts') return todayShifts();
   if (todayTab === 'rota') return tabRota();
   if (todayTab === 'send') {
@@ -1466,7 +1484,7 @@ function renderStaffList() {
   const pill = s => s.status === 'left' ? '<span class="pill bad">Inactive</span>' : staffPill(s);
   const showRecruit = ['pending', 'invited', 'archived'].includes(staffGroup);
   box.innerHTML = `
-    <div class="subtabs">${STAFF_GROUPS.map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add staff</button></div>
+    <div class="subtabs">${STAFF_GROUPS.filter(([k]) => k !== 'pending' || feat('onboarding')).map(([k, l, t]) => `<button data-sg="${k}" class="${k === staffGroup ? 'active' : ''}">${l} <span class="small">(${state.staff.filter(t).length})</span></button>`).join('')}<button data-sg="add" class="${staffGroup === 'add' ? 'active' : ''}">➕ Add staff</button></div>
     ${staffGroup === 'add' ? '<div id="staffAddPane"></div>' : list.length ? `<div class="table-wrap"><table id="staffTable">
       <tr><th>Name</th><th>Login email</th><th>Phone</th><th>Role</th><th>Venue</th><th class="num">Rate</th><th>Status</th>${showRecruit ? '<th>Application / references</th>' : '<th>Location consent</th><th>Last sign-in</th>'}<th></th></tr>
       ${list.map(s => `<tr data-id="${s.id}">
@@ -1514,7 +1532,8 @@ function renderStaffList() {
 const canEditAdmin = () => jobRole(state.me) === 'admin';
 let hubWatch = null;
 async function staffHub(s, tab = 'det') {
-  const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']];
+  const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']].filter(([k]) => k !== 'rec' || feat('onboarding'));
+  if (!TABS.some(([k]) => k === tab)) tab = 'det';
   const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
     d.innerHTML = `<b style="margin-right:.5rem">${esc(s.name)}</b>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}`;
     d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab)); return d; };
