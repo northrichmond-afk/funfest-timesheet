@@ -106,7 +106,7 @@ Account Details:
 As a reminder, our collection and closing time is strictly {closing_time}. Late pickups delay our required end-of-day site checks and require us to pay overtime for two staff members who must stay behind.
 
 Thank you for your cooperation.`;
-// Sent to each family with their QR check-in code (Attending children › ✉ Email Important Information).
+// Sent to each family with their QR check-in code (Register › ✉ Email Important Information).
 // {qr_code} is where the code's picture goes. Lines whose {placeholders} are all empty are left out
 // (e.g. a club with no WhatsApp channel saved). The club's details come from Setup › Business and clubs › Edit club.
 const PARENT_INFO_BODY = `Dear Parent/Guardian,
@@ -176,7 +176,7 @@ export const TEMPLATES = {
   signature: { title: 'Signature (end of every email)', when: 'added to the end of every email, above the logo', subject: '', body: SIGNATURE_BODY,
     vars: { signed_by: 'Signed by (the club’s invoice details on Setup › Clubs)', signer_role: 'Signer’s role', club: 'the club’s full name',
       club_phone: 'the club’s phone (else the business phone)', club_website: 'the club’s booking website' } },
-  parent_info: { title: 'Important information for parents (with QR code)', when: 'Dashboard › Attending children › ✉ Email Important Information, and the automatic welcome email. A club can have its own wording: Business and clubs › Edit club › Parent information', subject: 'Fun Fest Important Information', body: PARENT_INFO_BODY, dropEmpty: true,
+  parent_info: { title: 'Important information for parents (with QR code)', when: 'Dashboard › Register › ✉ Email Important Information, and the automatic welcome email. A club can have its own wording: Business and clubs › Edit club › Parent information', subject: 'Fun Fest Important Information', body: PARENT_INFO_BODY, dropEmpty: true,
     vars: { qr_code: 'the family’s QR check-in code (picture)', club: 'the club’s full name', venue: 'the venue for parents (Edit club › Parent information)',
       whatsapp: 'the club’s WhatsApp channel link', hours_phone: 'the phone during club hours', club_email: 'the club’s email', club_website: 'the club’s booking website' } },
   invite: { title: 'Staff invite', when: 'Employees › Invite', subject: 'Your {brand} Hub app', body: INVITE_BODY, vars: V },
@@ -195,7 +195,7 @@ export const TEMPLATES = {
   accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
       sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
-  late_collection: { title: 'Late collection', when: 'Dashboard › Attending children › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
+  late_collection: { title: 'Late collection', when: 'Dashboard › Register › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 13th October 2026', time: 'when they were collected, e.g. 6:09 PM',
       minutes: 'minutes late, e.g. 9', fee: 'e.g. £9', rate: 'the fee per minute, e.g. £1', closing_time: 'e.g. 6:00 PM (Setup › Payments)',
       bank_company: 'the club’s company name', sort_code: 'the club’s sort code', account_number: 'the club’s account number' } },

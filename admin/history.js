@@ -1,5 +1,5 @@
 // Admin › History: what was changed between two dates, and by whom (one day by default; search by name or detail).
-//  • Attending children: arrived / collected / absent, and undos (table attendance_log, written by the database
+//  • Register: arrived / collected / absent, and undos (table attendance_log, written by the database
 //    itself, migration 042) for the club picked in the header.
 //  • Shift changes: times and venues changed on Timesheets or Staff shifts (table adjustments).
 //  • Mobile phones: handed in at reception / taken out, and the answer when the shift started (phone_events, migration 068).
@@ -21,7 +21,7 @@ let range = null;   // { from, to }: kept while the admin pages are open
 export function historyRows({ attendance = [], adjustments = [], deletions = [], phone = [] }, { staffName = () => '—', siteName = () => '—' } = {}) {
   const fmtVal = (field, v) => (field.startsWith('actual') && v ? localTime(v) : v || '—');
   return [
-    ...attendance.map(a => ({ at: a.at, kind: 'Attending children', who: a.child_name, action: a.action,
+    ...attendance.map(a => ({ at: a.at, kind: 'Register', who: a.child_name, action: a.action,
       what: ACTION[a.action] || a.action, detail: [a.detail, a.day && a.day !== (a.at || '').slice(0, 10) ? `register of ${a.day}` : ''].filter(Boolean).join(' · '),
       by: a.by_name || '—' })),
     ...adjustments.map(j => ({ at: j.changed_at, kind: 'Shift changes', who: staffName(j.time_entries?.staff_id), action: j.field_changed,
@@ -79,7 +79,7 @@ export async function tabHistory(ctx) {
     </div>
     <div class="toolbar">
       <input type="search" id="hQ" placeholder="Search: child, staff, details, who did it" value="${esc(query)}" style="min-width:16rem;flex:1">
-      <label>Show<select id="hKind"><option value="">Everything</option><option>Attending children</option><option>Shift changes</option><option>Mobile phones</option><option>Deletions</option></select></label>
+      <label>Show<select id="hKind"><option value="">Everything</option><option>Register</option><option>Shift changes</option><option>Mobile phones</option><option>Deletions</option></select></label>
     </div>
     <h3>${oneDay ? esc(dayLabel(dFrom)) : `${esc(shortDay(dFrom))} to ${esc(shortDay(dTo))} <span class="small muted">(${span} days)</span>`}</h3>
     <div id="hBody"><p class="muted">Loading…</p></div>

@@ -174,7 +174,7 @@ function paymentsCard({ sb }, box, rs, onStatus) {
     <form class="stack" id="lateForm" style="max-width:480px">
       <div class="row"><label>Closing time<input type="time" name="closing" value="${esc(late.closing)}" required></label>
         <label>Fee per minute late (£)<input type="number" name="perMinute" min="0.01" step="0.01" value="${esc(late.perMinute)}" required></label></div>
-      <span class="small muted">Used by the “Late collection” email (Email › Templates) from 💷 Late fee on Attending children. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
+      <span class="small muted">Used by the “Late collection” email (Email › Templates) from 💷 Late fee on the Register. The bank details come from each club’s invoice details (Business and clubs › Edit).</span>
       <div><button class="primary">Save</button></div>
     </form></div>`;
   const ff = franchiseFees();

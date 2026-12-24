@@ -1,5 +1,5 @@
 // SEND bookings (children who may need extra support): Admin › Setup card, and the SEND button next to
-// orders (Payments) and children (Attending children). The daily email to parents is sent by a Google Apps
+// orders (Payments) and children (the Register). The daily email to parents is sent by a Google Apps
 // Script in the club's Google account (shared/sendscript.js), which records what it did in send_requests.
 import { sb } from '../shared/supabase.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../shared/config.js';
@@ -33,7 +33,7 @@ export function sendButton(r) {
   return `<button type="button" class="small pill ${cls}" data-send="${esc(r.site)}|${esc(r.order_number)}" title="${esc(t)}">SEND</button>`;
 }
 
-/** Attending children: the child's name as a green link to their SEND details (no SEND pill, no details line). */
+/** the Register: the child's name as a green link to their SEND details (no SEND pill, no details line). */
 export function sendNameLink(r, name) {
   if (!r) return `<strong>${esc(name)}</strong>`;
   const tip = r.status === 'received' ? 'SEND: details received. Tap to read them' : 'SEND booking: details not received yet. Tap to open';
@@ -71,7 +71,7 @@ export function sendDialog(dlg, r, done, reqs = new Map()) {
     const ids = [r.id, ...same.map(x => x.id)];
     const { error } = await sb.from('send_requests').update({ status, details: form.details.value.trim() || null, updated_at: new Date().toISOString() }).in('id', ids);
     if (error) { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(error.message)}</div>`; return; }
-    // and with each child (Dashboard › SEND; send_children, migration 067)
+    // and with each child (Dashboard › Child details; send_children, migration 067)
     if (r.parent_email) {
       for (const child of childNames(r.children)) {
         const { error: e2 } = await sb.rpc('admin_send_child_save', { p_email: r.parent_email, p_child: child, p_status: status,
@@ -95,7 +95,7 @@ export async function sendCard(box, dlg) {
   const sample = templateVars({ parent: 'Pat Example', children: 'Kim Example', number: '2919', club: Object.values(SITES)[0] ? `${brand()} ${Object.values(SITES)[0]}` : `${brand()} club`, dates: '2026-10-28 5-7 Years PM Track & Field', ehcp: '' });
   box.innerHTML = `
     <h3 style="margin-top:0">SEND emails</h3>
-    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, Attending children). A parent is asked once per child: when the same child books again, no email is sent and the child's last order (Dashboard › SEND) moves on to the new one.</p>
+    <p class="small muted" style="margin-top:0">When the website emails a “SEND Booking” for an order, the club's Google account emails the parent this message asking for their child's needs and allergies. It runs once a day at the time below. Replies come to the club's inbox: type the details in with the <b>SEND</b> button next to the order (Payments, the Register). A parent is asked once per child: when the same child books again, no email is sent and the child's last order (Dashboard › SEND) moves on to the new one.</p>
     <form id="sendForm" class="stack" style="max-width:640px">
       <label class="inline"><input type="checkbox" name="on" ${s.send_scan_on ? 'checked' : ''}> Check for SEND bookings every day</label>
       <label>At<input type="time" name="time" value="${esc(s.send_scan_time)}" style="max-width:9rem"></label>

@@ -1,5 +1,5 @@
-// Dashboard › "Accident forms", next to Attending children (parent signs at collection; the form is kept in the database, PDF made on demand)
-// and Admin › Dashboard › "Attending children" (register from the website bookings, arrival / departure,
+// Dashboard › "Accident forms", next to the Register (parent signs at collection; the form is kept in the database, PDF made on demand)
+// and Admin › Dashboard › "Register" (register from the website bookings, arrival / departure,
 // parent details).
 
 import { sb } from '../shared/supabase.js';
@@ -411,7 +411,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
   return doc;
 }
 
-// ═════════════════ Attending children ═════════════════
+// ═════════════════ Register ═════════════════
 
 const reg = { club: '', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
 const cache = {};   // `${club}|${day}` → { at, kids }

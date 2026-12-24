@@ -41,7 +41,7 @@ test('history date range: swapped, one-sided and over-long ranges are put right'
 
 test('history search: every word typed must appear somewhere in the row', () => {
   const rows = [
-    { who: 'Sam Example', what: 'Arrived', kind: 'Attending children', detail: '', by: 'Jo Admin' },
+    { who: 'Sam Example', what: 'Arrived', kind: 'Register', detail: '', by: 'Jo Admin' },
     { who: 'Alex Staff', what: 'Start time', kind: 'Shift changes', detail: '09:00 → 08:30 · forgot to clock in', by: 'Jo Admin' },
   ];
   assert.equal(searchRows(rows, '').length, 2);

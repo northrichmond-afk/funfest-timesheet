@@ -73,7 +73,7 @@ const made = [];              // invoices created this session
 
 // ── Tab ───────────────────────────────────────────────────────
 
-/** Admin › Setup › Connections: the WordPress login used by invoices, Attending children and the daily order fetch. */
+/** Admin › Setup › Connections: the WordPress login used by invoices, the Register and the daily order fetch. */
 export function connectionCard(extra = '') {   // extra: the order loading schedule (connections.js)
   const c = conn();
   return `
@@ -101,7 +101,7 @@ export function bindConnectionCard(root, redraw) {
     catch (e) { toast(e.message, 8000); }
   };
   root.querySelector('#connForget').onclick = async () => {
-    if (!window.confirm('Forget the WordPress login on this browser and in the database? Invoices, Attending children and the daily order fetch will stop until it is entered again.')) return; // eslint-disable-line no-alert
+    if (!window.confirm('Forget the WordPress login on this browser and in the database? Invoices, the Register and the daily order fetch will stop until it is entered again.')) return; // eslint-disable-line no-alert
     localStorage.removeItem(LS_CONN_KEY()); await saveConnToDb('', ''); toast('Connection removed'); redraw();
   };
 }

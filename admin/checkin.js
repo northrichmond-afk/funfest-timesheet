@@ -1,4 +1,4 @@
-// QR check-in for Dashboard › Attending children (table child_codes, migrations 046 and 048).
+// QR check-in for Dashboard › Register (table child_codes, migrations 046 and 048).
 //  • One random code per family (the parent's booking email) per club, kept for every booking. The QR holds only
 //    "FFH:<code>", never a name. A parent booking several children has one code for all of them.
 //  • 🔳 Code (on a child's row) shows the family's QR on screen, prints it or emails it to the parent.

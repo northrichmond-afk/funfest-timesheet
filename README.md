@@ -120,9 +120,9 @@ Choose the club (North Richmond or Hounslow), type one or more booking (order) n
 - **Details & files** (per person on the Staff tab): view and edit their details, view/delete/upload documents.
 - **Full staff record (admin only):** *Details & files* shows a summary (login, venue, rate, start date, DBS and Update Service, references received, right to work, last sign-in), certificates uploaded in the app, **every file already in the person's iCloud folder** (open them directly; Chrome/Edge), the person's own details, and an **office record** that only admins see and edit: office check dates and notes, current and previous employment, both referees, and the references/safeguarding answers. **⬇️ PDF** gives everything in one document. Run `supabase/005_staff_office_records.sql` once.
 
-## Today page: shifts, accident forms, attending children
+## Today page: shifts, accident forms, register
 
 - **Staff shifts:** the existing view (who's on shift, planned but not started, staff search).
 - **Accident forms:** staff record accidents in the staff app (**Accident** tab), or admins add them here. At collection, open **✍️ Parent signs**: the parent reads the report, types their name and signs on the screen. Signed forms are locked, and a PDF is filed in iCloud Drive › FunFest › Accidents › *YYYY-MM* (choose the folder once; Chrome/Edge on the Mac).
-- **Attending children:** choose the club and day; children booked on the website that day are listed by All day / AM / PM with age group and activities. **Arrived** and **Departed** record times (and who collected), **👪 Parent** shows the booker's name, phone (tap to call), email and booking numbers. Uses the website connection set up under **Invoices**. Collection passwords will be added once their source is decided.
+- **Register:** choose the club and day; children booked on the website that day are listed by All day / AM / PM with age group and activities. **Arrived** and **Departed** record times (and who collected), **👪 Parent** shows the booker's name, phone (tap to call), email and booking numbers. Uses the website connection set up under **Invoices**. Collection passwords will be added once their source is decided.
 - Database: run `supabase/007_accidents_attendance.sql` once.
