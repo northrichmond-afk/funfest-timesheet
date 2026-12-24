@@ -33,17 +33,17 @@ export const webhookUrl = (orgId, event) => `${SUPABASE_URL}/functions/v1/poncho
 const when = ts => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export async function connectionsHtml() {
+  const { data: rsEarly } = await sb.from('recon_settings').select('*').maybeSingle();   // the order schedule, for the Website connection card
   const [{ data: saved }, { data: events }, sources, { data: rs }, hoDob] = await Promise.all([
     sb.rpc('recon_pp_key_saved'),
     sb.from('pp_events').select('event,reference,received_at').order('received_at', { ascending: false }).limit(5),
-    dataSourcesHtml().catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`),
+    dataSourcesHtml(connectionCard(scheduleForm(rsEarly))).catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`),
     sb.from('recon_settings').select('*').maybeSingle(),
     dobCardHtml().catch(e => `<div class="card msg warn">Head office registers: ${esc(e.message)}</div>`),
   ]);
   return `
     ${sources}
     <h2 style="margin:.2rem 0 .6rem">Connections</h2>
-    ${connectionCard(scheduleForm(rs))}
     ${hoDob}
     <details class="card">
       <summary><b>PonchoPay</b> <span class="small muted">${saved ? 'integration key saved' : 'not set up'}</span></summary>

@@ -92,6 +92,7 @@ export function connectionCard(extra = '') {   // extra: the order loading sched
     </details>`;
 }
 export function bindConnectionCard(root, redraw) {
+  if (!root.querySelector('#invConn')) return;   // not drawn (e.g. Data sources failed to load)
   root.querySelector('#invConn').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));

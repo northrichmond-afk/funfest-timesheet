@@ -262,7 +262,7 @@ export function bookmarklet() {
 
 let sourcesSettings = {};
 /** Admin › Setup › Connections › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
-export async function dataSourcesHtml() {
+export async function dataSourcesHtml(afterOrders = '') {   // afterOrders: the Website connection card, shown under WooCommerce Orders
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
   sourcesSettings = settings || {};
@@ -287,6 +287,7 @@ export async function dataSourcesHtml() {
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
+        ${afterOrders ? `<tr><td colspan="3" style="padding-top:0">${afterOrders}</td></tr>` : ''}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
             Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
