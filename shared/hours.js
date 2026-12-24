@@ -32,6 +32,19 @@ export function localDate(ts, tz = TIMEZONE) {
     .format(new Date(ts));
 }
 
+/** The whole month `n` months from the one `day` ('2026-12-24') is in: { from: '2026-12-01', to: '2026-12-31' }. */
+export function monthRange(day, n = 0) {
+  const [y, m] = day.split('-').map(Number), iso = d => d.toISOString().slice(0, 10);
+  return { from: iso(new Date(Date.UTC(y, m - 1 + n, 1))), to: iso(new Date(Date.UTC(y, m + n, 0))) };
+}
+
+/** What a date range is called: 'December 2026' for a whole month, else '21 Dec 2026 to 24 Dec 2026'. */
+export function rangeLabel(from, to) {
+  const f = (d, o) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+  const m = monthRange(from);
+  return m.from === from && m.to === to ? f(from, { month: 'long', year: 'numeric' }) : [from, to].map(d => f(d, { day: 'numeric', month: 'short', year: 'numeric' })).join(' to ');
+}
+
 export function localTime(ts, tz = TIMEZONE) {
   if (!ts) return '';
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

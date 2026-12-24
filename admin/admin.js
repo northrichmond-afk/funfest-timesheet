@@ -3,8 +3,9 @@ import { ukPostcode, postcodeLatLng } from '../shared/postcode.js';
 import { sb, configured, signOut, registerLogin, rpc, isPasswordRecovery } from '../shared/supabase.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { renderLogin, renderNewPassword } from '../shared/login.js';
+import { allRows } from '../shared/allrows.js';
 import { staffBreakdown } from '../shared/breakdown.js';
-import { calcEntry, explainEntry, plannedHours, rulesFor, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
+import { calcEntry, explainEntry, plannedHours, monthRange, rangeLabel, rulesFor, fmtHours, decimalHours, localDate, localTime, londonDateTime, toCSV, parseHours } from '../shared/hours.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
 import { phoneLabel, phoneByEntry } from '../shared/phone.js';
 import { esc, toast, download, setRoleTitle } from '../shared/ui.js';
@@ -889,36 +890,52 @@ async function tabRota() {
 const payRules = () => ({ ...state.settings, ...breakRules() });
 const payRulesOf = staffId => rulesFor(payRules(), (state.allStaff || []).find(s => s.id === staffId));   // their Deduct lunch break tick
 
-const entryFilter = { from: mondayOf(today()), to: today(), staff: '', site: '', status: '' };
+const entryFilter = { ...monthRange(today()), staff: '', site: '', status: '' };
 const openStaff = new Set();   // Summary by staff: the people whose days are open
 remember('tsOpen', () => [...openStaff], v => v.forEach(id => openStaff.add(id)));
-remember('entries', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
+remember('timesheets', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
 
 async function fetchEntries(f) {
   const [from, to] = rangeTs(f.from, f.to);
-  let q = sb.from('time_entries').select('*, planned_shifts(*)').gte('actual_start', from).lt('actual_start', to).order('actual_start');
-  if (f.staff) q = q.eq('staff_id', f.staff);
-  if (f.site) q = q.eq('site_id', f.site);
-  if (f.status) q = q.eq('status', f.status);
-  const { data, error } = await q; check(error);
-  return forClub(data);
+  return forClub(await allRows(o => {
+    let q = sb.from('time_entries').select('*, planned_shifts(*)', o).gte('actual_start', from).lt('actual_start', to).order('actual_start').order('id');
+    if (f.staff) q = q.eq('staff_id', f.staff);
+    if (f.site) q = q.eq('site_id', f.site);
+    if (f.status) q = q.eq('status', f.status);
+    return q;
+  }));
+}
+// Rows about these shifts, 100 shifts a request (a busy month's ids don't fit in one address)
+async function forEntries(ids, q) {
+  const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => q(ids.slice(i * 100, i * 100 + 100)).then(r => r, () => ({ data: [] }))));
+  return parts.flatMap(r => r.data || []);
+}
+
+// ‹ December 2026 › on Timesheets and the hours report: whole months; From / To can still be any dates
+const monthNav = f => `<div class="monthnav"><button type="button" id="mPrev" title="Month before" aria-label="Month before">‹</button><strong>${rangeLabel(f.from, f.to)}</strong><button type="button" id="mNext" title="Next month" aria-label="Next month">›</button>
+  ${f.from === monthRange(today()).from && f.to === monthRange(today()).to ? '' : '<button type="button" class="small" id="mThis">This month</button>'}</div>`;
+function wireMonthNav(f, set) {
+  document.getElementById('mPrev').onclick = () => set(monthRange(f.from, -1));
+  document.getElementById('mNext').onclick = () => set(monthRange(f.from, 1));
+  document.getElementById('mThis')?.addEventListener('click', () => set(monthRange(today())));
 }
 
 async function tabEntries() {
   const f = entryFilter;
   const entries = await fetchEntries(f);
   const ids = entries.map(e => e.id);
-  const { data: adj } = ids.length ? await sb.from('adjustments').select('time_entry_id').in('time_entry_id', ids) : { data: [] };
-  const edited = new Set((adj || []).map(a => a.time_entry_id));
-  const { data: brkRows } = ids.length ? await sb.from('shift_breaks').select('*').in('time_entry_id', ids) : { data: [] };
-  const breaksOf = byEntry(brkRows);
-  const { data: phRows } = ids.length ? await sb.from('phone_events').select('*').in('time_entry_id', ids).then(r => r, () => ({ data: [] })) : { data: [] };
-  const phoneOf = phoneByEntry(phRows);
+  const [adj, brkRows, phRows] = await Promise.all([
+    forEntries(ids, x => sb.from('adjustments').select('time_entry_id').in('time_entry_id', x)),
+    forEntries(ids, x => sb.from('shift_breaks').select('*').in('time_entry_id', x)),
+    forEntries(ids, x => sb.from('phone_events').select('*').in('time_entry_id', x)),
+  ]);
+  const edited = new Set(adj.map(a => a.time_entry_id)), breaksOf = byEntry(brkRows), phoneOf = phoneByEntry(phRows);
   if (f.staff) openStaff.add(f.staff);   // one person picked: their shifts are open
   const sum = await timesheetSummary(f, entries, { breaksOf, phoneOf, edited });   // each person's hours, with their shifts underneath
 
   view.innerHTML = `
     <div class="card">
+      ${monthNav(f)}
       <div class="toolbar">
         <label>From<input type="date" id="from" value="${f.from}"></label>
         <label>To<input type="date" id="to" value="${f.to}"></label>
@@ -930,19 +947,13 @@ async function tabEntries() {
         <button class="primary" id="add">+ Add manual entry</button>
         <button id="tsCsv" ${entries.length ? '' : 'disabled'}>⬇ Export CSV</button>
       </div>
-      <div class="toolbar small" style="margin-top:.4rem"><button id="thisw" class="small">This week</button><button id="lastw" class="small">Last week</button><button id="thism" class="small">This month</button></div>
     </div>
     ${sum.html}`;
 
   const $ = id => document.getElementById(id);
   const refilter = () => { Object.assign(f, { from: $('from').value, to: $('to').value, staff: $('fs').value, site: $('fv').value, status: $('fst').value }); tabEntries(); };
   ['from', 'to', 'fs', 'fv', 'fst'].forEach(id => $(id).onchange = refilter);
-  const setRange = (from, to) => { Object.assign(f, { from, to }); tabEntries(); };
-  $('thisw').onclick = () => setRange(mondayOf(today()), addDays(mondayOf(today()), 6));
-  $('lastw').onclick = () => setRange(addDays(mondayOf(today()), -7), addDays(mondayOf(today()), -1));
-  $('thism').onclick = () => { const t = today(); const first = t.slice(0, 8) + '01';
-    const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
-    setRange(first, addDays(next.toISOString().slice(0, 10), -1)); };
+  wireMonthNav(f, r => { Object.assign(f, r); tabEntries(); });
   sum.bind(tabEntries);
   $('add').onclick = () => addEntry();
   view.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editEntry(entries.find(e => e.id === b.dataset.edit), tabEntries));
@@ -1166,8 +1177,8 @@ async function tabRequests() {
 
 // ── Reports ──────────────────────────────────────────────────
 
-const repFilter = { from: addDays(mondayOf(today()), -7), to: addDays(mondayOf(today()), -1), site: '' };
-remember('hoursReport', () => repFilter, v => Object.assign(repFilter, v), { daily: true });
+const repFilter = { ...monthRange(today()), site: '' };   // timesheets are done by the month
+remember('hoursMonths', () => repFilter, v => Object.assign(repFilter, v), { daily: true });
 
 // ── Reports (sub-tabs: Missing Staff Info, Children by Year Group) ───────────────
 
@@ -1278,7 +1289,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   const isLocked = (locks || []).some(l => l.period_start <= f.from && l.period_end >= f.to);
 
   const by = {};
-  const get = id => (by[id] ??= { id, shifts: 0, planned: 0, paid: 0, late: 0, early: 0, flagged: 0, open: 0, unapproved: 0 });
+  const get = id => (by[id] ??= { id, shifts: 0, planned: 0, paid: 0, late: 0, early: 0, flagged: 0, open: 0, unapproved: 0, coming: 0 });
   const detail = [];
   for (const e of entries) {
     const c = calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id));
@@ -1295,6 +1306,9 @@ async function timesheetSummary(f, entries, shifts = null) {
     get(p.staff_id).planned += plannedHours(p, payRulesOf(p.staff_id)).mins;   // same break rule as Paid
   }
   const days = staffBreakdown(entries, plans, payRulesOf, today());   // each person's days (shared/breakdown.js)
+  // Rota hours still to come this month are in Planned, but Variance compares Paid with the rota so far
+  for (const [id, ls] of Object.entries(days)) get(id).coming = ls.filter(l => l.state === 'coming').reduce((a, l) => a + l.plannedMins, 0);
+  const soFar = r => r.planned - r.coming;
   // Planned shifts with no clock-in at all
   const noShows = Object.values(days).flat().filter(l => l.state === 'missed').map(l => l.plan).sort((a, b) => a.shift_date.localeCompare(b.shift_date));
 
@@ -1343,14 +1357,14 @@ async function timesheetSummary(f, entries, shifts = null) {
         <div class="stat"><div class="v">£${(totPay + totHoliday).toFixed(2)}</div><div class="k">Total pay</div></div>` : ''}
     </div>
     <div class="card">
-      <h2>Summary by staff</h2>
+      <h2>Summary by staff: ${rangeLabel(f.from, f.to)}</h2>
       ${rows.length ? `<p class="small muted">Click a person to see ${shifts ? 'and change their shifts' : 'the days that make up their total'}. <button type="button" class="small" id="tsAll"></button>${
         shifts && entries.some(e => e.status !== 'approved' && e.actual_end) ? ' <button type="button" class="small" id="okAll">Approve all closed shifts shown</button>' : ''}</p>` : ''}
       <div class="table-wrap"><table>
         <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
-        ${rows.map(r => `<tr class="ts-staff${r.planned && r.paid > r.planned ? ' over-planned" title="Paid hours are more than the planned (rota) hours. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}</td>
+        ${rows.map(r => `<tr class="ts-staff${soFar(r) && r.paid > soFar(r) ? ' over-planned" title="Paid hours are more than the planned (rota) hours so far. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}${r.coming ? `<div class="small muted">${fmtHours(r.coming)} to come</div>` : ''}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
-          <td class="num">${r.planned ? fmtHours(r.paid - r.planned) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
+          <td class="num">${soFar(r) ? fmtHours(r.paid - soFar(r)) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
           <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
           ${totPay ? `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) : ''}</td>
             <td class="num">${rate(r.id) ? (state.staff.find(x => x.id === r.id)?.on_payroll === false ? '<span class="muted small">not on payroll</span>' : '£' + holiday(r.id).toFixed(2)) : ''}</td>
@@ -1378,9 +1392,10 @@ async function timesheetSummary(f, entries, shifts = null) {
     </div>
     <div class="card"${state.limited ? ' hidden' : ''}>
       <h2>Lock pay period</h2>
-      ${isLocked ? `<p class="msg ok">🔒 ${f.from} to ${f.to} is locked. Times can't be changed.</p>`
+      ${isLocked ? `<p class="msg ok">🔒 ${rangeLabel(f.from, f.to)} is locked. Times can't be changed.</p>`
         : `<p class="muted">After payroll, lock this period so nobody can change its times or rota.</p>
-           <button class="primary" id="lock" ${rows.some(r => r.unapproved) ? 'disabled title="Approve all entries first"' : ''}>Lock ${f.from} to ${f.to}</button>
+           <button class="primary" id="lock" ${f.to > today() ? 'disabled title="These dates aren’t over yet"' : rows.some(r => r.unapproved) ? 'disabled title="Approve all entries first"' : ''}>Lock ${rangeLabel(f.from, f.to)}</button>
+           ${f.to > today() ? '<p class="small muted">These dates aren’t over yet. Lock them once they are, or set <b>To</b> to today or earlier.</p>' : ''}
            ${rows.some(r => r.unapproved) ? '<p class="small muted">Approve every shift above before locking.</p>' : ''}`}
     </div>`;
   const bind = rerender => {
@@ -1399,11 +1414,11 @@ async function timesheetSummary(f, entries, shifts = null) {
   label();
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
-    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay'],
+    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay', 'Planned hours still to come'],
     ...rows.map(r => { const s = state.staff.find(x => x.id === r.id) || {};
-      return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), r.planned ? decimalHours(r.paid - r.planned) : '',
+      return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), soFar(r) ? decimalHours(r.paid - soFar(r)) : '',
               r.late, r.early, s.hourly_rate ?? '', s.hourly_rate ? pay(r.id).toFixed(2) : '',
-              s.on_payroll === false ? 'No' : 'Yes', s.hourly_rate ? holiday(r.id).toFixed(2) : '', s.hourly_rate ? (pay(r.id) + holiday(r.id)).toFixed(2) : '']; }),
+              s.on_payroll === false ? 'No' : 'Yes', s.hourly_rate ? holiday(r.id).toFixed(2) : '', s.hourly_rate ? (pay(r.id) + holiday(r.id)).toFixed(2) : '', r.coming ? decimalHours(r.coming) : '']; }),
   ]));
   $('csvDet').onclick = () => download(`${fileBrand()}-shifts-${f.from}-to-${f.to}.csv`, toCSV([
     ['Date', 'Staff', 'Email', 'Venue', 'Planned start', 'Planned end', 'Break mins', 'Actual start', 'Actual end', 'Paid hours', 'Status', 'Source', 'Notes'],
@@ -1412,7 +1427,7 @@ async function timesheetSummary(f, entries, shifts = null) {
               c.breakMins, localTime(e.actual_start), localTime(e.actual_end), c.open ? '' : decimalHours(c.paidMins), e.status, e.source, e.flag_reason ?? '']; }),
   ]));
   if ($('lock')) $('lock').onclick = async () => {
-    if (!confirmBox(`Lock ${f.from} to ${f.to}? Times in this period can no longer be edited.`)) return;
+    if (!confirmBox(`Lock ${rangeLabel(f.from, f.to)}? Times in this period can no longer be edited.`)) return;
     const { error } = await sb.from('locked_periods').insert({ period_start: f.from, period_end: f.to, locked_by: state.me.id });
     if (error) toast(error.message); else { toast('Period locked'); rerender(); }
   };
@@ -1426,11 +1441,11 @@ async function reportTimesheets() {   // Managers / Deputies (limited mode): Rep
   const sum = await timesheetSummary(f, entries);
   view.innerHTML = `${reportTabsHTML()}
     <div class="card">
+      ${monthNav(f)}
       <div class="toolbar">
         <label>From<input type="date" id="from" value="${f.from}"></label>
         <label>To<input type="date" id="to" value="${f.to}"></label>
         <label>Venue<select id="fv">${siteOptions(f.site, true)}</select></label>
-        <button id="thisw">This week</button><button id="lastw">Last week</button><button id="thism">This month</button>
       </div>
     </div>
     ${sum.html}`;
@@ -1440,11 +1455,7 @@ async function reportTimesheets() {   // Managers / Deputies (limited mode): Rep
   $('from').onchange = () => set($('from').value, f.to);
   $('to').onchange = () => set(f.from, $('to').value);
   $('fv').onchange = () => { f.site = $('fv').value; reportTimesheets(); };
-  $('thisw').onclick = () => set(mondayOf(today()), addDays(mondayOf(today()), 6));
-  $('lastw').onclick = () => set(addDays(mondayOf(today()), -7), addDays(mondayOf(today()), -1));
-  $('thism').onclick = () => { const t = today(); const first = t.slice(0, 8) + '01';
-    const next = new Date(first + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
-    set(first, addDays(next.toISOString().slice(0, 10), -1)); };
+  wireMonthNav(f, r => set(r.from, r.to));
   sum.bind(reportTimesheets);
 }
 

@@ -31,7 +31,7 @@ main { max-width: 1400px; }
 .hub-top { flex: 1 0 100%; display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: 1.05rem; }
 @media (max-width: 640px) { .hub-tabs { gap: .3rem; } .hub-tabs button { padding: .35rem .55rem; font-size: .82rem; min-height: 0; } }
 .hub-tabs ~ div .own-close { display: none; }   /* Details & files has its own Close when opened elsewhere */
-@media print { .subtabs { display: none !important; } }
+@media print { .subtabs, .monthnav { display: none !important; } }
 button.stat { border: 1px solid var(--line); font: inherit; color: inherit; }
 button.stat.active { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink) inset; }
 
@@ -142,6 +142,9 @@ tr.ds-subrow > td { border-top: none; padding-top: 0; }
 
 /* Timesheets summary: paid more than planned */
 tr.over-planned > td { background: #fee2e2; }
+.monthnav { display: flex; align-items: center; gap: .5rem; margin-bottom: .7rem; }
+.monthnav strong { min-width: 9.5rem; text-align: center; font-size: 1.1rem; }
+.monthnav > button:not(.small) { padding: .35rem .8rem; font-size: 1.1rem; line-height: 1; }
 tr.ts-staff { cursor: pointer; }
 tr.ts-staff > td:first-child, tr.ts-days td:not(:last-child) { white-space: nowrap; }
 tr.ts-staff:hover > td:first-child { text-decoration: underline; }

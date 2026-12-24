@@ -166,3 +166,16 @@ test('Deduct lunch break unticked: no break off the hours worked or the rota, ev
   for (const who of [{ deduct_break: true }, {}, undefined]) assert.equal(calcEntry(e, null, rulesFor(base, who)).paidMins, 570);   // ticked, or not loaded: as before
   assert.equal(base.no_break, undefined);
 });
+
+test('whole months, a month at a time', async () => {
+  const { monthRange, rangeLabel } = await import('../shared/hours.js');
+  assert.deepEqual(monthRange('2026-12-24'), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(monthRange('2026-12-31', 1), { from: '2027-01-01', to: '2027-01-31' });
+  assert.deepEqual(monthRange('2027-01-31', 1), { from: '2027-02-01', to: '2027-02-28' });
+  assert.deepEqual(monthRange('2027-01-15', -1), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(monthRange('2028-02-10'), { from: '2028-02-01', to: '2028-02-29' });
+  assert.deepEqual(monthRange('2026-03-29', 1), { from: '2026-04-01', to: '2026-04-30' });   // the clocks change
+  assert.equal(rangeLabel('2026-12-01', '2026-12-31'), 'December 2026');
+  assert.equal(rangeLabel('2026-12-21', '2026-12-24'), '21 Dec 2026 to 24 Dec 2026');
+  assert.equal(rangeLabel('2026-11-01', '2026-12-31'), '1 Nov 2026 to 31 Dec 2026');
+});
