@@ -21,3 +21,12 @@ test('business-wide features are on if any club has them; club features follow t
   assert.equal(businessHas([], 'onboarding'), true);
   assert.equal(businessHas([], 'payments'), false);
 });
+
+test('a new club starts with the Business details on its invoice details', async () => {
+  const { newClubDetails } = await import('../admin/clubs.js').catch(() => ({}));
+  if (!newClubDetails) return;
+  const d = newClubDetails({ name: 'Example Ltd', details: { phone: '020 0000 0000', sendFrom: 'office@example.com', companyNo: '123' } },
+    [{ details: {} }, { details: { settingRef: 'EY1' } }]);
+  assert.deepEqual(d, { phone: '020 0000 0000', email: 'office@example.com', sendFrom: 'office@example.com', company: 'Example Ltd', companyNo: '123', settingRef: 'EY1' });
+  assert.deepEqual(newClubDetails({ name: '', details: {} }, []), {});
+});

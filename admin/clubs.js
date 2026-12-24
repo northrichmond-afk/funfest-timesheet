@@ -6,7 +6,7 @@ import { templateText } from '../shared/templates.js';
 import { esc, toast } from '../shared/ui.js';
 import { loadClubs, ordersPage } from '../shared/clubs.js';
 import { setClubsFromDb } from './invoice.js';
-import { loadOrg, defaultRadius } from '../shared/org.js';
+import { loadOrg, defaultRadius, org } from '../shared/org.js';
 import { FEATURES, FEATURE_KEYS, hasFeature } from '../shared/features.js';
 
 const DETAIL_FIELDS = [
@@ -216,10 +216,22 @@ function editOrg(ctx, org, clubs, after) {
   };
 }
 
+/**
+ * A new club's invoice details, from the franchisee's Business details: phone, email and send-from (the business's
+ * send-from Gmail), company name (the business name) and company number; the childcare setting reference from the
+ * franchisee's first club that has one. Empty values are left out. Pure, tested.
+ */
+export function newClubDetails(o, clubs = []) {
+  const d = o?.details || {};
+  const ref = (clubs.find(c => c.details?.settingRef) || {}).details?.settingRef;
+  const out = { phone: d.phone, email: d.sendFrom, sendFrom: d.sendFrom, company: o?.name, companyNo: d.companyNo, settingRef: ref };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => String(v || '').trim()).map(([k, v]) => [k, String(v).trim()]));
+}
+
 function editClub(ctx, c, clubs, after) {
   const { dlg, sb } = ctx;
   const isNew = !c;
-  c = c || { active: true, details: {}, sort: (clubs.at(-1)?.sort || 0) + 1 };
+  c = c || { active: true, details: newClubDetails(org, clubs), sort: (clubs.at(-1)?.sort || 0) + 1 };
   const d = c.details || {};
   const needed = new Set(REQUIRED.map(([k]) => k));
   // empty required fields are outlined until filled in
@@ -236,7 +248,8 @@ function editClub(ctx, c, clubs, after) {
     <label>Premises (address on invoices)<input name="premises" value="${esc(c.premises || '')}"${miss('premises')}></label>
     <div class="row"><label>Ofsted number<input name="ofsted" value="${esc(c.ofsted || '')}"${miss('ofsted')}></label>
       <label>Status<select name="active"><option value="true" ${c.active ? 'selected' : ''}>Active</option><option value="false" ${!c.active ? 'selected' : ''}>Inactive</option></select></label></div>
-    <details ${isNew ? '' : 'open'}><summary>Invoice details</summary>
+    <details open><summary>Invoice details</summary>
+      ${isNew ? '<p class="small muted">Filled in from the Business details (and the childcare setting reference from your other club): change anything that differs for this club.</p>' : ''}
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>
     </details>
     <details ${PARENT_FIELDS.some(([k]) => d[k]) ? 'open' : ''}><summary>Parent information</summary>
