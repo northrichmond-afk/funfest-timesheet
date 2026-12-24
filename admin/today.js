@@ -42,7 +42,8 @@ export async function accidentsPane(box, ctx) {
     return;
   }
   const today = isoDay();
-  const row = (a, signedList) => `<tr>
+  // Double-click a form to view it (View has Parent signs, Edit, Office use, PDF and Email parent)
+  const row = (a, signedList) => `<tr class="acc-row" data-acc="${a.id}" title="Double-click to view this form">
     <td><strong>${esc(a.child_name)}</strong>${a.child_age_group ? `<div class="small muted">${esc(a.child_age_group)}</div>` : ''}</td>
     <td class="small">${esc(clubLabel(a.club))}</td>
     <td class="small">${fmtWhen(a.occurred_at)}${isoDay(new Date(a.occurred_at)) !== today && !signedList ? ' <span class="pill warn">not today</span>' : ''}</td>
@@ -51,8 +52,7 @@ export async function accidentsPane(box, ctx) {
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>
       <td class="small">${a.pdf_synced_at ? '✅ ' + esc(a.pdf_path || '') : '<span class="pill info">Not filed yet</span>'}</td>` : ''}
     <td><div class="actions">
-      <button data-aview="${a.id}">👁 View</button><button data-amail="${a.id}" title="Email this form to the parent, with the PDF attached">📧 Email parent</button>
-      ${signedList ? `<button data-pdf="${a.id}">PDF</button><button data-sedit="${a.id}" title="Correct the form (the parent's signature stays; the change is recorded)">Edit</button><button data-office="${a.id}" title="Manager signature, Ofsted / RIDDOR, action taken">${a.manager_signature ? '✅ ' : ''}Office use</button>` : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button><button data-aedit="${a.id}">Edit</button>`}
+      ${signedList ? '' : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button>`}
     </div></td></tr>`;
   const root = canPick() ? await getAccRoot() : null;
   const toFile = (signed || []).filter(a => !a.pdf_synced_at).length;
@@ -79,16 +79,12 @@ export async function accidentsPane(box, ctx) {
     </div>`;
   const again = () => accidentsPane(box, ctx);
   box.querySelector('#accAdd').onclick = () => editAccident(ctx, null, again);
-  box.querySelectorAll('[data-aedit]').forEach(b => b.onclick = () => editAccident(ctx, unsigned.find(a => a.id === b.dataset.aedit), again));
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
-  box.querySelectorAll('[data-aview]').forEach(b => b.onclick = () => viewAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.aview), again));
-  box.querySelectorAll('[data-office]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.office), again));
-  box.querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => editAccident(ctx, signed.find(a => a.id === b.dataset.sedit), again, { full: true }));
-  box.querySelectorAll('[data-amail]').forEach(b => b.onclick = () => emailAccident(ctx, [...(unsigned || []), ...(signed || [])].find(a => a.id === b.dataset.amail)));
-  box.querySelectorAll('[data-pdf]').forEach(b => b.onclick = async () => {
-    const a = signed.find(x => x.id === b.dataset.pdf);
-    const doc = await accidentPdf(a, ctx);
-    window.open(doc.output('bloburl'), '_blank');
+  const all = [...(unsigned || []), ...(signed || [])];
+  box.querySelectorAll('tr.acc-row').forEach(tr => tr.ondblclick = (e) => {
+    if (e.target.closest('button, a, input, select')) return;
+    window.getSelection()?.removeAllRanges();
+    viewAccident(ctx, all.find(a => a.id === tr.dataset.acc), again);
   });
   box.querySelector('#accFolder')?.addEventListener('click', async () => { if (await pickAccRoot()) again(); });
   box.querySelector('#accFile')?.addEventListener('click', async () => { await fileSigned(ctx, true); again(); });
@@ -306,7 +302,7 @@ function viewAccident(ctx, a, done) {
       ${sig('Manager', a.manager_name, a.manager_signature, a.manager_signed_at)}` : ''}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
       ${signed ? '<button type="button" id="avSEdit">Edit</button><button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
-      <button type="button" id="avPdf">🖨 PDF</button><button value="close">Close</button></div>
+      <button type="button" id="avPdf">🖨 PDF</button><button type="button" id="avMail" title="Email this form to the parent, with the PDF attached">📧 Email parent</button><button value="close">Close</button></div>
   </form>`;
   dlg.style.maxWidth = '760px';
   dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true });
@@ -315,6 +311,7 @@ function viewAccident(ctx, a, done) {
   dlg.querySelector('#avEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avOffice')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avSEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done, { full: true }); });
+  dlg.querySelector('#avMail').onclick = () => { dlg.close(); emailAccident(ctx, a); };
   dlg.querySelector('#avPdf').onclick = async () => { const doc = await accidentPdf(a, ctx); window.open(doc.output('bloburl'), '_blank'); };
 }
 

@@ -140,3 +140,6 @@ tr.over-planned > td { background: #fee2e2; }
 /* Employees list: double-click a person to open them */
 tr.staff-row { cursor: pointer; user-select: none; }
 tr.staff-row:hover td { background: #f5f3ff; }
+/* Accident forms: double-click a form to view it */
+tr.acc-row { cursor: pointer; user-select: none; }
+tr.acc-row:hover td { background: #f5f3ff; }
