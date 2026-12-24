@@ -5,6 +5,7 @@ nav button.active { background: var(--purple); color: #fff; }
 .navmenu .submenu { display: none; position: absolute; top: 100%; left: 0; min-width: 11rem; background: #fff; border: 1px solid var(--line); border-radius: var(--radius, 8px); box-shadow: 0 6px 18px rgba(0,0,0,.12); padding: .3rem; z-index: 20; flex-direction: column; gap: .15rem; }
 .navmenu .submenu button, .navmenu .submenu a.btn { display: block; width: 100%; text-align: left; white-space: nowrap; }
 .navmenu:hover .submenu, .navmenu.open .submenu, .navmenu:focus-within .submenu { display: flex; }
+.navmenu.shut .submenu { display: none !important; }   /* just picked a page: closed until the mouse leaves */
 .navmenu .navtop.active { background: var(--purple); color: #fff; }
 .rota td { padding: .25rem; min-width: 118px; }
 .rota td.name { min-width: 150px; font-weight: 600; }

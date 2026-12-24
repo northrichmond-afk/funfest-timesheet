@@ -204,12 +204,18 @@ async function boot() {
   if (!state.limited) statusBtn.classList.remove('hidden');
   statusBtn.onclick = () => { closeAdminMenu(); statusBtn.blur(); go('status'); };
   if (!state.limited) { loadStatusColour(sb); setInterval(() => loadStatusColour(sb), 15 * 60000); }   // red / green ● Status
-  document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => { closeAdminMenu(); b.blur(); go(b.dataset.tab); });
+  document.querySelectorAll('#nav button[data-tab]').forEach(b => b.onclick = () => {
+    closeAdminMenu(); b.blur();
+    b.closest('.navmenu')?.classList.add('shut');   // the mouse is still over the menu: keep it shut until it leaves
+    go(b.dataset.tab);
+  });
   // Admin and Info menus: open on hover (mouse) or tap (touch)
   const menus = [...document.querySelectorAll('#nav .navmenu')];
   menus.forEach(menu => {
     const top = menu.querySelector('.navtop');
+    menu.addEventListener('mouseleave', () => menu.classList.remove('shut'));
     top.onclick = (e) => {
+      menu.classList.remove('shut');
       e.stopPropagation();
       const open = !menu.classList.contains('open');
       closeAdminMenu();
