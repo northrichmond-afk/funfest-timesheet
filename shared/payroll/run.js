@@ -11,6 +11,10 @@ export const YTD_LABELS = { pay: 'Taxable pay', tax: 'Tax', niPay: 'Pay for NI',
 export const zero = () => Object.fromEntries(YTD_KEYS.map(k => [k, 0]));
 export const add = (a, b) => Object.fromEntries(YTD_KEYS.map(k => [k, (+a?.[k] || 0) + (+b?.[k] || 0)]));
 
+const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+/** The minimum wage for someone's age on a day (rates change on 1 April), or 0 when that year's rates aren't in the app. */
+const minWageOn = (dob, day) => { const y = +day.slice(0, 4) - (day.slice(5) < '04-01' ? 1 : 0); return RATES[y] ? minimumWage(ageOn(dob, day), y) : 0; };
+
 /** A person's figures from approved runs: { ytd: this tax year (with their opening figures), month: earlier in the same tax month }. */
 export function soFar(staffId, runs, opening, year, month, ignoreRun = null) {
   let ytd = add(zero(), opening), inMonth = zero();
@@ -39,7 +43,7 @@ export function hoursOf(entries, paidMins, clubOf = () => null) {
  * hours: hoursOf(); change: { extras: [{ label, amount (£), type: 'pay' | 'expense' | 'deduct' }] }; past: soFar(); settings: { holidayRate, pension… }.
  * Problems stop the run being approved; warnings are to check.
  */
-export function payLine({ person, hours, change = {}, past, settings = {}, payDate, hoursTo }) {
+export function payLine({ person, hours, change = {}, past, settings = {}, payDate, hoursFrom, hoursTo }) {
   const d = person.payroll || {}, year = taxYearOf(payDate), month = taxMonthOf(payDate), problems = [], warnings = [], items = [];
   const salaried = d.pay_type === 'salary', rate = +person.hourly_rate || 0;
   if (!RATES[year]) problems.push(`the ${year}/${String(year + 1).slice(2)} tax rates aren’t in the app yet`);
@@ -63,8 +67,13 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
   const age = ageOn(person.date_of_birth, payDate);
   if (age == null) warnings.push('no date of birth: minimum wage and pension age not checked');
   if (age != null && RATES[year]) {
-    const min = minimumWage(ageOn(person.date_of_birth, hoursTo || payDate), year);
-    if (!salaried && hours.mins && rate && rate < min) warnings.push(`£${rate.toFixed(2)} an hour is below the minimum wage for their age (£${min.toFixed(2)})`);
+    // Minimum wage: by their age, and the rates in force, on the FIRST day of the pay period (National Minimum Wage Regulations
+    // 2015, reg. 4B). A birthday or a new rate during it counts from the next period, so that gets a warning of its own.
+    if (!salaried && hours.mins && rate) {
+      const min = minWageOn(person.date_of_birth, hoursFrom || payDate), after = hoursTo && plus(hoursTo, 1), next = after ? minWageOn(person.date_of_birth, after) : 0;
+      if (rate < min) warnings.push(`£${rate.toFixed(2)} an hour is below the minimum wage for their age (£${min.toFixed(2)})`);
+      else if (rate < next) warnings.push(`needs at least £${next.toFixed(2)} an hour from ${after.split('-').reverse().join('/')}: the minimum wage for their age`);
+    }
     if (d.ni_letter === 'M' && age >= 21) problems.push('NI letter M is for under 21s');
     if (d.ni_letter === 'A' && age < 21) warnings.push('under 21: the NI letter is usually M');
     if (!d.in_pension && age >= 22 && age < 66 && gross >= Math.round(RATES[year].pension.trigger * 100 / 12)) warnings.push('earns enough to be put into the pension this month');
@@ -109,7 +118,7 @@ export function buildRun({ people, entries, paidMins, clubOf, runs, opening, set
     if (p.on_payroll === false) { if (hours.mins) none.push({ ...p, why: 'not on payroll', mins: hours.mins }); continue; }
     if (!pays) continue;
     if (change.out) { left.push(p); continue; }
-    lines.push(payLine({ person: p, hours, change, past: soFar(p.id, runs, opening.find(o => o.staff_id === p.id && o.tax_year === year)?.figures, year, month, run.id), settings, payDate: run.pay_date, hoursTo: run.hours_to }));
+    lines.push(payLine({ person: p, hours, change, past: soFar(p.id, runs, opening.find(o => o.staff_id === p.id && o.tax_year === year)?.figures, year, month, run.id), settings, payDate: run.pay_date, hoursFrom: run.hours_from, hoursTo: run.hours_to }));
   }
   return { lines, left, none, totals: totalsOf(lines) };
 }
@@ -147,7 +156,6 @@ export function hmrcMonths(runs, payments, year, allowance = {}) {
 /** The dates a new run starts with: next month after the last approved one, and hours from the day after its hours ended. */
 export function nextRunDates(runs, today, payDay = 'last') {
   const last = runs.filter(r => r.status === 'approved').sort((a, b) => a.pay_date.localeCompare(b.pay_date)).at(-1);
-  const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   let [y, m] = (last ? last.pay_date : today).split('-').map(Number); if (last) { m++; if (m > 12) { m = 1; y++; } }
   const end = new Date(Date.UTC(y, m, 0)).getUTCDate(), day = payDay === 'last' ? end : Math.min(end, Math.max(1, +payDay || end)), mm = String(m).padStart(2, '0');
   const from = last ? plus(last.hours_to, 1) : `${y}-${mm}-01`, monthEnd = `${y}-${mm}-${end}`;
