@@ -112,3 +112,9 @@ test('the next period’s minimum wage: no warning once the rise is entered', ()
   assert.equal(w([]).length, 1); assert.deepEqual(w([{ from: '2027-01-01', rate: 12.71 }]), []);
   assert.equal(w([{ from: '2027-01-01', rate: 12 }]).length, 1); assert.equal(w([{ from: '2027-02-01', rate: 12.71 }]).length, 1);   // not enough, or too late
 });
+test('someone left out of Timesheets has no hours in a pay run, but a salary or extras still count', () => {
+  const e = { staff_id: 'p', actual_start: '2026-12-21T09:00:00Z', actual_end: 'x', status: 'approved' }, opts = (p, changes = {}) => buildRun({ people: [p], entries: [e], paidMins: () => 600, runs: [], opening: [], settings: {}, run: { id: 'r', pay_date: '2026-12-31', hours_from: '2026-12-01', hours_to: '2026-12-31', changes } });
+  assert.equal(opts(person()).lines.length, 1); assert.equal(opts(person({ no_timesheet: true })).lines.length, 0); assert.equal(opts(person({ no_timesheet: true, on_payroll: false })).none.length, 0);
+  assert.equal(opts(person({ no_timesheet: true }, { pay_type: 'salary', monthly_salary: 500 })).totals.gross, 50000);
+  assert.equal(opts(person({ no_timesheet: true }), { p: { extras: [{ label: 'Bonus', amount: 20, type: 'pay' }] } }).totals.gross, 2000);
+});
