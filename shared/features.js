@@ -16,6 +16,7 @@ export const FEATURES = [
   ['payments', 'Payments', 'Payments reconciliation, PonchoPay, bank statements, AutoPay, credits', 'club', false],
   ['invoices', 'Invoices', 'Invoices from website orders', 'club', false],
   ['pnl', 'P&L', 'Profit and loss for the club', 'club', false],
+  ['payroll', 'Payroll', 'The Payroll menu: practice pay runs, what’s owed to HMRC, and each person’s payroll details (whole business)', 'business', false],
 ];
 export const FEATURE_KEYS = FEATURES.map(f => f[0]);
 export const DEFAULT_FEATURES = FEATURES.filter(f => f[4]).map(f => f[0]);
@@ -32,6 +33,6 @@ export function featureOn(key, club, clubs = []) {
 }
 
 /** Admin pages and the feature each needs (pages not listed are always there). */
-export const TAB_FEATURE = { entries: 'timesheets', requests: 'timesheets', reports: 'timesheets', invoices: 'invoices', payments: 'payments', pnl: 'pnl' };
+export const TAB_FEATURE = { entries: 'timesheets', requests: 'timesheets', reports: 'timesheets', invoices: 'invoices', payments: 'payments', pnl: 'pnl', payroll: 'payroll' };
 /** Dashboard sub-tabs and the feature each needs. */
 export const TODAY_FEATURE = { shifts: 'timesheets', rota: 'rota', children: 'children', accidents: 'accidents', activities: 'activities', send: 'children' };

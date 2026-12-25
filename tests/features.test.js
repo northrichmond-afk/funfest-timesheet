@@ -9,7 +9,7 @@ test('a club with no list has every feature; a list limits it', () => {
 });
 test('new franchisees start with timesheets, rota, children register and onboarding, not payments', () => {
   for (const k of ['timesheets', 'rota', 'children', 'onboarding']) assert.ok(DEFAULT_FEATURES.includes(k), k);
-  for (const k of ['payments', 'invoices', 'pnl']) assert.ok(!DEFAULT_FEATURES.includes(k), k);
+  for (const k of ['payments', 'invoices', 'pnl', 'payroll']) assert.ok(!DEFAULT_FEATURES.includes(k), k);
   assert.equal(new Set(FEATURE_KEYS).size, FEATURE_KEYS.length);
 });
 test('business-wide features are on if any club has them; club features follow the club picked', () => {
