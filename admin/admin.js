@@ -1398,7 +1398,7 @@ async function timesheetSummary(f, entries, shifts = null) {
       ${!f.staff && out.length ? `<p class="small muted">Left out of Timesheets: ${out.map(s => esc(s.name)).join(', ')}.${shifts ? ' Pick them under Staff to see their shifts.' : ''}</p>` : ''}
       ${rows.length ? `<p class="small muted">Click a person to see ${shifts ? 'and change their shifts' : 'the days that make up their total'}. <button type="button" class="small" id="tsAll"></button>${
         shifts && entries.some(e => e.status !== 'approved' && e.actual_end) ? ' <button type="button" class="small" id="okAll">Approve all closed shifts shown</button>' : ''}</p>` : ''}
-      ${offPay.length ? `<h3>On payroll</h3>${onPay.length ? table(onPay) : '<p class="muted">Nobody on payroll for these dates.</p>'}<h3>Not on payroll</h3>${table(offPay)}` : table(onPay)}
+      ${offPay.length ? `<h3>On payroll</h3>${onPay.length ? table(onPay) : '<p class="muted">Nobody on payroll for these dates.</p>'}<h3 style="margin-top:1.6rem">Not on payroll</h3>${table(offPay)}` : table(onPay)}
       <p class="row" style="max-width:640px">
         <button id="csvSum">Download summary (CSV)</button>
         <button id="csvDet">Download all shifts (CSV)</button>
