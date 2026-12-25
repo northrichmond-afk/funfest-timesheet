@@ -116,7 +116,7 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
 export function buildRun({ people, entries, paidMins, clubOf, runs, opening, settings, run }) {
   const year = taxYearOf(run.pay_date), month = taxMonthOf(run.pay_date), lines = [], left = [], none = [];
   for (const p of people) {
-    const change = run.changes?.[p.id] || {}, hours = hoursOf(entries.filter(e => e.staff_id === p.id), paidMins, clubOf);
+    const change = run.changes?.[p.id] || {}, hours = hoursOf(p.no_timesheet ? [] : entries.filter(e => e.staff_id === p.id), paidMins, clubOf);   // Leave out of Timesheets: no hours here either
     const pays = hours.mins || hours.open || (change.extras || []).some(x => +x.amount) || (p.payroll?.pay_type === 'salary' && ['active', 'invited'].includes(p.status) && !(p.payroll.leaving_date && p.payroll.leaving_date < run.hours_from));
     if (p.on_payroll === false) { if (hours.mins) none.push({ ...p, why: 'not on payroll', mins: hours.mins }); continue; }
     if (!pays) continue;

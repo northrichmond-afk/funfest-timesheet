@@ -901,15 +901,18 @@ const openStaff = new Set();   // Summary by staff: the people whose days are op
 remember('tsOpen', () => [...openStaff], v => v.forEach(id => openStaff.add(id)));
 remember('timesheets', () => entryFilter, v => Object.assign(entryFilter, v), { daily: true });
 
+// People ticked "Leave out of Timesheets" (Employees › Admin): not on the summary or in its totals, unless picked in the Staff filter
+const leftOut = id => !!state.staff.find(s => s.id === id)?.no_timesheet;
 async function fetchEntries(f) {
   const [from, to] = rangeTs(f.from, f.to);
-  return forClub(await allRows(o => {
+  const all = forClub(await allRows(o => {
     let q = sb.from('time_entries').select('*, planned_shifts(*)', o).gte('actual_start', from).lt('actual_start', to).order('actual_start').order('id');
     if (f.staff) q = q.eq('staff_id', f.staff);
     if (f.site) q = q.eq('site_id', f.site);
     if (f.status) q = q.eq('status', f.status);
     return q;
   }));
+  return f.staff ? all : all.filter(e => !leftOut(e.staff_id));
 }
 // Rows about these shifts, 100 shifts a request (a busy month's ids don't fit in one address)
 async function forEntries(ids, q) {
@@ -1290,7 +1293,7 @@ async function reportCritical() {
  *  on Timesheets, where each day also has the shift's status and buttons (bound in tabEntries); left out on the hours report. Returns { html, bind(rerender) }. */
 async function timesheetSummary(f, entries, shifts = null) {
   const plans = (forClub((await sb.from('planned_shifts').select('*').gte('shift_date', f.from).lte('shift_date', f.to)).data) || [])
-    .filter(p => (!f.site || p.site_id === f.site) && (!f.staff || p.staff_id === f.staff));   // the same people and venue as the shifts shown
+    .filter(p => (!f.site || p.site_id === f.site) && (f.staff ? p.staff_id === f.staff : !leftOut(p.staff_id)));   // the same people and venue as the shifts shown
   const { data: locks } = await sb.from('locked_periods').select('*').order('period_start', { ascending: false });
   const isLocked = (locks || []).some(l => l.period_start <= f.from && l.period_end >= f.to);
 
@@ -1323,7 +1326,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   const salaries = new Map((sal || []).map(x => [x.staff_id, x]));
   for (const [id, x] of salaries) {
     const s = state.staff.find(p => p.id === id), months = salaryMonths(x, f.from, f.to, today());
-    if (!s || !months || f.status || (f.staff && f.staff !== id) || (f.site ? s.default_site_id !== f.site : s.default_site_id && !state.sites.some(v => v.id === s.default_site_id))) continue;
+    if (!s || !months || f.status || (f.staff ? f.staff !== id : s.no_timesheet) || (f.site ? s.default_site_id !== f.site : s.default_site_id && !state.sites.some(v => v.id === s.default_site_id))) continue;
     get(id).salary = months * Math.round(+x.monthly_salary * 100);
   }
 
@@ -1365,6 +1368,7 @@ async function timesheetSummary(f, entries, shifts = null) {
       ${salaries.has(r.id) ? `<tr><td colspan="${shifts ? 11 : 9}" class="muted">Paid a salary of £${(+salaries.get(r.id).monthly_salary).toFixed(2)} a month (Payroll tab), whatever hours they work.${r.salary ? '' : ' It shows for whole months, at their default venue’s club.'}</td></tr>` : ''}
       <tr class="total-row"><td colspan="6"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${totPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td colspan="${shifts ? 3 : 1}"></td></tr>
     </table></td></tr>`;
+  const out = state.staff.filter(s => s.no_timesheet && ['active', 'invited'].includes(s.status));
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
   const html = `    <div class="stats">
@@ -1377,6 +1381,7 @@ async function timesheetSummary(f, entries, shifts = null) {
     </div>
     <div class="card">
       <h2>Summary by staff: ${rangeLabel(f.from, f.to)}</h2>
+      ${!f.staff && out.length ? `<p class="small muted">Left out of Timesheets: ${out.map(s => esc(s.name)).join(', ')}.${shifts ? ' Pick them under Staff to see their shifts.' : ''}</p>` : ''}
       ${rows.length ? `<p class="small muted">Click a person to see ${shifts ? 'and change their shifts' : 'the days that make up their total'}. <button type="button" class="small" id="tsAll"></button>${
         shifts && entries.some(e => e.status !== 'approved' && e.actual_end) ? ' <button type="button" class="small" id="okAll">Approve all closed shifts shown</button>' : ''}</p>` : ''}
       <div class="table-wrap"><table>
@@ -1808,6 +1813,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
         <label class="check" title="Unticked: they invoice you, or are paid some other way, so they're left out of pay runs"><input type="checkbox" name="on_payroll" style="width:auto" ${s.on_payroll === false ? '' : 'checked'}> On payroll</label>
         <label class="check" title="Unticked: no holiday pay is worked out for them on Timesheets or pay runs. The rate is on Setup › Staff rules"><input type="checkbox" name="holiday_pay" style="width:auto" ${s.holiday_pay === false ? '' : 'checked'}> Holiday pay (${holidayPayRate()}%)</label>
         <label class="check" title="Unticked: the unpaid lunch break is never taken off this person's hours"><input type="checkbox" name="deduct_break" style="width:auto" ${s.deduct_break === false ? '' : 'checked'}> Deduct lunch break (${breakRules().default_break_mins} min, full days)</label>
+        <label class="check" title="Ticked: not on the Timesheets summary, its totals or pay runs' hours. They can still clock in, and their shifts are kept"><input type="checkbox" name="no_timesheet" style="width:auto" ${s.no_timesheet ? 'checked' : ''}> Leave out of Timesheets</label>
       </div>
       <div class="row">
         <label>Default venue<select name="default_site_id"><option value="">—</option>${allSiteOptions(s.default_site_id)}</select></label>
@@ -1837,6 +1843,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
     f.on_payroll = fd.has('on_payroll');
     f.holiday_pay = fd.has('holiday_pay');
     f.deduct_break = fd.has('deduct_break');
+    f.no_timesheet = fd.has('no_timesheet');
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;
     const { error } = await sb.from('staff').update(f).eq('id', s.id);
     if (error) toast(error.message, 8000); else toast('Saved');
