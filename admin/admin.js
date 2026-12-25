@@ -46,7 +46,7 @@ const STATUS_PILL = { active: ['ok', 'Active'], invited: ['warn', 'Invited'], pe
 const staffPill = s => { const [c, l] = STATUS_PILL[s.status] || ['bad', s.status]; return `<span class="pill ${c}">${l}</span>`; };
 
 // Pages that can be reopened from the address (#staff, #payments, …)
-const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'pnl', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status', 'history'];
+const PAGES = ['today', 'rota', 'entries', 'requests', 'reports', 'pnl', 'payroll', 'staff', 'forms', 'sites', 'franchisees', 'settings', 'invoices', 'payments', 'status', 'history'];
 const view = document.getElementById('view');
 const dlg = document.getElementById('dlg');
 const APP_URL = new URL('../app/', location.href).href;
@@ -285,6 +285,7 @@ const feat = key => featureOn(key, clubsLoaded.find(c => c.slug === curClub()), 
 const todayTabs = () => TODAY_TABS.filter(([k]) => feat(TODAY_FEATURE[k]));
 function tabOk(tab) {
   if (tab === 'reports' && !state.limited) return reportsOn().length > 0;
+  if (tab === 'payroll') return !state.limited && canEditAdmin() && feat('payroll');   // Admins only, not Testers (the database checks too)
   if (TAB_FEATURE[tab]) return feat(TAB_FEATURE[tab]);
   if (tab === 'today' || tab === 'rota') return todayTabs().length > 0;
   if (tab === 'forms') return feat('onboarding') || feat('accidents');
@@ -341,7 +342,9 @@ async function onShiftGate(tab) {
 }
 function runTab(tab) {
   ({ today: tabToday, rota: () => { todayTab = 'rota'; go('today'); }, entries: tabEntries, requests: tabRequests, reports: tabReports,
-     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, allSites: state.allSites, staff: state.allStaff, rules: payRules() })), payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view, email: state.me.email, limited: state.limited }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
+     staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, allSites: state.allSites, staff: state.allStaff, rules: payRules() })), payroll: () => import('./payroll.js').then(m => m.tabPayroll({ sb, view, dlg, clubLabel, sites: state.allSites, holidayRate: holidayPayRate(), business: org.name || brand(),
+       paidMins: e => calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id)).paidMins, range: rangeTs, openPerson: (id, after) => staffHub(state.allStaff.find(s => s.id === id), 'pay', after) })),
+     payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view, email: state.me.email, limited: state.limited }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────
@@ -1599,22 +1602,22 @@ function renderStaffList() {
 // the Admin tab; others see it read-only) and Payroll (Admins only). Each tab is the existing pop-up; the tab bar is kept on top as they redraw.
 const canEditAdmin = () => jobRole(state.me) === 'admin';
 let hubWatch = null;
-async function staffHub(s, tab = 'det') {
+async function staffHub(s, tab = 'det', onPay = null) {
   const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin'], ['pay', 'Payroll']]
     .filter(([k]) => (k !== 'rec' || feat('onboarding')) && (k !== 'pay' || (canEditAdmin() && feat('payroll'))));   // payroll: Admins only, not Testers
   if (!TABS.some(([k]) => k === tab)) tab = 'det';
   const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
     d.innerHTML = `<div class="hub-top"><b>${esc(s.name)}</b><button type="button" data-hubx title="Close without saving">✕ Close</button></div>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isCurrent(s) ? '<button type="button" data-hubinv title="Email, WhatsApp or copy their invite to the staff app">✉ Invite</button>' : ''}`;
-    d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab));
+    d.querySelectorAll('[data-hubtab]').forEach(b => b.onclick = () => staffHub(s, b.dataset.hubtab, onPay));
     d.querySelector('[data-hubx]').onclick = () => dlg.close();
     d.querySelector('[data-hubinv]')?.addEventListener('click', () => invite(s)); return d; };
   const put = () => { if (!dlg.open || dlg.querySelector('.hub-tabs')) return; const first = dlg.firstElementChild; if (first) first.prepend(bar()); };
   hubWatch?.disconnect();
   dlg.classList.remove('xwide'); dlg.style.maxWidth = '';
-  const refresh = async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); };
+  const refresh = async () => { if (onPay) return onPay(); recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); };
   if (tab === 'rec') await recruitDialog(dlg, s, { onChange: refresh });
   else if (tab === 'adm') editStaff(s, async () => { if (dlg.open) dlg.close(); await refresh(); }, { readOnly: !canEditAdmin() });   // Save closes the pop-up
-  else if (tab === 'pay') await payrollDialog(dlg, s, { sb });
+  else if (tab === 'pay') await payrollDialog(dlg, s, { sb, onSaved: onPay });
   else await openStaffDetails(dlg, s, { siteName, me: state.me });
   put();
   hubWatch = new MutationObserver(put); hubWatch.observe(dlg, { childList: true });

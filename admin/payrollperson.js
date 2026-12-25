@@ -7,7 +7,7 @@ import { NI_LETTERS, STARTER, HOURS_BANDS, LOANS, FIELD_LABELS, TICKS, tidyNino,
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
 const ukDate = d => (d ? new Date(d.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
-export async function payrollDialog(dlg, s, { sb }) {
+export async function payrollDialog(dlg, s, { sb, onSaved }) {
   dlg.innerHTML = '<div class="stack"><p class="center muted">Loading payroll details…</p></div>';
   if (!dlg.open) dlg.showModal();
   const { data, error } = await sb.rpc('payroll_person_get', { p_staff: s.id });
@@ -70,6 +70,12 @@ export async function payrollDialog(dlg, s, { sb }) {
       ${input('director_since', 'Director since', 'type="date"')}
       ${pick('director_ni', 'How their NI is worked out', [['AN', 'Yearly (standard annual)'], ['AL', 'Each payday, checked at year end (alternative)']])}
     </div>
+    <h3>Pay</h3>
+    <div class="grid2">
+      <label>Paid by<select name="pay_type"><option value="hourly">Hours worked (Timesheets × hourly rate)</option><option value="salary" ${v.pay_type === 'salary' ? 'selected' : ''}>Monthly salary</option></select></label>
+      <div id="paySalary">${input('monthly_salary', 'Monthly salary before tax £', 'type="number" step="0.01" min="0"')}</div>
+    </div>
+    ${tick('in_pension', 'In the workplace pension (contributions are taken)')}
     <div id="payOut"></div>
     <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
     ${data.log?.length ? `<details><summary class="small">Who opened or changed this</summary><ul class="small">${data.log.map(l => `<li>${esc(new Date(l.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }))}: ${esc(l.by_name || '')} ${l.action === 'changed' ? `changed ${esc((l.fields || []).map(f => FIELD_LABELS[f] || f).join(', '))}` : 'opened it'}</li>`).join('')}</ul></details>` : ''}
@@ -80,7 +86,7 @@ export async function payrollDialog(dlg, s, { sb }) {
   const draw = () => {
     const f = read(), miss = payrollMissing(f), e = form.elements;
     $('payState').innerHTML = miss.length ? `<div class="msg warn small"><b>Still needed for HMRC:</b> ${esc(miss.join(', '))}</div>` : '<div class="msg ok small">✅ Everything HMRC needs is filled in.</div>';
-    $('payStarter').hidden = f.already_reported; $('payDirector').hidden = !f.is_director; e.ni_number.disabled = f.no_ni;
+    $('payStarter').hidden = f.already_reported; $('payDirector').hidden = !f.is_director; $('paySalary').hidden = f.pay_type !== 'salary'; e.ni_number.disabled = f.no_ni;
     const ni = usualNiLetter(f.date_of_birth, today());
     $('niHint').textContent = !ni ? '' : `Usually ${ni.letter}: ${ni.why.replace(/\d{4}-\d\d-\d\d/, ukDate)}.${f.ni_letter && f.ni_letter !== ni.letter ? ' Check the letter chosen.' : ''}`;
     $('taxHint').textContent = f.already_reported ? 'Use the code on their latest payslip or HMRC notice.' : f.p45_tax_code ? 'With a P45 from this tax year: usually the P45’s code.'
@@ -98,6 +104,6 @@ export async function payrollDialog(dlg, s, { sb }) {
     if (e) { $('payOut').innerHTML = `<div class="msg bad small">${esc(e.message)}</div>`; return; }
     const miss = payrollMissing(f);
     toast(miss.length ? `Saved. Still needed for HMRC: ${miss.join(', ')}` : 'Payroll details saved ✓', miss.length ? 6000 : undefined);
-    dlg.close();
+    dlg.close(); onSaved?.();
   };
 }

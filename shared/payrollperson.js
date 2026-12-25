@@ -25,8 +25,9 @@ export const FIELD_LABELS = {
   p45_leaving_date: 'P45 leaving date', p45_tax_code: 'P45 tax code', p45_month1: 'P45 month 1', p45_pay: 'P45 pay', p45_tax: 'P45 tax',
   tax_code: 'Tax code', tax_month1: 'Month 1 basis', ni_letter: 'NI letter', student_loan: 'Student loan', postgrad_loan: 'Postgraduate loan',
   is_director: 'Director', director_since: 'Director since', director_ni: 'Director NI method', hours_band: 'Hours band', irregular: 'Irregular payments',
+  pay_type: 'Paid by', monthly_salary: 'Monthly salary', in_pension: 'In the workplace pension',
 };
-export const TICKS = ['no_ni', 'already_reported', 'p45_month1', 'tax_month1', 'postgrad_loan', 'is_director', 'irregular'];
+export const TICKS = ['no_ni', 'already_reported', 'p45_month1', 'tax_month1', 'postgrad_loan', 'is_director', 'irregular', 'in_pension'];
 
 const squash = s => String(s || '').toUpperCase().replace(/\s+/g, '');
 /** 'qq123456c' → 'QQ 12 34 56 C' (anything else is only tidied). */
@@ -81,6 +82,7 @@ export function tidyPayroll(f) {
   v.tax_code = squash(v.tax_code); v.p45_tax_code = squash(v.p45_tax_code);
   if (!v.country) v.postcode = ukPostcode(v.postcode) || String(v.postcode || '').toUpperCase();
   if (v.already_reported) Object.assign(v, { starter_declaration: '', p45_leaving_date: '', p45_tax_code: '', p45_month1: false, p45_pay: '', p45_tax: '' });
+  if (v.pay_type !== 'salary') { v.pay_type = 'hourly'; v.monthly_salary = ''; }
   if (!v.is_director) Object.assign(v, { director_since: '', director_ni: '' });
   return v;
 }
@@ -93,6 +95,7 @@ export function payrollProblems(v, today) {
   if (v.postcode && !v.country && !ukPostcode(v.postcode)) out.push('Postcode: not a UK postcode (fill in Country if they live abroad)');
   if (v.date_of_birth && (ageOn(v.date_of_birth, today) < 13 || ageOn(v.date_of_birth, today) > 100)) out.push('Date of birth: check the year');
   if (v.start_date && v.leaving_date && v.leaving_date < v.start_date) out.push('Leaving date is before the start date');
+  if (v.pay_type === 'salary' && !(+v.monthly_salary > 0)) out.push('Monthly salary: fill it in, or choose “Hours worked”');
   if ((v.payroll_id || '').length > 35) out.push('Payroll ID: 35 characters at most');
   return out;
 }

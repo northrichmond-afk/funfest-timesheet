@@ -28,6 +28,8 @@ create table if not exists payroll_people (
   hours_band text check (hours_band in ('A', 'B', 'C', 'D', 'E')),
   irregular boolean not null default false,
   leaving_date date,
+  pay_type text not null default 'hourly' check (pay_type in ('hourly', 'salary')), monthly_salary numeric(10,2) check (monthly_salary >= 0),
+  in_pension boolean not null default false,
   updated_at timestamptz not null default now(), updated_by text
 );
 create unique index if not exists payroll_people_payroll_id on payroll_people (org_id, lower(payroll_id)) where payroll_id is not null;
@@ -51,10 +53,10 @@ begin raise exception 'The payroll log can''t be changed or deleted'; end $$;
 drop trigger if exists payroll_log_guard on payroll_log;
 create trigger payroll_log_guard before update or delete on payroll_log for each row execute function payroll_log_guard();
 
--- Who may open this person's payroll details: returns the person, or refuses. Not callable from the app.
-create or replace function payroll_gate(p_staff uuid) returns staff
+-- Who may use payroll at all: returns their franchisee, or refuses. Not callable from the app.
+create or replace function payroll_org_gate() returns uuid
 language plpgsql stable security definer set search_path = public as $$
-declare me staff; s staff;
+declare me staff;
 begin
   select * into me from staff where id = current_staff_id();
   if me.id is null or me.role <> 'admin' or coalesce(me.job_role, 'admin') <> 'admin' then
@@ -64,7 +66,15 @@ begin
   if exists (select 1 from clubs where org_id = me.org_id)
      and not exists (select 1 from clubs where org_id = me.org_id and (features is null or 'payroll' = any(features))) then
     raise exception 'Payroll isn''t switched on for this business'; end if;
-  select * into s from staff where id = p_staff and org_id = me.org_id and not is_super;
+  return me.org_id;
+end $$;
+revoke all on function payroll_org_gate() from public, anon, authenticated;
+-- The same for one person's details: returns the person.
+create or replace function payroll_gate(p_staff uuid) returns staff
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := payroll_org_gate(); s staff;
+begin
+  select * into s from staff where id = p_staff and org_id = o and not is_super;
   if not found then raise exception 'Person not found'; end if;
   return s;
 end $$;
@@ -100,12 +110,12 @@ begin
     raise exception 'That NI number isn''t in the right format'; end if;
 
   new_row := jsonb_populate_record(null::payroll_people,
-    '{"no_ni":false,"already_reported":false,"p45_month1":false,"tax_month1":false,"postgrad_loan":false,"is_director":false,"irregular":false}'::jsonb
+    '{"no_ni":false,"already_reported":false,"p45_month1":false,"tax_month1":false,"postgrad_loan":false,"is_director":false,"irregular":false,"in_pension":false,"pay_type":"hourly"}'::jsonb
     || jsonb_strip_nulls(p) || jsonb_build_object('staff_id', s.id, 'org_id', s.org_id, 'updated_at', now(), 'updated_by', me.name));
 
   select array_agg(k order by k) into changed from (
     select key k from jsonb_each(to_jsonb(new_row)) where key not in ('staff_id', 'org_id', 'updated_at', 'updated_by')
-       and value is distinct from coalesce(old_row -> key, case when jsonb_typeof(value) = 'boolean' then 'false'::jsonb else 'null'::jsonb end)
+       and value is distinct from coalesce(old_row -> key, case when jsonb_typeof(value) = 'boolean' then 'false'::jsonb when key = 'pay_type' then '"hourly"'::jsonb else 'null'::jsonb end)
     union all
     select key from jsonb_each(prof) where value #>> '{}' is distinct from coalesce(old_prof, '{}') ->> key) c;
   if changed is null then return '{}'; end if;
@@ -121,6 +131,7 @@ begin
       ni_letter = excluded.ni_letter, student_loan = excluded.student_loan, postgrad_loan = excluded.postgrad_loan,
       is_director = excluded.is_director, director_since = excluded.director_since, director_ni = excluded.director_ni,
       hours_band = excluded.hours_band, irregular = excluded.irregular, leaving_date = excluded.leaving_date,
+      pay_type = excluded.pay_type, monthly_salary = excluded.monthly_salary, in_pension = excluded.in_pension,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by;
   exception when unique_violation then raise exception 'Someone else already has that payroll ID';
   end;
