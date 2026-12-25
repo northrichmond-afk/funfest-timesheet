@@ -165,6 +165,17 @@ export function nextRunDates(runs, today, payDay = 'last') {
   return { pay_date: `${y}-${mm}-${String(day).padStart(2, '0')}`, hours_from: from, hours_to: monthEnd >= from ? monthEnd : from };
 }
 
+/** The pay run that Timesheets' net pay comes from for some dates: { run, kind: 'approved' | 'draft' | 'next' }, or null when no run is for
+ *  exactly these dates (tax is worked out month by month, from the runs before it, so no other dates can show net pay). */
+export function runForDates(runs, from, to, today, payDay = 'last') {
+  const same = s => runs.find(r => r.status === s && r.hours_from === from && r.hours_to === to), done = same('approved'), draft = same('draft');
+  if (done) return { run: done, kind: 'approved' };
+  if (draft) return { run: draft, kind: 'draft' };
+  const next = nextRunDates(runs, today, payDay);
+  if (runs.some(r => r.status === 'draft') || next.hours_from !== from || next.hours_to !== to) return null;
+  return { run: { id: null, status: 'draft', changes: {}, ...next }, kind: 'next' };
+}
+
 const gbp = p => `${p < 0 ? '−' : ''}£${(Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** How a line was worked out, in plain words: [text]. */
 export function explainLine(l) {

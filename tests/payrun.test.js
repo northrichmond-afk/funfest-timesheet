@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { payLine, buildRun, soFar, hoursOf, costByClub, hmrcMonths, nextRunDates, totalsOf, explainLine, runCsv, zero } from '../shared/payroll/run.js';
+import { payLine, buildRun, soFar, hoursOf, costByClub, hmrcMonths, nextRunDates, runForDates, totalsOf, explainLine, runCsv, zero } from '../shared/payroll/run.js';
 
 const base = { tax_code: '1257L', ni_letter: 'A', forename: 'A', surname: 'B', gender: 'F', address1: '1', postcode: 'X', payroll_id: '1', hours_band: 'E', already_reported: true };
 const person = (x = {}, d = {}) => ({ id: 'p', name: 'Annabel Testerton', status: 'active', hourly_rate: 14, date_of_birth: '1990-01-01', ni_number: 'AB123456C', start_date: '2025-01-01', payroll: { ...base, ...d }, ...x });
@@ -117,4 +117,12 @@ test('someone left out of Timesheets has no hours in a pay run, but a salary or 
   assert.equal(opts(person()).lines.length, 1); assert.equal(opts(person({ no_timesheet: true })).lines.length, 0); assert.equal(opts(person({ no_timesheet: true, on_payroll: false })).none.length, 0);
   assert.equal(opts(person({ no_timesheet: true }, { pay_type: 'salary', monthly_salary: 500 })).totals.gross, 50000);
   assert.equal(opts(person({ no_timesheet: true }), { p: { extras: [{ label: 'Bonus', amount: 20, type: 'pay' }] } }).totals.gross, 2000);
+});
+test('Timesheets’ net pay comes from the pay run for exactly those dates', () => {
+  const dec = ['2026-12-01', '2026-12-31'], jan = ['2027-01-01', '2027-01-31'], run = (status, [a, b], x = {}) => ({ id: status, status, pay_date: b, hours_from: a, hours_to: b, ...x });
+  const k = (runs, d, today = '2026-12-25') => runForDates(runs, ...d, today)?.kind ?? null;
+  assert.equal(k([], dec), 'next'); assert.equal(k([], jan), null); assert.equal(k([], ['2026-12-01', '2026-12-25']), null); assert.equal(k([], ['2026-11-01', '2026-11-30']), null);
+  assert.equal(k([run('draft', dec)], dec), 'draft'); assert.equal(k([run('draft', dec)], jan, '2027-01-10'), null);        // December's figures aren't settled yet
+  assert.equal(k([run('approved', dec)], dec), 'approved'); assert.equal(k([run('approved', dec)], jan), 'next');
+  assert.deepEqual(runForDates([], ...dec, '2026-12-25').run, { id: null, status: 'draft', changes: {}, pay_date: '2026-12-31', hours_from: dec[0], hours_to: dec[1] });
 });
