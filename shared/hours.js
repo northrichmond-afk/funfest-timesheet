@@ -73,8 +73,8 @@ const breakFor = (planBreak, mins, a, b, rules) => (rules.no_break ? 0 : rules.f
 
 /** The pay rules for one person: with Deduct lunch break unticked (staff.deduct_break, migration 088), no break is taken. */
 export const rulesFor = (rules, person) => (person?.deduct_break === false ? { ...rules, no_break: true } : rules);
-/** Whether holiday pay is worked out for someone: on payroll and Holiday pay ticked (Employees › Admin; staff.holiday_pay, migration 092). */
-export const getsHolidayPay = person => person?.on_payroll !== false && person?.holiday_pay !== false;
+/** Whether holiday pay is worked out for someone: Holiday pay ticked (Employees › Admin; staff.holiday_pay, migration 092), on payroll or not. */
+export const getsHolidayPay = person => person?.holiday_pay !== false;
 
 /** A rota shift's hours: { start, end, breakMins, mins (paid: less the unpaid break, which half days don't have) }. */
 export function plannedHours(planned, rules = {}) {

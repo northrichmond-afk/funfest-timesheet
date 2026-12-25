@@ -15,8 +15,7 @@ test('holiday pay rate defaults to 12.07% and uses the saved value', () => {
   assert.equal(holidayPayRate(), 12.07);
   org.details = saved;
 });
-test('holiday pay is worked out for people on payroll with Holiday pay ticked', () => {
+test('the Holiday pay tick decides by itself, on payroll or not', () => {
   for (const who of [{}, { on_payroll: true, holiday_pay: true }, undefined]) assert.equal(getsHolidayPay(who), true);   // ticked, or from before the tick
-  assert.equal(getsHolidayPay({ on_payroll: true, holiday_pay: false }), false);
-  assert.equal(getsHolidayPay({ on_payroll: false, holiday_pay: true }), false);
+  for (const on_payroll of [true, false]) { assert.equal(getsHolidayPay({ on_payroll, holiday_pay: false }), false); assert.equal(getsHolidayPay({ on_payroll, holiday_pay: true }), true); }
 });
