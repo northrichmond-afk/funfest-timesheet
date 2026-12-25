@@ -69,25 +69,27 @@ export function rateText(person, today, unit = '') {
   return [gbp(now) + unit, ...rateList(person).filter(r => r.from > today).map(r => `then ${gbp(r.rate)} from ${rateDay(r.from)}`)].join(', ');
 }
 
-/** Months of salary between two days: whole calendar months that have started, while they were employed.
- *  salary: { start_date, leaving_date }. Part of a month counts nothing: a salary is paid by the month. */
-export function salaryMonths(salary, from, to, today) {
-  let [y, m] = from.split('-').map(Number), n = 0;
-  if (!from.endsWith('-01')) m++;
+/** A month's ('2026-12') pay date for a pay day: 1 to 31, or 'last' / nothing = the last day (also for days a short month hasn't got). */
+export function salaryPayDate(ym, payDay) {
+  const [y, m] = ym.split('-').map(Number), end = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${ym}-${String(Math.min(end, +payDay || end)).padStart(2, '0')}`;
+}
+/** 'the 25th' / 'the last day of the month' */
+export const payDayText = d => (!+d || +d === 31 ? 'the last day of the month' : `the ${+d}${{ 1: 'st', 2: 'nd', 3: 'rd' }[+d > 10 && +d < 14 ? 0 : +d % 10] || 'th'}`);
+
+// Every month the days touch that has started: { counts: their pay date is in the days, touched: they're employed on some of the days }
+const salaryMonthsIn = (salary, from, to, today) => {
+  const out = []; let [y, m] = from.split('-').map(Number);
   for (; ; m++) {
     if (m > 12) { m -= 12; y++; }
-    const first = `${y}-${String(m).padStart(2, '0')}-01`, last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-    if (last > to || first > today) return n;
-    if ((!salary.start_date || salary.start_date <= last) && (!salary.leaving_date || salary.leaving_date >= first)) n++;
+    const ym = `${y}-${String(m).padStart(2, '0')}`, first = `${ym}-01`, last = salaryPayDate(ym), pay = salaryPayDate(ym, salary.pay_day);
+    if (first > to || first > today) return out;
+    const on = (a, b) => (!salary.start_date || salary.start_date <= b) && (!salary.leaving_date || salary.leaving_date >= a);
+    out.push({ counts: pay >= from && pay <= to && on(first, last), touched: on(first > from ? first : from, last < to ? last : to) });
   }
-}
-
-/** Do these days take in only part of a month they're on a salary for (so that month isn't in salaryMonths)? */
-export function salaryPart(salary, from, to, today) {
-  const ends = from.slice(0, 7) === to.slice(0, 7) ? [from.slice(0, 7)] : [from.slice(0, 7), to.slice(0, 7)];
-  return ends.some(ym => {
-    const [y, m] = ym.split('-').map(Number), first = `${ym}-01`, last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-    const a = first > from ? first : from, b = last < to ? last : to;
-    return a <= b && (a > first || b < last) && first <= today && (!salary.start_date || salary.start_date <= b) && (!salary.leaving_date || salary.leaving_date >= a);
-  });
-}
+};
+/** Months of salary between two days: a month's salary counts, whole, when its pay date is one of the days, the month has started and they
+ *  were employed in it. salary: { pay_day, start_date, leaving_date }. */
+export const salaryMonths = (salary, from, to, today) => salaryMonthsIn(salary, from, to, today).filter(x => x.counts).length;
+/** Do these days take in part of a month whose salary isn't counted, because it's paid outside them? */
+export const salaryPart = (salary, from, to, today) => salaryMonthsIn(salary, from, to, today).some(x => x.touched && !x.counts);
