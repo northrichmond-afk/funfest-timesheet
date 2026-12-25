@@ -1371,6 +1371,20 @@ async function timesheetSummary(f, entries, shifts = null) {
   const out = state.staff.filter(s => s.no_timesheet && ['active', 'invited'].includes(s.status));
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
 
+  // Two sections: on payroll, then everyone else (On payroll unticked: Employees › Admin), each with its own totals
+  const offPay = rows.filter(r => who(r.id)?.on_payroll === false), onPay = rows.filter(r => !offPay.includes(r)), sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
+  const table = list => `<div class="table-wrap"><table>
+        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
+        ${list.map(r => `<tr class="ts-staff${soFar(r) && r.paid > soFar(r) ? ' over-planned" title="Paid hours are more than the planned (rota) hours so far. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}${r.coming ? `<div class="small muted">${fmtHours(r.coming)} to come</div>` : ''}</td>
+          <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
+          <td class="num">${soFar(r) ? fmtHours(r.paid - soFar(r)) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
+          <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
+          ${totPay ? r.salary ? `<td class="num">£${pay(r.id).toFixed(2)}<div class="muted small">salary</div></td><td></td><td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) + (rate(r.id) > 1 ? `<div class="muted small">${rates(r.id).map(x => '£' + x.toFixed(2)).join(' then ')}</div>` : '') : ''}</td>
+            <td class="num">${rate(r.id) ? holidayCell(r.id) : ''}</td>
+            <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>${daysRow(r)}`).join('')
+          || '<tr><td colspan="12" class="muted">No data for this period.</td></tr>'}
+        ${totPay && list.length ? `<tr class="total-row"><th style="text-align:left">Total</th><th class="num">${sum(list, r => r.shifts)}</th><th class="num">${fmtHours(sum(list, r => r.planned))}</th><th class="num">${fmtHours(sum(list, r => r.paid))}</th><th class="num">${decimalHours(sum(list, r => r.paid))}</th><th colspan="4"></th><th class="num">£${sum(list, r => pay(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => holiday(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => pay(r.id) + holiday(r.id)).toFixed(2)}</th></tr>` : ''}
+      </table></div>`;
   const html = `    <div class="stats">
       <div class="stat"><div class="v">${decimalHours(totPaid)}</div><div class="k">Paid hours</div></div>
       <div class="stat"><div class="v">${entries.length}</div><div class="k">Shifts</div></div>
@@ -1384,18 +1398,7 @@ async function timesheetSummary(f, entries, shifts = null) {
       ${!f.staff && out.length ? `<p class="small muted">Left out of Timesheets: ${out.map(s => esc(s.name)).join(', ')}.${shifts ? ' Pick them under Staff to see their shifts.' : ''}</p>` : ''}
       ${rows.length ? `<p class="small muted">Click a person to see ${shifts ? 'and change their shifts' : 'the days that make up their total'}. <button type="button" class="small" id="tsAll"></button>${
         shifts && entries.some(e => e.status !== 'approved' && e.actual_end) ? ' <button type="button" class="small" id="okAll">Approve all closed shifts shown</button>' : ''}</p>` : ''}
-      <div class="table-wrap"><table>
-        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
-        ${rows.map(r => `<tr class="ts-staff${soFar(r) && r.paid > soFar(r) ? ' over-planned" title="Paid hours are more than the planned (rota) hours so far. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}${r.coming ? `<div class="small muted">${fmtHours(r.coming)} to come</div>` : ''}</td>
-          <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
-          <td class="num">${soFar(r) ? fmtHours(r.paid - soFar(r)) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
-          <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
-          ${totPay ? r.salary ? `<td class="num">£${pay(r.id).toFixed(2)}<div class="muted small">salary</div></td><td></td><td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) + (rate(r.id) > 1 ? `<div class="muted small">${rates(r.id).map(x => '£' + x.toFixed(2)).join(' then ')}</div>` : '') : ''}</td>
-            <td class="num">${rate(r.id) ? holidayCell(r.id) : ''}</td>
-            <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>${daysRow(r)}`).join('')
-          || '<tr><td colspan="12" class="muted">No data for this period.</td></tr>'}
-        ${totPay && rows.length ? `<tr class="total-row"><th colspan="9" style="text-align:right">Totals</th><th class="num">£${totPay.toFixed(2)}</th><th class="num">£${totHoliday.toFixed(2)}</th><th class="num">£${(totPay + totHoliday).toFixed(2)}</th></tr>` : ''}
-      </table></div>
+      ${offPay.length ? `<h3>On payroll</h3>${onPay.length ? table(onPay) : '<p class="muted">Nobody on payroll for these dates.</p>'}<h3>Not on payroll</h3>${table(offPay)}` : table(onPay)}
       <p class="row" style="max-width:640px">
         <button id="csvSum">Download summary (CSV)</button>
         <button id="csvDet">Download all shifts (CSV)</button>
@@ -1439,7 +1442,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
     ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay', 'Planned hours still to come'],
-    ...rows.map(r => { const s = who(r.id) || {}, paid = rate(r.id) || r.salary;
+    ...[...onPay, ...offPay].map(r => { const s = who(r.id) || {}, paid = rate(r.id) || r.salary;
       return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), soFar(r) ? decimalHours(r.paid - soFar(r)) : '',
               r.late, r.early, r.salary ? 'salary' : rates(r.id).join(' then '), paid ? pay(r.id).toFixed(2) : '',
               s.on_payroll === false ? 'No' : 'Yes', paid ? holiday(r.id).toFixed(2) : '', paid ? (pay(r.id) + holiday(r.id)).toFixed(2) : '', r.coming ? decimalHours(r.coming) : '']; }),
