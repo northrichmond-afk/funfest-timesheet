@@ -260,6 +260,7 @@ function editClub(ctx, c, clubs, after) {
     <label>Premises (address on invoices)<input name="premises" value="${esc(c.premises || '')}"${miss('premises')}></label>
     <div class="row"><label>Ofsted number<input name="ofsted" value="${esc(c.ofsted || '')}"${miss('ofsted')}></label>
       <label>Status<select name="active"><option value="true" ${c.active ? 'selected' : ''}>Active</option><option value="false" ${!c.active ? 'selected' : ''}>Inactive</option></select></label></div>
+    <label>Run by your business since<input type="date" name="d_since" value="${esc(d.since || '')}"><span class="small muted">Only for a club you took over: staff pay from before this date isn’t shared to it on the P&amp;L. Empty = always yours.</span></label>
     <details open><summary>Invoice details</summary>
       ${isNew ? '<p class="small muted">Filled in from the Business details (and the childcare setting reference from your other club): change anything that differs for this club.</p>' : ''}
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>
@@ -286,7 +287,7 @@ function editClub(ctx, c, clubs, after) {
     const f = Object.fromEntries(new FormData(form));
     const details = { ...d };
     if (String(f.welcomeBody || '').trim()) details.welcomeBody = f.welcomeBody.replace(/\s+$/, ''); else delete details.welcomeBody;
-    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS, ['welcomeSubject']]) {   // details.forwarder (bulk-forwarded TFC/vouchers) is kept as it is: no longer edited here
+    for (const [k] of [...DETAIL_FIELDS, ...PARENT_FIELDS, ['welcomeSubject'], ['since']]) {   // details.forwarder (bulk-forwarded TFC/vouchers) is kept as it is: no longer edited here
       const v = (f['d_' + k] || '').trim(); if (v) details[k] = v; else delete details[k]; }
     const row = { label: f.label.trim(), name: f.name.trim(), website: normSite(f.website), premises: f.premises.trim() || null,
       ofsted: f.ofsted.trim() || null, active: f.active === 'true', details };
