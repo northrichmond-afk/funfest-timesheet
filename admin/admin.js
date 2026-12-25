@@ -37,6 +37,7 @@ import { remindersForm } from './reminders.js';
 import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
+import { payrollDialog } from './payrollperson.js';
 import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, breakRules, holidayPayRate, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
 // Staff statuses: pending (applying) → invited → active; left; archived (invite withdrawn). Only invited/active can sign in.
@@ -1594,12 +1595,13 @@ function renderStaffList() {
   box.querySelectorAll('[data-unarch]').forEach(b => b.onclick = () => setStatus(one(b.dataset.unarch), 'invited', 'Restored to Invited', 'archived'));
 }
 
-// One pop-up per person with three tabs: Details & files, Application & references, Admin (only an Admin can change
-// the Admin tab; others see it read-only). Each tab is the existing pop-up; the tab bar is kept on top as they redraw.
+// One pop-up per person with tabs: Details & files, Application & references, Admin (only an Admin can change
+// the Admin tab; others see it read-only) and Payroll (Admins only). Each tab is the existing pop-up; the tab bar is kept on top as they redraw.
 const canEditAdmin = () => jobRole(state.me) === 'admin';
 let hubWatch = null;
 async function staffHub(s, tab = 'det') {
-  const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin']].filter(([k]) => k !== 'rec' || feat('onboarding'));
+  const TABS = [['det', 'Details & files'], ['rec', 'Application & references'], ['adm', 'Admin'], ['pay', 'Payroll']]
+    .filter(([k]) => (k !== 'rec' || feat('onboarding')) && (k !== 'pay' || (canEditAdmin() && feat('payroll'))));   // payroll: Admins only, not Testers
   if (!TABS.some(([k]) => k === tab)) tab = 'det';
   const bar = () => { const d = document.createElement('div'); d.className = 'subtabs hub-tabs';
     d.innerHTML = `<div class="hub-top"><b>${esc(s.name)}</b><button type="button" data-hubx title="Close without saving">✕ Close</button></div>${TABS.map(([k, l]) => `<button type="button" data-hubtab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}${isCurrent(s) ? '<button type="button" data-hubinv title="Email, WhatsApp or copy their invite to the staff app">✉ Invite</button>' : ''}`;
@@ -1612,6 +1614,7 @@ async function staffHub(s, tab = 'det') {
   const refresh = async () => { recruitment = await loadRecruitment().catch(() => recruitment); renderStaffList(); };
   if (tab === 'rec') await recruitDialog(dlg, s, { onChange: refresh });
   else if (tab === 'adm') editStaff(s, async () => { if (dlg.open) dlg.close(); await refresh(); }, { readOnly: !canEditAdmin() });   // Save closes the pop-up
+  else if (tab === 'pay') await payrollDialog(dlg, s, { sb });
   else await openStaffDetails(dlg, s, { siteName, me: state.me });
   put();
   hubWatch = new MutationObserver(put); hubWatch.observe(dlg, { childList: true });

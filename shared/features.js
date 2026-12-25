@@ -16,6 +16,7 @@ export const FEATURES = [
   ['payments', 'Payments', 'Payments reconciliation, PonchoPay, bank statements, AutoPay, credits', 'club', false],
   ['invoices', 'Invoices', 'Invoices from website orders', 'club', false],
   ['pnl', 'P&L', 'Profit and loss for the club', 'club', false],
+  ['payroll', 'Payroll', 'Employees › Payroll: the details HMRC needs for each person (whole business)', 'business', false],
 ];
 export const FEATURE_KEYS = FEATURES.map(f => f[0]);
 export const DEFAULT_FEATURES = FEATURES.filter(f => f[4]).map(f => f[0]);

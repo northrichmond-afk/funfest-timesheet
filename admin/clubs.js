@@ -377,7 +377,7 @@ async function featuresCard(ctx, box) {
   const clubs = (data || []).filter(r => r.slug);
   const orgs = [...new Set((data || []).map(r => r.org_name))];
   box.innerHTML = `<h2 style="margin-top:0">Features per club</h2>
-    <p class="small muted">Untick a feature to hide it in that club’s admin pages and staff app (nothing is deleted). <b>Staff onboarding</b> is for the whole business: it shows if any of its clubs has it.
+    <p class="small muted">Untick a feature to hide it in that club’s admin pages and staff app (nothing is deleted). <b>Staff onboarding</b> and <b>Payroll</b> are for the whole business: they show if any of its clubs has them.
       New franchisees’ first club starts with the ✳ features; a franchisee’s next club copies its other club.</p>
     <div class="table-wrap"><table>
       <tr><th>Club</th>${FEATURES.map(([k, l, what, scope, def]) => `<th class="center small" title="${esc(what)}">${esc(l)}${def ? ' ✳' : ''}${scope === 'business' ? '<br><span class="muted">(business)</span>' : ''}</th>`).join('')}<th></th></tr>
