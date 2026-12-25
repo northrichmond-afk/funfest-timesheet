@@ -1375,7 +1375,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   // Two sections: on payroll, then everyone else (On payroll unticked: Employees › Admin), each with its own totals
   const offPay = rows.filter(r => who(r.id)?.on_payroll === false), onPay = rows.filter(r => !offPay.includes(r)), sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
   const table = list => `<div class="table-wrap"><table>
-        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${showPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
+        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${showPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num" title="Before tax, National Insurance and other deductions">Gross</th>' : ''}</tr>
         ${list.map(r => `<tr class="ts-staff${soFar(r) && r.paid > soFar(r) ? ' over-planned" title="Paid hours are more than the planned (rota) hours so far. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}${r.coming ? `<div class="small muted">${fmtHours(r.coming)} to come</div>` : ''}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
           <td class="num">${soFar(r) ? fmtHours(r.paid - soFar(r)) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
@@ -1390,9 +1390,9 @@ async function timesheetSummary(f, entries, shifts = null) {
       <div class="stat"><div class="v">${decimalHours(totPaid)}</div><div class="k">Paid hours</div></div>
       <div class="stat"><div class="v">${entries.length}</div><div class="k">Shifts</div></div>
       <div class="stat"><div class="v">${exceptions.length + noShows.length}</div><div class="k">Exceptions</div></div>
-      ${showPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Est. gross pay</div></div>
+      ${showPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Pay</div></div>
         <div class="stat"><div class="v">£${totHoliday.toFixed(2)}</div><div class="k">Holiday pay (${hpRate}%)</div></div>
-        <div class="stat"><div class="v">£${(totPay + totHoliday).toFixed(2)}</div><div class="k">Total pay</div></div>` : ''}
+        <div class="stat"><div class="v">£${(totPay + totHoliday).toFixed(2)}</div><div class="k">Gross pay</div></div>` : ''}
     </div>
     <div class="card">
       <h2>Summary by staff: ${rangeLabel(f.from, f.to)}</h2>
@@ -1442,7 +1442,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   label();
   $('print').onclick = () => window.print();
   $('csvSum').onclick = () => download(`${fileBrand()}-hours-${f.from}-to-${f.to}.csv`, toCSV([
-    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay', 'Planned hours still to come'],
+    ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Pay', 'On payroll', 'Holiday pay', 'Gross pay', 'Planned hours still to come'],
     ...[...onPay, ...offPay].map(r => { const s = who(r.id) || {}, paid = rate(r.id) || r.salary;
       return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), soFar(r) ? decimalHours(r.paid - soFar(r)) : '',
               r.late, r.early, r.salary || r.part ? `salary${r.part ? ' (whole months only)' : ''}` : rates(r.id).join(' then '), paid ? pay(r.id).toFixed(2) : '',

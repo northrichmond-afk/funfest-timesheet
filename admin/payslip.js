@@ -29,7 +29,7 @@ export async function payslipsPdf(lines, { run, business, settings }) {
     r.pay.forEach(([k, d, v], j) => { const at = y + 9 + j * 10; text(k, 15, at); text(gbp(v), 100, at, { right: true }); if (d) text(d, 15, at + 4, { size: 8, color: [110, 110, 110] }); });
     r.off.forEach(([k, v], j) => { const at = y + 9 + j * 7; text(k, 110, at); text(gbp(v), 195, at, { right: true }); });
     y += 14 + Math.max(r.pay.length * 10, r.off.length * 7);
-    text('Total pay', 15, y, { bold: true }); text(gbp(l.gross + l.expenses), 100, y, { bold: true, right: true }); text('Total deductions', 110, y, { bold: true }); text(gbp(l.gross + l.expenses - l.net), 195, y, { bold: true, right: true });
+    text(l.expenses ? 'Gross pay and expenses' : 'Gross pay', 15, y, { bold: true }); text(gbp(l.gross + l.expenses), 100, y, { bold: true, right: true }); text('Total deductions', 110, y, { bold: true }); text(gbp(l.gross + l.expenses - l.net), 195, y, { bold: true, right: true });
     doc.setFillColor(243, 240, 250); doc.rect(110, y + 6, 85, 13, 'F'); text('Net pay', 114, y + 14.5, { bold: true, size: 12 }); text(gbp(l.net), 191, y + 14.5, { bold: true, size: 14, right: true });
     y += 32; head(`This tax year so far (${yearLabel(run.tax_year)})`, 15, 100, y); r.year.forEach(([k, v], j) => { text(k, 15, y + 9 + j * 6); text(gbp(v), 100, y + 9 + j * 6, { right: true }); });
     head('Paid by the employer', 110, 195, y); [['Employer NI', l.er], ['Employer pension', l.penEr]].filter(([, v], j) => v || !j).forEach(([k, v], j) => { text(k, 110, y + 9 + j * 6); text(gbp(v), 195, y + 9 + j * 6, { right: true }); });
