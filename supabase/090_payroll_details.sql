@@ -136,3 +136,9 @@ revoke all on function payroll_person_get(uuid) from public, anon;
 revoke all on function payroll_person_save(uuid, jsonb) from public, anon;
 grant execute on function payroll_person_get(uuid) to authenticated;
 grant execute on function payroll_person_save(uuid, jsonb) to authenticated;
+
+-- Switch the feature on for our own business (its clubs have a feature list); every other franchisee stays off.
+select set_config('ff.club_features', 'on', true);
+update clubs set features = array_append(features, 'payroll')
+ where org_id = '00000000-0000-0000-0000-00000000f001' and features is not null and not 'payroll' = any(features);
+select set_config('ff.club_features', 'off', true);
