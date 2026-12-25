@@ -15,6 +15,13 @@ test('hours, holiday pay, tax, NI and take-home pay add up', () => {
   assert.deepEqual([l.problems, l.warnings], [[], ['earns enough to be put into the pension this month']]);
   assert.match(explainLine(l).join('\n'), /100 hours × £14.00 = £1,400.00[\s\S]*Holiday pay \(12.07%\): £168.98/);
 });
+test('Holiday pay unticked: only the hours are paid, and the explanation says so', () => {
+  const off = line({ person: person({ holiday_pay: false }) }); assert.equal(off.gross, 140000); assert.equal(off.ok, true);
+  assert.ok(!off.items.some(i => /Holiday/.test(i.label))); assert.match(explainLine(off).join('\n'), /Holiday pay: none \(unticked on their Admin tab\)/);
+  assert.doesNotMatch(explainLine(line({})).join('\n'), /none/); assert.equal(line({ person: person({ holiday_pay: true }) }).gross, 156898);
+  const sal = x => line({ person: person(x, { pay_type: 'salary', monthly_salary: 1520 }), hours: hrs(0) });   // a salary is the same either way
+  assert.deepEqual(sal({ holiday_pay: false }), sal({}));
+});
 test('extras: taxed pay, expenses and deductions', () => {
   const a = line({}), b = line({ change: { extras: [{ label: 'Bonus', amount: 100, type: 'pay' }, { label: 'Travel', amount: '12.50', type: 'expense' }, { label: 'Uniform', amount: 5, type: 'deduct' }] } });
   assert.equal(b.gross, a.gross + 10000); assert.equal(b.expenses, 1250); assert.equal(b.net, b.gross + 1250 - 500 - b.tax - b.ee); assert.ok(b.tax > a.tax);

@@ -217,7 +217,7 @@ function setupPane(c, box) {
       <h3>Workplace pension</h3><div class="grid2"><label>Provider<input name="pensionName" value="${v('pensionName')}" placeholder="e.g. NEST"></label>
         <label>How tax relief works<select name="pensionMethod"><option value="relief">Relief at source (e.g. NEST): taken after tax</option><option value="net" ${s.pensionMethod === 'net' ? 'selected' : ''}>Net pay: taken before tax</option></select></label>
         <label>Employee pays, tax relief included (%)<input name="pensionEmployee" type="number" step="0.1" min="0" value="${v('pensionEmployee', 5)}"></label><label>Employer pays (%)<input name="pensionEmployer" type="number" step="0.1" min="0" value="${v('pensionEmployer', 3)}"></label></div>
-      <p class="small muted">On qualifying earnings. Holiday pay (${c.holidayRate}%) is on Setup › Staff rules.</p><div><button class="primary">Save</button></div></form>
+      <p class="small muted">On qualifying earnings. The holiday pay rate (${c.holidayRate}%) is on Setup › Staff rules, and who gets it on each person’s Admin tab.</p><div><button class="primary">Save</button></div></form>
     <form id="op" class="card"><h2 style="margin-top:0">Figures so far: ${yearLabel(year)}</h2>
       <p class="small muted">Each person’s totals this tax year from the software you use now, up to its last pay run before your first one here (Sage: Year End › Review Employee Pay, or the last payslip). Tax can’t be worked out properly without them.</p>
       ${locked ? '<div class="msg info small">Locked: this year has an approved practice run, worked out from these. Reopen it to change them.</div>' : ''}

@@ -3,6 +3,7 @@
 import { incomeTax, monthNi, directorNi, studentLoans, pension, parseTaxCode, minimumWage, toPence } from './calc.js';
 import { RATES, NI_RATES, taxYearOf, taxMonthOf, taxMonthDates } from './rates.js';
 import { ageOn, payrollMissing } from '../payrollperson.js';
+import { getsHolidayPay } from '../hours.js';
 
 export const VERSION = '2026/27 rates, v1';
 /** Figures kept per person per tax year (pence). */
@@ -52,7 +53,7 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
     if (!rate) problems.push('no hourly rate (Admin tab)');
     const basic = Math.round(hours.mins * toPence(rate) / 60);
     items.push({ label: 'Hours worked', amount: basic, type: 'pay', mins: hours.mins, rate });
-    const hol = Math.round(basic * (+settings.holidayRate || 0) / 100);
+    const hol = getsHolidayPay(person) ? Math.round(basic * (+settings.holidayRate || 0) / 100) : 0;
     if (hol) items.push({ label: `Holiday pay (${+settings.holidayRate}%)`, amount: hol, type: 'pay' });
   }
   for (const x of change.extras || []) if (+x.amount) items.push({ label: x.label || 'Extra', amount: toPence(x.amount), type: x.type });
@@ -85,7 +86,8 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
   if (missing.length) warnings.push(`HMRC details missing: ${missing.join(', ')}`);
 
   const line = { staff_id: person.id, name: person.name, payroll_id: d.payroll_id || '', ni_number: person.ni_number || '', tax_code: d.tax_code || '', month1: !!d.tax_month1, ni_letter: d.ni_letter || '',
-    items, gross, expenses, deductions, clubs: salaried ? {} : hours.clubs, mins: hours.mins, year, month, problems, warnings, ok: false };
+    items, gross, expenses, deductions, clubs: salaried ? {} : hours.clubs, mins: hours.mins, year, month, problems, warnings, ok: false,
+    ...(!salaried && hours.mins && !getsHolidayPay(person) ? { noHoliday: true } : {}) };
   if (problems.length) return line;
 
   // NI, loans and pension go by what's earned in the tax month, so a second payment in a month is worked out on the month's total
@@ -166,6 +168,7 @@ const gbp = p => `${p < 0 ? '−' : ''}£${(Math.abs(p) / 100).toLocaleString('e
 /** How a line was worked out, in plain words: [text]. */
 export function explainLine(l) {
   const out = l.items.map(i => (i.mins ? `${i.label}: ${+(i.mins / 60).toFixed(2)} hours × £${(+i.rate).toFixed(2)} = ${gbp(i.amount)}` : `${i.label}: ${i.type === 'deduct' ? '−' : ''}${gbp(i.amount)}`));
+  if (l.noHoliday) out.push('Holiday pay: none (unticked on their Admin tab)');
   if (!l.ok) return out;
   out.push(`Gross pay: ${gbp(l.gross)}`);
   if (l.taxable !== l.gross) out.push(`Taxable pay, after the pension: ${gbp(l.taxable)}`);
