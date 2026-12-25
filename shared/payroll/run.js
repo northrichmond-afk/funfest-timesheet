@@ -3,7 +3,8 @@
 import { incomeTax, monthNi, directorNi, studentLoans, pension, parseTaxCode, minimumWage, toPence } from './calc.js';
 import { RATES, NI_RATES, taxYearOf, taxMonthOf, taxMonthDates } from './rates.js';
 import { ageOn, payrollMissing } from '../payrollperson.js';
-import { getsHolidayPay } from '../hours.js';
+import { getsHolidayPay, localDate } from '../hours.js';
+import { rateOn, payByRate, holidayPence } from '../payrate.js';
 
 export const VERSION = '2026/27 rates, v1';
 /** Figures kept per person per tax year (pence). */
@@ -27,12 +28,12 @@ export function soFar(staffId, runs, opening, year, month, ignoreRun = null) {
   return { ytd, month: inMonth };
 }
 
-/** Hours of a set of shifts: { mins, clubs: { slug: mins }, open, unapproved }. paidMins(entry) = Timesheets' paid minutes. */
+/** Hours of a set of shifts: { mins, days: { day: mins }, clubs: { slug: mins }, open, unapproved }. paidMins(entry) = Timesheets' paid minutes. */
 export function hoursOf(entries, paidMins, clubOf = () => null) {
-  const out = { mins: 0, clubs: {}, open: 0, unapproved: 0 };
+  const out = { mins: 0, days: {}, clubs: {}, open: 0, unapproved: 0 };
   for (const e of entries) {
     if (!e.actual_end) { out.open++; continue; }
-    const m = paidMins(e); out.mins += m;
+    const m = paidMins(e), day = localDate(e.actual_start); out.mins += m; out.days[day] = (out.days[day] || 0) + m;
     const c = clubOf(e) || ''; out.clubs[c] = (out.clubs[c] || 0) + m;
     if (e.status !== 'approved') out.unapproved++;
   }
@@ -40,20 +41,19 @@ export function hoursOf(entries, paidMins, clubOf = () => null) {
 }
 
 /**
- * One person's line. person: { id, name, hourly_rate, date_of_birth, ni_number, start_date, payroll: payroll_people row };
+ * One person's line. person: { id, name, hourly_rate, rate_changes, date_of_birth, ni_number, start_date, payroll: payroll_people row };
  * hours: hoursOf(); change: { extras: [{ label, amount (£), type: 'pay' | 'expense' | 'deduct' }] }; past: soFar(); settings: { holidayRate, pension… }.
  * Problems stop the run being approved; warnings are to check.
  */
 export function payLine({ person, hours, change = {}, past, settings = {}, payDate, hoursFrom, hoursTo }) {
   const d = person.payroll || {}, year = taxYearOf(payDate), month = taxMonthOf(payDate), problems = [], warnings = [], items = [];
-  const salaried = d.pay_type === 'salary', rate = +person.hourly_rate || 0;
+  const salaried = d.pay_type === 'salary', byRate = salaried ? [] : payByRate(person, hours.days ? Object.entries(hours.days).map(([day, mins]) => ({ day, mins })) : [{ day: hoursTo || payDate, mins: hours.mins }]);
   if (!RATES[year]) problems.push(`the ${year}/${String(year + 1).slice(2)} tax rates aren’t in the app yet`);
   if (salaried) { if (+d.monthly_salary > 0) items.push({ label: 'Salary', amount: toPence(d.monthly_salary), type: 'pay' }); else problems.push('no monthly salary'); }
   else if (hours.mins) {
-    if (!rate) problems.push('no hourly rate (Admin tab)');
-    const basic = Math.round(hours.mins * toPence(rate) / 60);
-    items.push({ label: 'Hours worked', amount: basic, type: 'pay', mins: hours.mins, rate });
-    const hol = getsHolidayPay(person) ? Math.round(basic * (+settings.holidayRate || 0) / 100) : 0;
+    if (byRate.some(g => !g.rate)) problems.push('no hourly rate (Admin tab)');
+    for (const g of byRate) items.push({ label: 'Hours worked', amount: g.pence, type: 'pay', mins: g.mins, rate: g.rate });   // each shift at its own day's rate
+    const hol = getsHolidayPay(person) ? holidayPence(byRate.reduce((a, g) => a + g.pence, 0), settings.holidayRate) : 0;
     if (hol) items.push({ label: `Holiday pay (${+settings.holidayRate}%)`, amount: hol, type: 'pay' });
   }
   for (const x of change.extras || []) if (+x.amount) items.push({ label: x.label || 'Extra', amount: toPence(x.amount), type: x.type });
@@ -70,10 +70,11 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
   if (age != null && RATES[year]) {
     // Minimum wage: by their age, and the rates in force, on the FIRST day of the pay period (National Minimum Wage Regulations
     // 2015, reg. 4B). A birthday or a new rate during it counts from the next period, so that gets a warning of its own.
-    if (!salaried && hours.mins && rate) {
+    if (byRate.some(g => g.rate)) {
       const min = minWageOn(person.date_of_birth, hoursFrom || payDate), after = hoursTo && plus(hoursTo, 1), next = after ? minWageOn(person.date_of_birth, after) : 0;
-      if (rate < min) warnings.push(`£${rate.toFixed(2)} an hour is below the minimum wage for their age (£${min.toFixed(2)})`);
-      else if (rate < next) warnings.push(`needs at least £${next.toFixed(2)} an hour from ${after.split('-').reverse().join('/')}: the minimum wage for their age`);
+      const low = byRate.filter(g => g.rate && g.rate < min);
+      if (low.length) warnings.push(...low.map(g => `£${g.rate.toFixed(2)} an hour is below the minimum wage for their age (£${min.toFixed(2)})`));
+      else if (next && rateOn(person, after) < next) warnings.push(`needs at least £${next.toFixed(2)} an hour from ${after.split('-').reverse().join('/')}: the minimum wage for their age`);
     }
     if (d.ni_letter === 'M' && age >= 21) problems.push('NI letter M is for under 21s');
     if (d.ni_letter === 'A' && age < 21) warnings.push('under 21: the NI letter is usually M');

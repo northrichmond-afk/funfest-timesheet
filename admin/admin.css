@@ -171,3 +171,11 @@ tr.cd-row { cursor: pointer; user-select: none; }
 tr.pay-row td.num { white-space: nowrap; }
 #payPane .msg { margin-bottom: .8rem; }
 #payPane .msg.info { background: #eef2ff; color: #3730a3; }
+
+/* Employees › Admin: when a new hourly rate starts, and the rates it leaves */
+.rate-from { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.rate-from input[type=date] { width: auto; }
+.rate-fix { margin-top: .5rem; }
+ul.rates { list-style: none; margin: .4rem 0 0; padding: 0; }
+ul.rates li { padding: .15rem 0; }
+ul.rates button { padding: .05rem .45rem; margin-left: .3rem; }
