@@ -68,3 +68,16 @@ export function rateText(person, today, unit = '') {
   const now = rateOn(person, today); if (!now) return '';
   return [gbp(now) + unit, ...rateList(person).filter(r => r.from > today).map(r => `then ${gbp(r.rate)} from ${rateDay(r.from)}`)].join(', ');
 }
+
+/** Months of salary between two days: whole calendar months that have started, while they were employed.
+ *  salary: { start_date, leaving_date }. Part of a month counts nothing: a salary is paid by the month. */
+export function salaryMonths(salary, from, to, today) {
+  let [y, m] = from.split('-').map(Number), n = 0;
+  if (!from.endsWith('-01')) m++;
+  for (; ; m++) {
+    if (m > 12) { m -= 12; y++; }
+    const first = `${y}-${String(m).padStart(2, '0')}-01`, last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    if (last > to || first > today) return n;
+    if ((!salary.start_date || salary.start_date <= last) && (!salary.leaving_date || salary.leaving_date >= first)) n++;
+  }
+}
