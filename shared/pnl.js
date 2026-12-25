@@ -48,6 +48,14 @@ export function cardFeesByDay(payments = [], lines = []) {
   return out;
 }
 
+/** Only the days in the period: { [day]: … } → the same, from `from` to `to`. An order's money is first spread over all
+ *  its days (give revenueByDay / cardFeesByDay every line of the order), then cut to the period, so an order running
+ *  over two months counts its share in each, never its whole price twice. */
+export const daysIn = (byDay, from, to) => Object.fromEntries(Object.entries(byDay).filter(([d]) => d >= from && d <= to));
+
+/** The first day the P&L counts: the period's, or the day the business took the club over (clubs.details.since) if later. */
+export const pnlStart = (from, since) => (since && since > from ? since : from);
+
 /** Staff cost per day: shifts [{ day, paidMins, rate }] → { [day]: { cost, mins, noRate } } (noRate: shifts with no hourly rate). */
 export function staffCostByDay(shifts = []) {
   const out = {};

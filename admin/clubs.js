@@ -260,7 +260,7 @@ function editClub(ctx, c, clubs, after) {
     <label>Premises (address on invoices)<input name="premises" value="${esc(c.premises || '')}"${miss('premises')}></label>
     <div class="row"><label>Ofsted number<input name="ofsted" value="${esc(c.ofsted || '')}"${miss('ofsted')}></label>
       <label>Status<select name="active"><option value="true" ${c.active ? 'selected' : ''}>Active</option><option value="false" ${!c.active ? 'selected' : ''}>Inactive</option></select></label></div>
-    <label>Run by your business since<input type="date" name="d_since" value="${esc(d.since || '')}"><span class="small muted">Only for a club you took over: staff pay from before this date isn’t shared to it on the P&amp;L. Empty = always yours.</span></label>
+    <label>Run by your business since<input type="date" name="d_since" value="${esc(d.since || '')}"><span class="small muted">Only for a club you took over: the P&amp;L leaves out everything before this date. Empty = always yours.</span></label>
     <details open><summary>Invoice details</summary>
       ${isNew ? '<p class="small muted">Filled in from the Business details (and the childcare setting reference from your other club): change anything that differs for this club.</p>' : ''}
       <div class="stack">${DETAIL_FIELDS.map(([k, l]) => `<label>${esc(l)}<input name="d_${k}" value="${esc(d[k] || '')}"${miss(k)}></label>`).join('')}</div>

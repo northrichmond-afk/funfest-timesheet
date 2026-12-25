@@ -6,7 +6,7 @@ import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { esc, toast } from '../shared/ui.js';
 import { calcEntry, rulesFor, localDate, fmtHours } from '../shared/hours.js';
-import { revenueByDay, staffCostByDay, rentByDay, pnlRows, cardFeesByDay } from '../shared/pnl.js';
+import { revenueByDay, staffCostByDay, rentByDay, pnlRows, cardFeesByDay, daysIn, pnlStart } from '../shared/pnl.js';
 import { bankStaffCost, clubBankDays, withBankCost, LOOK_BACK, LOOK_AHEAD } from '../shared/bankstaff.js';
 import { clubsLoaded } from '../shared/clubs.js';
 import { franchiseFees } from '../shared/org.js';
@@ -17,6 +17,10 @@ const monthOf = (d = new Date()) => [iso(new Date(d.getFullYear(), d.getMonth(),
 const dayName = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 let range = monthOf();
 remember('pnl', () => range, v => { range = v; }, { daily: true });
+
+// every booking line of these orders, whatever the day (150 ids at a time, more than 1000 rows if there are)
+const linesOf = async (sb, club, ids) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 150) }, (_, i) => allRows(o => sb.from('booking_lines')
+  .select('order_id,day,slot,refunded', o).eq('site', club).in('order_id', ids.slice(i * 150, i * 150 + 150)).order('line_id'))))).flat();
 
 // rows for a list of order ids, 150 ids a request, all at once
 async function byOrder(ids, q) {
@@ -78,28 +82,30 @@ function bankCard(bank, from, to) {
 export async function tabPnl(ctx) {
   const { sb, view, club, clubLabel, sites, staff, rules } = ctx;
   const [from, to] = range;
+  const since = clubsLoaded.find(c => c.slug === club)?.details?.since || '', start = pnlStart(from, since);   // nothing before the business ran the club
   view.innerHTML = '<p class="center muted">Working out the P&amp;L…</p>';
   try {
     const siteIds = sites.map(s => s.id);
-    const lines = club ? await allRows(o => sb.from('booking_lines').select('order_id,day,slot,refunded', o).eq('site', club).gte('day', from).lte('day', to).order('line_id')) : [];
+    const lines = club ? await allRows(o => sb.from('booking_lines').select('order_id,day,slot,refunded', o).eq('site', club).gte('day', start).lte('day', to).order('line_id')) : [];
     const ids = [...new Set(lines.map(l => l.order_id))];
-    const [orders, pays] = await Promise.all([
+    const [orders, pays, orderLines] = await Promise.all([
       byOrder(ids, some => sb.from('recon_orders').select('order_id,total,refunded,status').eq('site', club).in('order_id', some)),
       byOrder(ids, some => sb.from('pp_payments').select('order_id,subsidies').eq('site', club).in('order_id', some)),
+      linesOf(sb, club, ids),
     ]);
-    const fromTs = new Date(from + 'T00:00:00').toISOString(), toTs = new Date(new Date(to + 'T00:00:00').getTime() + 864e5).toISOString();
+    const fromTs = new Date(start + 'T00:00:00').toISOString(), toTs = new Date(new Date(to + 'T00:00:00').getTime() + 864e5).toISOString();
     const entries = siteIds.length ? await allRows(o => sb.from('time_entries').select('id,staff_id,site_id,actual_start,actual_end,paid_mins_override,planned_shifts(*)', o)
       .in('site_id', siteIds).gte('actual_start', fromTs).lt('actual_start', toTs).order('actual_start').order('id')) : [];
-    const { data: rooms, error: e3 } = siteIds.length ? await sb.from('venue_rooms').select('site_id,day,classrooms').in('site_id', siteIds).gte('day', from).lte('day', to) : { data: [] };
+    const { data: rooms, error: e3 } = siteIds.length ? await sb.from('venue_rooms').select('site_id,day,classrooms').in('site_id', siteIds).gte('day', start).lte('day', to) : { data: [] };
     if (e3 && !/venue_rooms|schema cache/i.test(e3.message)) throw e3;
     const rate = new Map(staff.map(s => [s.id, s.hourly_rate])), who = new Map(staff.map(s => [s.id, s]));
     const shifts = entries.filter(e => e.actual_end).map(e => ({ day: localDate(e.actual_start), paidMins: calcEntry(e, e.planned_shifts, rulesFor(rules, who.get(e.staff_id))).paidMins, rate: rate.get(e.staff_id) }));
-    const bank = await bankCosts(ctx, from, to);
-    const revenue = revenueByDay(orders, lines);
+    const bank = await bankCosts(ctx, start, to);
+    const revenue = daysIn(revenueByDay(orders, orderLines), start, to);
     const openDays = [...new Set(lines.filter(l => !l.refunded).map(l => l.day))];
     const rent = rentByDay(openDays, sites, rooms || []);
     const ff = franchiseFees();
-    const { rows, total } = pnlRows(revenue, bank ? withBankCost(staffCostByDay(shifts), bank.days) : staffCostByDay(shifts), rent, ff, cardFeesByDay(pays, lines));
+    const { rows, total } = pnlRows(revenue, bank ? withBankCost(staffCostByDay(shifts), bank.days) : staffCostByDay(shifts), rent, ff, daysIn(cardFeesByDay(pays, orderLines), start, to));
     const noRent = !sites.some(s => +s.rent_per_day > 0);
     const margin = total.revenue ? Math.round(total.profit / total.revenue * 100) : null;
     view.innerHTML = `<div class="card">
@@ -111,6 +117,7 @@ export async function tabPnl(ctx) {
         <button id="pNext">›</button>
         <button id="pThis">This month</button><button id="pLast">Last month</button><button id="pYear">This year</button>
       </div>
+      ${start > from ? `<div class="msg info small">Your business has run this club since ${esc(dayName(since))} ${since.slice(0, 4)}, so nothing before that is counted. Change it on Setup › Business and clubs › Edit club.</div>` : ''}
       <div class="stats">
         <div class="stat"><div class="v">${gbp(total.revenue)}</div><div class="k">Revenue (orders)</div></div>
         <div class="stat"><div class="v">${gbp(total.staff)}</div><div class="k">Staff cost (${total.bank ? `${gbp(total.bank)} from the bank${total.staffMins ? `, ${fmtHours(total.staffMins)} on Timesheets` : ''}` : `${fmtHours(total.staffMins)} paid`})</div></div>
@@ -132,7 +139,7 @@ export async function tabPnl(ctx) {
         Staff cost: Timesheets’ <b>Paid</b> hours × each person’s hourly rate${bank?.days && Object.keys(bank.days).length ? '; 🏦 days are from the bank statements, before Timesheets started' : ''}. Rent: on days with bookings, the Rota’s <b>Classrooms</b> (1 unless changed) × the venue’s rent per classroom per day.
         Franchise fees: ${ff.feePct}% franchise fee + ${ff.levyPct}% marketing levy on the revenue, plus ${ff.vatPct}% VAT on both
         (${gbp(total.fee)} + ${gbp(total.levy)} + ${gbp(total.feesVat)} VAT; set on Setup › Payments). PonchoPay fees: the commission PonchoPay took on each order’s payments (from the PonchoPay sync), spread over the days booked. Holiday pay and other costs aren’t included.</p>
-    </div>${bankCard(bank, from, to)}`;
+    </div>${bankCard(bank, start, to)}`;
     const $ = id => view.querySelector('#' + id);
     const bd = $('bankStaff'); if (bd) bd.ontoggle = () => { bankOpen = bd.open; };
     const saveRule = async (key, change) => {

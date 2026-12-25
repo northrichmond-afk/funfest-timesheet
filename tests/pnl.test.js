@@ -41,3 +41,13 @@ test('cardFeesByDay: PonchoPay fees spread over the order’s days and taken off
   assert.equal(total.card, 0.9);
   assert.equal(total.profit, 149.1);
 });
+
+test('an order over two months counts its share in each; a club taken over counts from that day', async () => {
+  const { daysIn, pnlStart, revenueByDay } = await import('../shared/pnl.js');
+  const lines = [{ order_id: 1, day: '2026-07-21', slot: '' }, { order_id: 1, day: '2026-07-31', slot: '' }, { order_id: 1, day: '2026-08-03', slot: '' }];
+  const all = revenueByDay([{ order_id: 1, total: 90, status: 'completed' }], lines);
+  assert.deepEqual(daysIn(all, '2026-07-01', '2026-07-31'), { '2026-07-21': 30, '2026-07-31': 30 });
+  assert.deepEqual(daysIn(all, '2026-08-01', '2026-08-31'), { '2026-08-03': 30 });
+  assert.equal(pnlStart('2026-07-01', '2026-07-22'), '2026-07-22'); assert.equal(pnlStart('2026-08-01', '2026-07-22'), '2026-08-01'); assert.equal(pnlStart('2026-07-01', ''), '2026-07-01');
+  assert.deepEqual(daysIn(all, pnlStart('2026-07-01', '2026-07-22'), '2026-07-31'), { '2026-07-31': 30 });
+});
