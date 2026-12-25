@@ -6,6 +6,7 @@ import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { esc, toast } from '../shared/ui.js';
 import { calcEntry, rulesFor, localDate, fmtHours } from '../shared/hours.js';
+import { rateOn } from '../shared/payrate.js';
 import { revenueByDay, staffCostByDay, rentByDay, pnlRows, cardFeesByDay, daysIn, pnlStart } from '../shared/pnl.js';
 import { bankStaffCost, clubBankDays, withBankCost, LOOK_BACK, LOOK_AHEAD } from '../shared/bankstaff.js';
 import { clubsLoaded } from '../shared/clubs.js';
@@ -78,7 +79,7 @@ function bankCard(bank, from, to) {
   </details>`;
 }
 
-/** ctx = { sb, view, club, clubLabel, sites (the club's venues), allSites (every club's), staff (everyone, with hourly_rate), rules (pay rules) } */
+/** ctx = { sb, view, club, clubLabel, sites (the club's venues), allSites (every club's), staff (everyone, with their hourly rates), rules (pay rules) } */
 export async function tabPnl(ctx) {
   const { sb, view, club, clubLabel, sites, staff, rules } = ctx;
   const [from, to] = range;
@@ -98,8 +99,8 @@ export async function tabPnl(ctx) {
       .in('site_id', siteIds).gte('actual_start', fromTs).lt('actual_start', toTs).order('actual_start').order('id')) : [];
     const { data: rooms, error: e3 } = siteIds.length ? await sb.from('venue_rooms').select('site_id,day,classrooms').in('site_id', siteIds).gte('day', start).lte('day', to) : { data: [] };
     if (e3 && !/venue_rooms|schema cache/i.test(e3.message)) throw e3;
-    const rate = new Map(staff.map(s => [s.id, s.hourly_rate])), who = new Map(staff.map(s => [s.id, s]));
-    const shifts = entries.filter(e => e.actual_end).map(e => ({ day: localDate(e.actual_start), paidMins: calcEntry(e, e.planned_shifts, rulesFor(rules, who.get(e.staff_id))).paidMins, rate: rate.get(e.staff_id) }));
+    const who = new Map(staff.map(s => [s.id, s]));
+    const shifts = entries.filter(e => e.actual_end).map(e => { const day = localDate(e.actual_start), p = who.get(e.staff_id); return { day, paidMins: calcEntry(e, e.planned_shifts, rulesFor(rules, p)).paidMins, rate: rateOn(p, day) }; });
     const bank = await bankCosts(ctx, start, to);
     const revenue = daysIn(revenueByDay(orders, orderLines), start, to);
     const openDays = [...new Set(lines.filter(l => !l.refunded).map(l => l.day))];

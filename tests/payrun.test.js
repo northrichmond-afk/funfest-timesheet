@@ -59,7 +59,7 @@ test('problems stop a line; things to check don’t', () => {
   assert.equal(line({ person: person({}, { tax_code: '' }) }).net, undefined);
 });
 test('the whole run: who is in it, totals, cost per club', () => {
-  const E = (staff_id, site_id, h, x = {}) => ({ staff_id, site_id, actual_end: 'x', status: 'approved', mins: h * 60, ...x });
+  const E = (staff_id, site_id, h, x = {}) => ({ staff_id, site_id, actual_start: '2026-12-21T09:00:00Z', actual_end: 'x', status: 'approved', mins: h * 60, ...x });
   const people = [person(), person({ id: 'q', name: 'Ben' }), person({ id: 'n', name: 'Cara', on_payroll: false }), person({ id: 'z', name: 'No Hours' }), person({ id: 'o', name: 'Out' }), person({ id: 's', name: 'Sal' }, { pay_type: 'salary', monthly_salary: 1000 })];
   const r = buildRun({ people, entries: [E('p', 'v1', 30), E('p', 'v2', 10), E('q', 'v1', 5), E('n', 'v1', 9), E('o', 'v1', 4)], paidMins: e => e.mins, clubOf: e => ({ v1: 'a', v2: 'b' }[e.site_id]),
     runs: [], opening: [], settings: { holidayRate: 0 }, run: { id: 'r', pay_date: '2026-12-31', hours_from: '2026-12-01', hours_to: '2026-12-31', changes: { o: { out: true } } } });
@@ -67,7 +67,7 @@ test('the whole run: who is in it, totals, cost per club', () => {
   assert.equal(r.totals.gross, 56000 + 7000 + 100000); assert.equal(r.totals.people, 3);
   const c = costByClub(r.lines); assert.equal(c.a + c.b + c[''], r.totals.cost); assert.equal(c.b, Math.round(r.lines[0].cost / 4)); assert.equal(c[''], r.lines[2].cost);
   assert.equal(runCsv(r.lines).split('\r\n').length, 4); assert.match(runCsv([{ ...r.lines[0], name: '=cmd' }]), /'=cmd/);
-  assert.deepEqual(hoursOf([{ actual_end: null }], () => 60), { mins: 0, clubs: {}, open: 1, unapproved: 0 });
+  assert.deepEqual(hoursOf([{ actual_end: null }], () => 60), { mins: 0, days: {}, clubs: {}, open: 1, unapproved: 0 });
 });
 test('what’s owed to HMRC: the allowance is used up month by month', () => {
   const run = (m, er) => ({ status: 'approved', tax_year: 2026, tax_month: m, totals: { tax: 1000, ee: 500, er, student: 100, postgrad: 0 } });
@@ -95,4 +95,20 @@ test('minimum wage: their age on the first day of the pay period, and what the n
   assert.deepEqual(at('2006-01-02', ...dec), []); assert.deepEqual(at('2005-12-02', ...dec, 12.71), []);
   assert.deepEqual(at('1990-01-01', '2026-03-01', '2026-03-31', 12.21, '2026-04-10'), ['needs at least £12.71 an hour from 01/04/2026: the minimum wage for their age']);   // March's hours paid in April: the new rates count from April's
   assert.deepEqual(at('1990-01-01', '2026-04-01', '2026-04-30', 12.21), ['£12.21 an hour is below the minimum wage for their age (£12.71)']);
+});
+test('a pay rise during the run: each shift at its own day’s rate, on its own line', () => {
+  const kay = { hourly_rate: 10, rate_changes: [{ from: '2026-12-15', rate: 12.71 }] };
+  const hours = { mins: 1800, days: { '2026-12-14': 600, '2026-12-15': 600, '2026-12-16': 600 }, clubs: { a: 1800 }, open: 0, unapproved: 0 };
+  const l = line({ person: person(kay), hours, payDate: '2026-12-31', hoursFrom: '2026-12-01', hoursTo: '2026-12-31' });
+  assert.deepEqual(l.items.map(i => [i.label, i.mins, i.rate, i.amount]), [['Hours worked', 600, 10, 10000], ['Hours worked', 1200, 12.71, 25420], ['Holiday pay (12.07%)', undefined, undefined, 4275]]);
+  assert.match(explainLine(l).join('\n'), /10 hours × £10.00 = £100.00\nHours worked: 20 hours × £12.71 = £254.20/);
+  assert.deepEqual(l.warnings.filter(w => /minimum wage/.test(w)), ['£10.00 an hour is below the minimum wage for their age (£12.71)']);   // only the lower rate
+  const e = (d, h) => ({ staff_id: 'p', actual_start: `${d}T09:00:00Z`, actual_end: 'x', status: 'approved', m: h * 60 });
+  const run = buildRun({ people: [person(kay)], entries: [e('2026-12-16', 10), e('2026-12-14', 10)], paidMins: x => x.m, clubOf: () => 'a', runs: [], opening: [], settings: {}, run: { id: 'r', pay_date: '2026-12-31', hours_from: '2026-12-01', hours_to: '2026-12-31' } });
+  assert.deepEqual(run.lines[0].items.map(i => [i.rate, i.amount]), [[10, 10000], [12.71, 12710]]);
+});
+test('the next period’s minimum wage: no warning once the rise is entered', () => {
+  const w = rate_changes => line({ person: person({ hourly_rate: 10.85, date_of_birth: '2005-12-02', rate_changes }), payDate: '2026-12-31', hoursFrom: '2026-12-01', hoursTo: '2026-12-31' }).warnings.filter(x => /minimum wage/.test(x));
+  assert.equal(w([]).length, 1); assert.deepEqual(w([{ from: '2027-01-01', rate: 12.71 }]), []);
+  assert.equal(w([{ from: '2027-01-01', rate: 12 }]).length, 1); assert.equal(w([{ from: '2027-02-01', rate: 12.71 }]).length, 1);   // not enough, or too late
 });

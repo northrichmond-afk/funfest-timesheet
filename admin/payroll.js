@@ -5,6 +5,7 @@ import { esc, toast } from '../shared/ui.js';
 import { allRows } from '../shared/allrows.js';
 import { remember } from '../shared/keep.js';
 import { payrollMissing } from '../shared/payrollperson.js';
+import { rateText } from '../shared/payrate.js';
 import { RATES, taxYearOf, taxMonthOf, taxMonthDates, yearLabel } from '../shared/payroll/rates.js';
 import { VERSION, YTD_KEYS, YTD_LABELS, buildRun, costByClub, hmrcMonths, nextRunDates, explainLine, runCsv, csv } from '../shared/payroll/run.js';
 import { payslipsPdf } from './payslip.js';
@@ -174,7 +175,7 @@ function peoplePane(c, box) {
   box.innerHTML = `<div class="card"><h2 style="margin-top:0">People on payroll</h2><p class="small muted">${ready} of ${rows.length} have everything HMRC needs. Double-click someone, or press Open, to fill in their details. Take someone off payroll on their Admin tab.</p>
     <div class="table-wrap"><table><tr><th>Name</th><th>Payroll ID</th><th>Paid by</th><th>Tax code</th><th>NI letter</th><th>Pension</th><th>Still needed for HMRC</th><th></th></tr>
     ${rows.map(({ p, miss }) => { const d = p.payroll || {}; return `<tr class="pp" data-id="${p.id}"><td><b>${esc(p.name)}</b>${['active', 'invited'].includes(p.status) ? '' : ` <span class="pill">${esc(p.status)}</span>`}</td><td>${esc(d.payroll_id || '')}</td>
-      <td>${d.pay_type === 'salary' ? `${gbp(Math.round(+d.monthly_salary * 100))} a month` : p.hourly_rate ? `£${(+p.hourly_rate).toFixed(2)} an hour` : '<span class="pill warn">no rate</span>'}</td><td>${esc(d.tax_code || '')}${d.tax_month1 ? ' M1' : ''}</td><td>${esc(d.ni_letter || '')}</td><td>${d.in_pension ? 'Yes' : ''}</td>
+      <td>${d.pay_type === 'salary' ? `${gbp(Math.round(+d.monthly_salary * 100))} a month` : esc(rateText(p, today(), ' an hour')) || '<span class="pill warn">no rate</span>'}</td><td>${esc(d.tax_code || '')}${d.tax_month1 ? ' M1' : ''}</td><td>${esc(d.ni_letter || '')}</td><td>${d.in_pension ? 'Yes' : ''}</td>
       <td class="small">${miss.length ? esc(p.payroll ? miss.join(', ') : 'Not started') : '✅'}</td><td><button class="small" data-pp="${p.id}">Open</button></td></tr>`; }).join('')}</table></div></div>`;
   box.querySelectorAll('[data-pp]').forEach(b => { b.onclick = () => c.openPerson(b.dataset.pp, c.again); });
   box.querySelectorAll('tr.pp').forEach(r => { r.ondblclick = e => { if (!e.target.closest('button')) c.openPerson(r.dataset.id, c.again); }; });

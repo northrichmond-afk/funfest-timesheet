@@ -7,6 +7,8 @@ import { sb } from '../shared/supabase.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { dbsStatusHTML, dbsCheckForm, dbsCheckDetailsHTML } from './dbscheck.js';
 import { esc, toast } from '../shared/ui.js';
+import { rateText } from '../shared/payrate.js';
+import { localDate } from '../shared/hours.js';
 import { renewalRequestOpen, renewalRequestEmail, dbsCheckEmail, detailsViewHTML, detailsFormHTML, wireDetailsForm, readDetailsForm, checkDetails, SECTIONS, OFFICE_SECTIONS, OFFICE_FIELDS,
   displayValue, matchFolder, safeName, docFileName, detailsFileName, DOC_KINDS } from '../shared/staffdetails.js';
 import { loadJsPDF, imageData } from './invoice.js';
@@ -362,7 +364,7 @@ export async function openStaffDetails(dlg, s, ctx = {}) {
         ${row('Phone', esc(p?.phone || s.phone || ''))}
         ${row('Role', s.role === 'admin' ? 'Admin' : 'Staff')}
         ${row('Default venue', esc(ctx.siteName ? (s.default_site_id ? ctx.siteName(s.default_site_id) : '') : ''))}
-        ${row('Hourly rate', s.hourly_rate ? '£' + Number(s.hourly_rate).toFixed(2) : '')}
+        ${row('Hourly rate', rateText(s, localDate(new Date())))}
         ${row('Date of birth', p?.date_of_birth ? esc(displayValue('date', p.date_of_birth)) : '<span class="muted">not given yet</span>')}
         ${row('Start date', p?.start_date ? esc(displayValue('date', p.start_date)) : '')}
         ${row('DBS certificate', `${dbsLine}<div style="margin-top:.3rem"><button type="button" id="reqDbsCheck" class="small">📨 Request DBS check details</button></div>`)}
