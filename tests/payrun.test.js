@@ -79,3 +79,13 @@ test('a payslip’s deductions come to total pay less net pay', async () => {
   const l = line({ person: person({}, { in_pension: true, student_loan: '5' }), hours: hrs(200), change: { extras: [{ label: 'Travel', amount: 10, type: 'expense' }, { label: 'Uniform', amount: 5, type: 'deduct' }] } }), r = payslipRows(l);
   assert.equal(r.pay.reduce((a, x) => a + x[2], 0), l.gross + l.expenses); assert.equal(r.off.reduce((a, x) => a + x[1], 0), l.gross + l.expenses - l.net); assert.ok(r.off.some(([k]) => k === 'Student loan'));
 });
+test('minimum wage: their age on the first day of the pay period, and what the next period needs', () => {
+  const at = (dob, from, to, rate = 10.85, payDate = to) => line({ person: person({ hourly_rate: rate, date_of_birth: dob }), payDate, hoursFrom: from, hoursTo: to }).warnings.filter(w => /minimum wage/.test(w));
+  const dec = ['2026-12-01', '2026-12-31'], below = '£10.85 an hour is below the minimum wage for their age (£12.71)';
+  assert.deepEqual(at('2005-12-02', ...dec), ['needs at least £12.71 an hour from 01/01/2027: the minimum wage for their age']);   // 21 during December: from January's pay
+  assert.deepEqual(at('2005-12-31', ...dec), at('2005-12-02', ...dec)); assert.deepEqual(at('2006-01-01', ...dec), at('2005-12-02', ...dec));
+  assert.deepEqual(at('2005-12-01', ...dec), [below]); assert.deepEqual(at('2005-11-30', ...dec), [below]);                        // 21 by the first day
+  assert.deepEqual(at('2006-01-02', ...dec), []); assert.deepEqual(at('2005-12-02', ...dec, 12.71), []);
+  assert.deepEqual(at('1990-01-01', '2026-03-01', '2026-03-31', 12.21, '2026-04-10'), ['needs at least £12.71 an hour from 01/04/2026: the minimum wage for their age']);   // March's hours paid in April: the new rates count from April's
+  assert.deepEqual(at('1990-01-01', '2026-04-01', '2026-04-30', 12.21), ['£12.21 an hour is below the minimum wage for their age (£12.71)']);
+});
