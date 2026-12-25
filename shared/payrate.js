@@ -81,3 +81,13 @@ export function salaryMonths(salary, from, to, today) {
     if ((!salary.start_date || salary.start_date <= last) && (!salary.leaving_date || salary.leaving_date >= first)) n++;
   }
 }
+
+/** Do these days take in only part of a month they're on a salary for (so that month isn't in salaryMonths)? */
+export function salaryPart(salary, from, to, today) {
+  const ends = from.slice(0, 7) === to.slice(0, 7) ? [from.slice(0, 7)] : [from.slice(0, 7), to.slice(0, 7)];
+  return ends.some(ym => {
+    const [y, m] = ym.split('-').map(Number), first = `${ym}-01`, last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const a = first > from ? first : from, b = last < to ? last : to;
+    return a <= b && (a > first || b < last) && first <= today && (!salary.start_date || salary.start_date <= b) && (!salary.leaving_date || salary.leaving_date >= a);
+  });
+}

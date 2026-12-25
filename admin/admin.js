@@ -38,7 +38,7 @@ import { tabPayments, listenForPonchoPay } from './payments.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { importCard } from './staffimport.js';
 import { payrollDialog } from './payrollperson.js';
-import { rateOn, ratesIn, rateText, payByRate, holidayPence, salaryMonths } from '../shared/payrate.js';
+import { rateOn, ratesIn, rateText, payByRate, holidayPence, salaryMonths, salaryPart } from '../shared/payrate.js';
 import { rateBox } from './ratebox.js';
 import { loadOrg, brand, fileBrand, defaultSender, org, sessionTimes, defaultHours, breakRules, holidayPayRate, defaultRadius, selectedClub, setSelectedClub } from '../shared/org.js';
 
@@ -1325,9 +1325,9 @@ async function timesheetSummary(f, entries, shifts = null) {
   const { data: sal } = canEditAdmin() && !state.limited && feat('payroll') ? await sb.rpc('payroll_salaries') : { data: null };
   const salaries = new Map((sal || []).map(x => [x.staff_id, x]));
   for (const [id, x] of salaries) {
-    const s = state.staff.find(p => p.id === id), months = salaryMonths(x, f.from, f.to, today());
-    if (!s || !months || f.status || (f.staff ? f.staff !== id : s.no_timesheet) || (f.site ? s.default_site_id !== f.site : s.default_site_id && !state.sites.some(v => v.id === s.default_site_id))) continue;
-    get(id).salary = months * Math.round(+x.monthly_salary * 100);
+    const s = state.staff.find(p => p.id === id), months = salaryMonths(x, f.from, f.to, today()), part = salaryPart(x, f.from, f.to, today());
+    if (!s || !(months || part) || f.status || (f.staff ? f.staff !== id : s.no_timesheet) || (f.site ? s.default_site_id !== f.site : s.default_site_id && !state.sites.some(v => v.id === s.default_site_id))) continue;
+    Object.assign(get(id), { salary: months * Math.round(+x.monthly_salary * 100), part });   // part: some of the days are only part of a month, which adds no salary
   }
 
   const rows = Object.values(by).sort((a, b) => staffName(a.id).localeCompare(staffName(b.id)));
@@ -1336,6 +1336,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   const who = id => state.staff.find(s => s.id === id), rates = id => (salaries.has(id) ? [] : ratesIn(who(id), f.from, f.to).filter(Boolean)), rate = id => rates(id).length;
   for (const r of rows) r.pence = salaries.has(r.id) ? r.salary || 0 : payByRate(who(r.id), r.worked).reduce((a, g) => a + g.pence, 0);
   const totPay = rows.reduce((s, r) => s + r.pence, 0) / 100;
+  const showPay = totPay || rows.some(r => r.part);
   // Holiday pay for staff with Holiday pay ticked (Employees › Admin), on payroll or not: pay × Setup › Staff rules › holiday pay rate
   const hpRate = holidayPayRate();
   const pay = id => by[id].pence / 100;
@@ -1343,7 +1344,7 @@ async function timesheetSummary(f, entries, shifts = null) {
   const holidayCell = id => (getsHolidayPay(who(id)) ? '£' + holiday(id).toFixed(2) : '<span class="muted small">no holiday pay</span>');
   const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
   // Opening a person's row shows the days that make up their total
-  const cols = totPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
+  const cols = showPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
   const buttons = e => `<div class="actions">
       <button class="small" data-edit="${e.id}">Edit</button>
       ${e.actual_end ? `<button class="small" data-hrs="${e.id}" title="Change the hours actually worked">Hours</button><button class="small" data-calc="${e.id}" title="How the paid hours are worked out">🧮</button>` : ''}
@@ -1360,13 +1361,13 @@ async function timesheetSummary(f, entries, shifts = null) {
     return `<tr><td>${dayLabel(l.date)}</td><td>${esc(siteName((e || p).site_id))}</td><td>${rota ? `${hhmm(rota.expected_start)}–${hhmm(rota.expected_end)}` : '—'}</td>
       <td>${e ? `${localTime(e.actual_start)}–${e.actual_end ? localTime(e.actual_end) : '…'}${done ? `<div class="muted small">${fmtHours(c.shiftMins)}</div>` : ''}` : '—'}</td><td class="num">${done && c.breakMins ? c.breakMins + 'm' : '—'}</td>
       <td class="num">${done ? fmtHours(c.actualMins) : '—'}</td><td class="num">${l.plannedMins == null ? '—' : fmtHours(l.plannedMins)}</td><td class="num">${done ? `<strong>${fmtHours(c.paidMins)}</strong>` : '—'}</td>
-      ${totPay && rate(id) ? `<td class="num">${done ? '£' + (payByRate(who(id), [{ day: l.date, mins: c.paidMins }])[0]?.pence / 100 || 0).toFixed(2) + (rate(id) > 1 ? `<div class="muted small">at £${rateOn(who(id), l.date).toFixed(2)}</div>` : '') : '—'}</td>` : ''}${shifts ? `<td>${e ? statusPill(e) : ''}</td>` : ''}<td class="small ts-notes">${notes}</td>${shifts ? `<td>${e ? buttons(e) : ''}</td>` : ''}</tr>`;
+      ${showPay && rate(id) ? `<td class="num">${done ? '£' + (payByRate(who(id), [{ day: l.date, mins: c.paidMins }])[0]?.pence / 100 || 0).toFixed(2) + (rate(id) > 1 ? `<div class="muted small">at £${rateOn(who(id), l.date).toFixed(2)}</div>` : '') : '—'}</td>` : ''}${shifts ? `<td>${e ? statusPill(e) : ''}</td>` : ''}<td class="small ts-notes">${notes}</td>${shifts ? `<td>${e ? buttons(e) : ''}</td>` : ''}</tr>`;
   };
   const daysRow = r => `<tr class="ts-days" data-days="${r.id}" ${openStaff.has(r.id) ? '' : 'hidden'}><td colspan="${cols}"><table>
-      <tr><th>Day</th><th>Venue</th><th>Rota</th><th>Clocked</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num">Planned</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th>${totPay && rate(r.id) ? '<th class="num">Pay</th>' : ''}${shifts ? '<th>Status</th>' : ''}<th>Notes</th>${shifts ? '<th></th>' : ''}</tr>
+      <tr><th>Day</th><th>Venue</th><th>Rota</th><th>Clocked</th><th class="num">Break</th><th class="num" title="Time worked: the shift less the unpaid break, to the minute">Actual</th><th class="num">Planned</th><th class="num" title="Actual rounded to ${state.settings?.rounding_mins || 0} min (down, up from 5 min short), and no more than the rota's hours">Paid</th>${showPay && rate(r.id) ? '<th class="num">Pay</th>' : ''}${shifts ? '<th>Status</th>' : ''}<th>Notes</th>${shifts ? '<th></th>' : ''}</tr>
       ${(days[r.id] || []).map(l => dayRow(l, r.id)).join('')}
       ${salaries.has(r.id) ? `<tr><td colspan="${shifts ? 11 : 9}" class="muted">Paid a salary of £${(+salaries.get(r.id).monthly_salary).toFixed(2)} a month (Payroll tab), whatever hours they work.${r.salary ? '' : ' It shows for whole months, at their default venue’s club.'}</td></tr>` : ''}
-      <tr class="total-row"><td colspan="6"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${totPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td colspan="${shifts ? 3 : 1}"></td></tr>
+      <tr class="total-row"><td colspan="6"><strong>Total</strong></td><td class="num"><strong>${fmtHours(r.planned)}</strong></td><td class="num"><strong>${fmtHours(r.paid)}</strong></td>${showPay && rate(r.id) ? `<td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : ''}<td colspan="${shifts ? 3 : 1}"></td></tr>
     </table></td></tr>`;
   const out = state.staff.filter(s => s.no_timesheet && ['active', 'invited'].includes(s.status));
   const exceptions = detail.filter(({ e, c }) => e.status === 'flagged' || c.open || c.lateMins || c.earlyFinishMins);
@@ -1374,22 +1375,22 @@ async function timesheetSummary(f, entries, shifts = null) {
   // Two sections: on payroll, then everyone else (On payroll unticked: Employees › Admin), each with its own totals
   const offPay = rows.filter(r => who(r.id)?.on_payroll === false), onPay = rows.filter(r => !offPay.includes(r)), sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
   const table = list => `<div class="table-wrap"><table>
-        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${totPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
+        <tr><th>Staff</th><th class="num">Shifts</th><th class="num">Planned</th><th class="num">Paid</th><th class="num">Paid (dec)</th><th class="num">Variance</th><th class="num">Late</th><th class="num">Early finish</th><th class="num">To review</th>${showPay ? '<th class="num">Pay</th><th class="num">Holiday pay</th><th class="num">Total</th>' : ''}</tr>
         ${list.map(r => `<tr class="ts-staff${soFar(r) && r.paid > soFar(r) ? ' over-planned" title="Paid hours are more than the planned (rota) hours so far. Click for the days' : '" title="Click for the days'}" data-staff="${r.id}" tabindex="0" aria-expanded="${openStaff.has(r.id)}"><td><span class="ts-arrow" aria-hidden="true">▸</span> ${esc(staffName(r.id))}</td><td class="num">${r.shifts}</td><td class="num">${fmtHours(r.planned)}${r.coming ? `<div class="small muted">${fmtHours(r.coming)} to come</div>` : ''}</td>
           <td class="num"><strong>${fmtHours(r.paid)}</strong></td><td class="num">${decimalHours(r.paid)}</td>
           <td class="num">${soFar(r) ? fmtHours(r.paid - soFar(r)) : ''}</td><td class="num">${r.late || ''}</td><td class="num">${r.early || ''}</td>
           <td class="num">${r.unapproved ? `<span class="pill warn">${r.unapproved}</span>` : '<span class="pill ok">✓</span>'}</td>
-          ${totPay ? r.salary ? `<td class="num">£${pay(r.id).toFixed(2)}<div class="muted small">salary</div></td><td></td><td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) + (rate(r.id) > 1 ? `<div class="muted small">${rates(r.id).map(x => '£' + x.toFixed(2)).join(' then ')}</div>` : '') : ''}</td>
+          ${showPay ? r.salary ? `<td class="num">£${pay(r.id).toFixed(2)}<div class="muted small">salary${r.part ? ', whole months only' : ''}</div></td><td></td><td class="num"><strong>£${pay(r.id).toFixed(2)}</strong></td>` : r.part ? '<td class="num muted small" title="A salary is paid by the month: pick the whole month to see it">salary: whole months only</td><td></td><td></td>' : `<td class="num">${rate(r.id) ? '£' + pay(r.id).toFixed(2) + (rate(r.id) > 1 ? `<div class="muted small">${rates(r.id).map(x => '£' + x.toFixed(2)).join(' then ')}</div>` : '') : ''}</td>
             <td class="num">${rate(r.id) ? holidayCell(r.id) : ''}</td>
             <td class="num">${rate(r.id) ? '<strong>£' + (pay(r.id) + holiday(r.id)).toFixed(2) + '</strong>' : ''}</td>` : ''}</tr>${daysRow(r)}`).join('')
           || '<tr><td colspan="12" class="muted">No data for this period.</td></tr>'}
-        ${totPay && list.length ? `<tr class="total-row"><th style="text-align:left">Total</th><th class="num">${sum(list, r => r.shifts)}</th><th class="num">${fmtHours(sum(list, r => r.planned))}</th><th class="num">${fmtHours(sum(list, r => r.paid))}</th><th class="num">${decimalHours(sum(list, r => r.paid))}</th><th colspan="4"></th><th class="num">£${sum(list, r => pay(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => holiday(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => pay(r.id) + holiday(r.id)).toFixed(2)}</th></tr>` : ''}
+        ${showPay && list.length ? `<tr class="total-row"><th style="text-align:left">Total</th><th class="num">${sum(list, r => r.shifts)}</th><th class="num">${fmtHours(sum(list, r => r.planned))}</th><th class="num">${fmtHours(sum(list, r => r.paid))}</th><th class="num">${decimalHours(sum(list, r => r.paid))}</th><th colspan="4"></th><th class="num">£${sum(list, r => pay(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => holiday(r.id)).toFixed(2)}</th><th class="num">£${sum(list, r => pay(r.id) + holiday(r.id)).toFixed(2)}</th></tr>` : ''}
       </table></div>`;
   const html = `    <div class="stats">
       <div class="stat"><div class="v">${decimalHours(totPaid)}</div><div class="k">Paid hours</div></div>
       <div class="stat"><div class="v">${entries.length}</div><div class="k">Shifts</div></div>
       <div class="stat"><div class="v">${exceptions.length + noShows.length}</div><div class="k">Exceptions</div></div>
-      ${totPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Est. gross pay</div></div>
+      ${showPay ? `<div class="stat"><div class="v">£${totPay.toFixed(2)}</div><div class="k">Est. gross pay</div></div>
         <div class="stat"><div class="v">£${totHoliday.toFixed(2)}</div><div class="k">Holiday pay (${hpRate}%)</div></div>
         <div class="stat"><div class="v">£${(totPay + totHoliday).toFixed(2)}</div><div class="k">Total pay</div></div>` : ''}
     </div>
@@ -1444,7 +1445,7 @@ async function timesheetSummary(f, entries, shifts = null) {
     ['Staff', 'Email', 'Shifts', 'Planned hours', 'Paid hours', 'Variance hours', 'Late count', 'Early finish count', 'Hourly rate', 'Gross pay', 'On payroll', 'Holiday pay', 'Total pay', 'Planned hours still to come'],
     ...[...onPay, ...offPay].map(r => { const s = who(r.id) || {}, paid = rate(r.id) || r.salary;
       return [s.name, s.email, r.shifts, decimalHours(r.planned), decimalHours(r.paid), soFar(r) ? decimalHours(r.paid - soFar(r)) : '',
-              r.late, r.early, r.salary ? 'salary' : rates(r.id).join(' then '), paid ? pay(r.id).toFixed(2) : '',
+              r.late, r.early, r.salary || r.part ? `salary${r.part ? ' (whole months only)' : ''}` : rates(r.id).join(' then '), paid ? pay(r.id).toFixed(2) : '',
               s.on_payroll === false ? 'No' : 'Yes', paid ? holiday(r.id).toFixed(2) : '', paid ? (pay(r.id) + holiday(r.id)).toFixed(2) : '', r.coming ? decimalHours(r.coming) : '']; }),
   ]));
   $('csvDet').onclick = () => download(`${fileBrand()}-shifts-${f.from}-to-${f.to}.csv`, toCSV([
