@@ -1320,11 +1320,11 @@ async function timesheetSummary(f, entries, shifts = null) {
   const totPaid = rows.reduce((s, r) => s + r.paid, 0);
   const rate = id => state.staff.find(s => s.id === id)?.hourly_rate;
   const totPay = rows.reduce((s, r) => s + (rate(r.id) ? (r.paid / 60) * rate(r.id) : 0), 0);
-  // Holiday pay for staff on payroll with Holiday pay ticked (Employees › Admin): pay × Setup › Staff rules › holiday pay rate
+  // Holiday pay for staff with Holiday pay ticked (Employees › Admin), on payroll or not: pay × Setup › Staff rules › holiday pay rate
   const hpRate = holidayPayRate();
   const pay = id => (rate(id) ? (by[id].paid / 60) * rate(id) : 0);
   const holiday = id => (getsHolidayPay(state.staff.find(s => s.id === id)) ? pay(id) * hpRate / 100 : 0);
-  const holidayCell = id => { const s = state.staff.find(x => x.id === id); return getsHolidayPay(s) ? '£' + holiday(id).toFixed(2) : `<span class="muted small">${s.on_payroll === false ? 'not on payroll' : 'no holiday pay'}</span>`; };
+  const holidayCell = id => (getsHolidayPay(state.staff.find(s => s.id === id)) ? '£' + holiday(id).toFixed(2) : '<span class="muted small">no holiday pay</span>');
   const totHoliday = rows.reduce((s, r) => s + holiday(r.id), 0);
   // Opening a person's row shows the days that make up their total
   const cols = totPay ? 12 : 9, hhmm = t => String(t).slice(0, 5);
@@ -1782,8 +1782,8 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
       <div class="row">
         <label>Phone<input name="phone" value="${esc(s.phone || '')}"></label>
         <label>Hourly rate £<input name="hourly_rate" type="number" step="0.01" value="${s.hourly_rate ?? ''}"></label>
-        <label class="check" title="Unticked: they invoice you, or are paid some other way. No holiday pay, and left out of pay runs"><input type="checkbox" name="on_payroll" style="width:auto" ${s.on_payroll === false ? '' : 'checked'}> On payroll</label>
-        <label class="check" title="Unticked: no holiday pay is worked out for them on Timesheets or pay runs. The rate is on Setup › Staff rules"><input type="checkbox" name="holiday_pay" style="width:auto"> <span>Holiday pay (${holidayPayRate()}%)<span id="hpNote" class="muted small" hidden>, only for people on payroll</span></span></label>
+        <label class="check" title="Unticked: they invoice you, or are paid some other way, so they're left out of pay runs"><input type="checkbox" name="on_payroll" style="width:auto" ${s.on_payroll === false ? '' : 'checked'}> On payroll</label>
+        <label class="check" title="Unticked: no holiday pay is worked out for them on Timesheets or pay runs. The rate is on Setup › Staff rules"><input type="checkbox" name="holiday_pay" style="width:auto" ${s.holiday_pay === false ? '' : 'checked'}> Holiday pay (${holidayPayRate()}%)</label>
         <label class="check" title="Unticked: the unpaid lunch break is never taken off this person's hours"><input type="checkbox" name="deduct_break" style="width:auto" ${s.deduct_break === false ? '' : 'checked'}> Deduct lunch break (${breakRules().default_break_mins} min, full days)</label>
       </div>
       <div class="row">
@@ -1798,11 +1798,6 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
       </fieldset>
       <div class="row"><button value="cancel" formnovalidate>${readOnly ? 'Close' : 'Cancel'}</button>${readOnly ? '' : '<button class="primary" value="ok">Save</button>'}</div>
     </form>`;
-  // Holiday pay goes with On payroll: greyed out and unticked while they're off it, back to their own setting when they're on
-  const onPay = dlg.querySelector('[name=on_payroll]'), hp = dlg.querySelector('[name=holiday_pay]');
-  let wantsHp = s.holiday_pay !== false;
-  const drawHp = () => { hp.disabled = !onPay.checked; hp.checked = onPay.checked && wantsHp; dlg.querySelector('#hpNote').hidden = onPay.checked; };
-  hp.onchange = () => { wantsHp = hp.checked; }; onPay.onchange = drawHp; drawHp();
   if (readOnly) dlg.querySelectorAll('form input, form select, form textarea').forEach(i => { i.disabled = true; });
   if (!dlg.open) dlg.showModal();
   dlg.querySelector('form').onsubmit = async (ev) => {
@@ -1815,7 +1810,7 @@ function editStaff(s, after = tabStaff, { readOnly = false } = {}) {
     f.email = f.email.trim().toLowerCase();
     f.default_site_id ||= null; f.hourly_rate = f.hourly_rate ? +f.hourly_rate : null; f.phone ||= null;
     f.on_payroll = fd.has('on_payroll');
-    f.holiday_pay = wantsHp;   // kept while they're off payroll
+    f.holiday_pay = fd.has('holiday_pay');
     f.deduct_break = fd.has('deduct_break');
     if (f.email !== s.email.toLowerCase()) f.auth_user_id = null;
     const { error } = await sb.from('staff').update(f).eq('id', s.id);
@@ -1916,7 +1911,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
 
         <h3 style="margin:.6rem 0 0">Holiday pay</h3>
         <label>Holiday pay rate (% of pay for hours worked)<input name="holidayPayRate" type="number" min="0" max="100" step="0.01" value="${holidayPayRate()}"></label>
-        <p class="small muted" style="margin:0">12.07% is the usual rate for staff on irregular hours (5.6 weeks' holiday ÷ the 46.4 weeks worked). Added for everyone on payroll with <b>Holiday pay</b> ticked (Employees › double-click › Admin).</p>
+        <p class="small muted" style="margin:0">12.07% is the usual rate for staff on irregular hours (5.6 weeks' holiday ÷ the 46.4 weeks worked). Added for everyone with <b>Holiday pay</b> ticked (Employees › double-click › Admin), on payroll or not.</p>
 
         <h3 style="margin:.6rem 0 0">Default shift hours</h3>
         <p class="small muted" style="margin:0">Filled in on each day when you put someone on the rota (change any day after), and used by the rota's template.</p>
