@@ -25,7 +25,7 @@ export const FIELD_LABELS = {
   p45_leaving_date: 'P45 leaving date', p45_tax_code: 'P45 tax code', p45_month1: 'P45 month 1', p45_pay: 'P45 pay', p45_tax: 'P45 tax',
   tax_code: 'Tax code', tax_month1: 'Month 1 basis', ni_letter: 'NI letter', student_loan: 'Student loan', postgrad_loan: 'Postgraduate loan',
   is_director: 'Director', director_since: 'Director since', director_ni: 'Director NI method', hours_band: 'Hours band', irregular: 'Irregular payments',
-  pay_type: 'Paid by', monthly_salary: 'Monthly salary', in_pension: 'In the workplace pension',
+  pay_type: 'Paid by', pay_day: 'Pay day', monthly_salary: 'Monthly salary', in_pension: 'In the workplace pension',
 };
 export const TICKS = ['no_ni', 'already_reported', 'p45_month1', 'tax_month1', 'postgrad_loan', 'is_director', 'irregular', 'in_pension'];
 

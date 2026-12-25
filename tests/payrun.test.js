@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { payLine, buildRun, soFar, hoursOf, costByClub, hmrcMonths, nextRunDates, runForDates, totalsOf, explainLine, runCsv, zero } from '../shared/payroll/run.js';
+import { payLine, buildRun, soFar, hoursOf, costByClub, hmrcMonths, nextRunDates, runForDates, payDateOf, totalsOf, explainLine, runCsv, zero } from '../shared/payroll/run.js';
 
 const base = { tax_code: '1257L', ni_letter: 'A', forename: 'A', surname: 'B', gender: 'F', address1: '1', postcode: 'X', payroll_id: '1', hours_band: 'E', already_reported: true };
 const person = (x = {}, d = {}) => ({ id: 'p', name: 'Annabel Testerton', status: 'active', hourly_rate: 14, date_of_birth: '1990-01-01', ni_number: 'AB123456C', start_date: '2025-01-01', payroll: { ...base, ...d }, ...x });
@@ -125,4 +125,14 @@ test('Timesheets’ net pay comes from the pay run for exactly those dates', () 
   assert.equal(k([run('draft', dec)], dec), 'draft'); assert.equal(k([run('draft', dec)], jan, '2027-01-10'), null);        // December's figures aren't settled yet
   assert.equal(k([run('approved', dec)], dec), 'approved'); assert.equal(k([run('approved', dec)], jan), 'next');
   assert.deepEqual(runForDates([], ...dec, '2026-12-25').run, { id: null, status: 'draft', changes: {}, pay_date: '2026-12-31', hours_from: dec[0], hours_to: dec[1] });
+});
+test('someone’s own pay day', () => {
+  const d = (pay_day, run) => payDateOf({ payroll: { pay_day } }, run);
+  assert.equal(d(25, '2026-12-31'), '2026-12-25'); assert.equal(d('25', '2027-01-31'), '2027-01-25'); assert.equal(d(null, '2026-12-31'), '2026-12-31'); assert.equal(payDateOf({}, '2026-12-31'), '2026-12-31');
+  assert.equal(d(31, '2027-02-20'), '2027-02-28'); assert.equal(d(30, '2027-02-28'), '2027-02-28');
+  assert.equal(d(25, '2026-12-05'), '2026-12-05');                                       // the 5th is the tax month before: never split a run
+  const people = [person({ id: 'a' }, { pay_type: 'salary', monthly_salary: 1051, pay_day: 25 }), person({ id: 'b' }, { pay_type: 'salary', monthly_salary: 1051 })];
+  const r = buildRun({ people, entries: [], paidMins: () => 0, clubOf: () => null, runs: [], opening: [], settings: {}, run: { pay_date: '2026-12-31', hours_from: '2026-12-01', hours_to: '2026-12-31' } });
+  assert.deepEqual(r.lines.map(l => [l.pay_date, l.month, l.net === r.lines[0].net]), [['2026-12-25', 9, true], ['2026-12-31', 9, true]]);
+  assert.match(runCsv(r.lines), /2026-12-25/);
 });

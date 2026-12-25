@@ -96,7 +96,7 @@ async function runPage(c, box, run) {
     <div id="cmp">${compareMsg()}</div>
     ${lines.length ? `<div class="table-wrap"><table>
       <tr><th>Name</th><th class="num">Hours</th><th class="num">Gross</th><th class="num">Tax</th><th class="num">NI</th><th class="num">Loans</th><th class="num">Pension</th><th class="num">Net pay</th><th class="num">Employer NI</th><th class="num" title="Type in the net pay from the software you use now">Net pay in other software</th><th></th></tr>
-      ${lines.map(l => `<tr class="pay-row" data-id="${l.staff_id}"><td><b>${esc(l.name)}</b>${l.warnings.length ? `<div class="small muted">⚠ ${esc(l.warnings.join('; '))}</div>` : ''}</td>
+      ${lines.map(l => `<tr class="pay-row" data-id="${l.staff_id}"><td><b>${esc(l.name)}</b>${l.pay_date && l.pay_date !== run.pay_date ? `<div class="small muted">paid on ${esc(day(l.pay_date))}</div>` : ''}${l.warnings.length ? `<div class="small muted">⚠ ${esc(l.warnings.join('; '))}</div>` : ''}</td>
         <td class="num">${hours(l.mins)}</td><td class="num">${gbp(l.gross)}</td>${l.ok ? `<td class="num">${gbp(l.tax)}</td><td class="num">${gbp(l.ee)}</td><td class="num">${l.student + l.postgrad ? gbp(l.student + l.postgrad) : ''}</td><td class="num">${l.penEe ? gbp(l.penEe) : ''}</td><td class="num"><b>${gbp(l.net)}</b></td><td class="num">${gbp(l.er)}</td>`
           : '<td colspan="6" class="center"><span class="pill bad">needs sorting out</span></td>'}
         <td class="num">${isDraft ? `<input type="number" step="0.01" data-other="${l.staff_id}" value="${esc(ch[l.staff_id]?.other ?? '')}" style="width:7em" aria-label="${esc(l.name)}: net pay in other software">` : ch[l.staff_id]?.other ? `£${(+ch[l.staff_id].other).toFixed(2)}` : ''}<span data-mark="${l.staff_id}">${mark(l)}</span></td>
@@ -124,7 +124,7 @@ async function runPage(c, box, run) {
   box.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => extrasDialog(c, c.d.people.find(p => p.id === b.dataset.edit), ch[b.dataset.edit], patch => keep(change(b.dataset.edit, patch), {}, 'Saved')); });
   box.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => keep(change(b.dataset.back, { out: false })); });
   $('csv').onclick = () => save(`Practice pay run ${run.pay_date}.csv`, runCsv(lines.filter(l => l.ok)));
-  $('pay').onclick = () => save(`Practice payment list ${run.pay_date}.csv`, csv([['Name', 'Net pay', 'Reference'], ...lines.filter(l => l.ok && l.net > 0).map(l => [l.name, (l.net / 100).toFixed(2), `PRACTICE ${run.pay_date}`])]));
+  $('pay').onclick = () => save(`Practice payment list ${run.pay_date}.csv`, csv([['Name', 'Pay date', 'Net pay', 'Reference'], ...lines.filter(l => l.ok && l.net > 0).map(l => [l.name, l.pay_date || run.pay_date, (l.net / 100).toFixed(2), `PRACTICE ${l.pay_date || run.pay_date}`])]));
   $('slips').onclick = () => slip(lines.filter(l => l.ok));
   if ($('addPerson')) $('addPerson').onclick = () => addDialog(c, c.d.people.filter(p => p.on_payroll !== false && !by(p.id) && !ch[p.id]?.out), (id, patch) => keep(change(id, patch), {}, 'Added'));
   if ($('del')) $('del').onclick = async () => { if (window.confirm('Delete this draft pay run?') && await call(c, 'pay_run_delete', { p_id: run.id }, 'Draft deleted')) { openRun = null; c.again(); } }; // eslint-disable-line no-alert
