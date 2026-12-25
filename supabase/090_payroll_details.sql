@@ -141,4 +141,8 @@ grant execute on function payroll_person_save(uuid, jsonb) to authenticated;
 select set_config('ff.club_features', 'on', true);
 update clubs set features = array_append(features, 'payroll')
  where org_id = '00000000-0000-0000-0000-00000000f001' and features is not null and not 'payroll' = any(features);
+-- A club elsewhere with no list has every feature: give it the list of everything there was before payroll, so nothing
+-- it sees changes and payroll stays off until the super user ticks it.
+update clubs set features = array['timesheets','rota','children','accidents','activities','parent_emails','onboarding','payments','invoices','pnl']
+ where org_id <> '00000000-0000-0000-0000-00000000f001' and features is null;
 select set_config('ff.club_features', 'off', true);
