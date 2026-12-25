@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rateList, rateOn, ratesIn, nextStart, addRate, fixRate, dropRate, payByRate, holidayPence, rateText } from '../shared/payrate.js';
+import { rateList, rateOn, ratesIn, nextStart, addRate, fixRate, dropRate, payByRate, holidayPence, rateText, salaryMonths } from '../shared/payrate.js';
 
 const kay = { hourly_rate: 10.85, rate_changes: [{ from: '2027-04-01', rate: 13 }, { from: '2027-01-01', rate: 12.71 }] };   // saved in any order
 
@@ -42,4 +42,10 @@ test('pay is in whole pence, each rate on its own', () => {
 test('rates in words', () => {
   assert.equal(rateText(kay, '2026-12-25'), '£10.85, then £12.71 from 1 Jan 2027, then £13.00 from 1 Apr 2027');
   assert.equal(rateText(kay, '2027-04-01', ' an hour'), '£13.00 an hour');
+});
+test('a salary counts by whole months that have started, while they work here', () => {
+  const n = (from, to, x = {}, today = '2026-12-25') => salaryMonths(x, from, to, today);
+  assert.equal(n('2026-12-01', '2026-12-31'), 1); assert.equal(n('2026-10-01', '2026-12-31'), 3); assert.equal(n('2026-11-15', '2027-01-31'), 1);
+  assert.equal(n('2026-12-21', '2026-12-24'), 0); assert.equal(n('2026-12-15', '2026-12-31'), 0); assert.equal(n('2027-01-01', '2027-01-31'), 0);
+  assert.equal(n('2026-10-01', '2026-12-31', { start_date: '2026-11-20' }), 2); assert.equal(n('2026-10-01', '2026-12-31', { leaving_date: '2026-10-05' }), 1);
 });
