@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rateList, rateOn, ratesIn, nextStart, addRate, fixRate, dropRate, payByRate, holidayPence, rateText, salaryMonths, salaryPart } from '../shared/payrate.js';
+import { rateList, rateOn, ratesIn, nextStart, addRate, fixRate, dropRate, payByRate, holidayPence, rateText, salaryMonths, salaryPart, salaryPayDate, payDayText } from '../shared/payrate.js';
 
 const kay = { hourly_rate: 10.85, rate_changes: [{ from: '2027-04-01', rate: 13 }, { from: '2027-01-01', rate: 12.71 }] };   // saved in any order
 
@@ -45,13 +45,21 @@ test('rates in words', () => {
 });
 test('a salary counts by whole months that have started, while they work here', () => {
   const n = (from, to, x = {}, today = '2026-12-25') => salaryMonths(x, from, to, today);
-  assert.equal(n('2026-12-01', '2026-12-31'), 1); assert.equal(n('2026-10-01', '2026-12-31'), 3); assert.equal(n('2026-11-15', '2027-01-31'), 1);
-  assert.equal(n('2026-12-21', '2026-12-24'), 0); assert.equal(n('2026-12-15', '2026-12-31'), 0); assert.equal(n('2027-01-01', '2027-01-31'), 0);
+  assert.equal(n('2026-12-01', '2026-12-31'), 1); assert.equal(n('2026-10-01', '2026-12-31'), 3); assert.equal(n('2026-11-15', '2027-01-31'), 2);
+  assert.equal(n('2026-12-21', '2026-12-24'), 0); assert.equal(n('2026-12-15', '2026-12-31'), 1); assert.equal(n('2027-01-01', '2027-01-31'), 0);
   assert.equal(n('2026-10-01', '2026-12-31', { start_date: '2026-11-20' }), 2); assert.equal(n('2026-10-01', '2026-12-31', { leaving_date: '2026-10-05' }), 1);
 });
 test('part of a month on a salary is noticed, so they stay listed', () => {
   const n = (from, to, x = {}, today = '2026-12-25') => salaryPart(x, from, to, today);
   assert.equal(n('2026-12-01', '2026-12-31'), false); assert.equal(n('2026-10-01', '2026-12-31'), false); assert.equal(n('2027-01-01', '2027-01-15'), false);
-  assert.equal(n('2026-12-01', '2026-12-25'), true); assert.equal(n('2026-12-21', '2026-12-31'), true); assert.equal(n('2026-11-01', '2026-12-25'), true); assert.equal(n('2026-11-15', '2026-12-31'), true);
+  assert.equal(n('2026-12-01', '2026-12-25'), true); assert.equal(n('2026-12-21', '2026-12-31'), false); assert.equal(n('2026-11-01', '2026-12-25'), true); assert.equal(n('2026-11-15', '2026-12-31'), false);
   assert.equal(n('2026-12-01', '2026-12-25', { start_date: '2026-12-28' }), false); assert.equal(n('2026-12-10', '2026-12-25', { leaving_date: '2026-12-05' }), false);
+});
+test('a salary counts when its pay date is one of the days', () => {
+  const p = { pay_day: '25' }, n = (from, to, today = '2026-12-25') => [salaryMonths(p, from, to, today), salaryPart(p, from, to, today)];
+  assert.deepEqual(n('2026-12-01', '2026-12-25'), [1, false]); assert.deepEqual(n('2026-12-01', '2026-12-31'), [1, false]); assert.deepEqual(n('2026-12-25', '2026-12-25'), [1, false]);
+  assert.deepEqual(n('2026-12-01', '2026-12-24'), [0, true]); assert.deepEqual(n('2026-12-26', '2026-12-31'), [0, true]); assert.deepEqual(n('2026-11-01', '2026-12-24'), [1, true]);
+  assert.deepEqual(n('2026-12-01', '2027-01-31'), [1, false]); assert.deepEqual(n('2027-01-01', '2027-01-31'), [0, false]);                                            // January hasn't started
+  assert.deepEqual([salaryPayDate('2027-02', 30), salaryPayDate('2026-12', 'last'), salaryPayDate('2026-12'), salaryPayDate('2026-12', 25)], ['2027-02-28', '2026-12-31', '2026-12-31', '2026-12-25']);
+  assert.deepEqual([1, 2, 3, 11, 12, 13, 21, 22, 25, 31, 'last', undefined].map(payDayText).map(t => t.replace('the ', '')), ['1st', '2nd', '3rd', '11th', '12th', '13th', '21st', '22nd', '25th', 'last day of the month', 'last day of the month', 'last day of the month']);
 });
