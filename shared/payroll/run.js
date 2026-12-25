@@ -14,6 +14,13 @@ export const zero = () => Object.fromEntries(YTD_KEYS.map(k => [k, 0]));
 export const add = (a, b) => Object.fromEntries(YTD_KEYS.map(k => [k, (+a?.[k] || 0) + (+b?.[k] || 0)]));
 
 const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+/** Someone's own pay date in a run (Payroll tab › Pay day; 31 = the last day of the month), or the run's when they have none or theirs would
+ *  be in another tax month (runs paid on the 1st to 5th). */
+export function payDateOf(person, runDate) {
+  const own = +person.payroll?.pay_day; if (!own) return runDate;
+  const [y, m] = runDate.split('-').map(Number), d = `${runDate.slice(0, 8)}${String(Math.min(own, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0')}`;
+  return taxMonthOf(d) === taxMonthOf(runDate) && taxYearOf(d) === taxYearOf(runDate) ? d : runDate;
+}
 /** The minimum wage for someone's age on a day (rates change on 1 April), or 0 when that year's rates aren't in the app. */
 const minWageOn = (dob, day) => { const y = +day.slice(0, 4) - (day.slice(5) < '04-01' ? 1 : 0); return RATES[y] ? minimumWage(ageOn(dob, day), y) : 0; };
 
@@ -86,7 +93,7 @@ export function payLine({ person, hours, change = {}, past, settings = {}, payDa
   const missing = payrollMissing({ ...d, ni_number: person.ni_number, date_of_birth: person.date_of_birth, start_date: person.start_date }).filter(x => !['Tax code', 'NI letter', 'Director NI method'].includes(x));
   if (missing.length) warnings.push(`HMRC details missing: ${missing.join(', ')}`);
 
-  const line = { staff_id: person.id, name: person.name, payroll_id: d.payroll_id || '', ni_number: person.ni_number || '', tax_code: d.tax_code || '', month1: !!d.tax_month1, ni_letter: d.ni_letter || '',
+  const line = { staff_id: person.id, name: person.name, pay_date: payDate, payroll_id: d.payroll_id || '', ni_number: person.ni_number || '', tax_code: d.tax_code || '', month1: !!d.tax_month1, ni_letter: d.ni_letter || '',
     items, gross, expenses, deductions, clubs: salaried ? {} : hours.clubs, mins: hours.mins, year, month, problems, warnings, ok: false,
     ...(!salaried && hours.mins && !getsHolidayPay(person) ? { noHoliday: true } : {}) };
   if (problems.length) return line;
@@ -121,7 +128,7 @@ export function buildRun({ people, entries, paidMins, clubOf, runs, opening, set
     if (p.on_payroll === false) { if (hours.mins) none.push({ ...p, why: 'not on payroll', mins: hours.mins }); continue; }
     if (!pays) continue;
     if (change.out) { left.push(p); continue; }
-    lines.push(payLine({ person: p, hours, change, past: soFar(p.id, runs, opening.find(o => o.staff_id === p.id && o.tax_year === year)?.figures, year, month, run.id), settings, payDate: run.pay_date, hoursFrom: run.hours_from, hoursTo: run.hours_to }));
+    lines.push(payLine({ person: p, hours, change, past: soFar(p.id, runs, opening.find(o => o.staff_id === p.id && o.tax_year === year)?.figures, year, month, run.id), settings, payDate: payDateOf(p, run.pay_date), hoursFrom: run.hours_from, hoursTo: run.hours_to }));
   }
   return { lines, left, none, totals: totalsOf(lines) };
 }
@@ -198,6 +205,6 @@ const cell = x => { let s = String(x ?? ''); if (/^[=+\-@]/.test(s) && !/^-?\d+(
 export const csv = rows => rows.map(r => r.map(cell).join(',')).join('\r\n');
 const P = p => ((+p || 0) / 100).toFixed(2);
 export function runCsv(lines) {
-  return csv([['Name', 'Payroll ID', 'Hours', 'Gross pay', 'Expenses', 'Tax code', 'Tax', 'NI letter', 'Employee NI', 'Student loan', 'Postgraduate loan', 'Employee pension', 'Other deductions', 'Net pay', 'Employer NI', 'Employer pension', 'Employer cost', 'Taxable pay this year', 'Tax this year'],
-    ...lines.map(l => [l.name, l.payroll_id, (l.mins / 60).toFixed(2), P(l.gross), P(l.expenses), l.tax_code + (l.month1 ? ' M1' : ''), P(l.tax), l.ni_letter, P(l.ee), P(l.student), P(l.postgrad), P(l.penEe), P(l.deductions), P(l.net), P(l.er), P(l.penEr), P(l.cost), P(l.ytd?.pay), P(l.ytd?.tax)])]);
+  return csv([['Name', 'Pay date', 'Payroll ID', 'Hours', 'Gross pay', 'Expenses', 'Tax code', 'Tax', 'NI letter', 'Employee NI', 'Student loan', 'Postgraduate loan', 'Employee pension', 'Other deductions', 'Net pay', 'Employer NI', 'Employer pension', 'Employer cost', 'Taxable pay this year', 'Tax this year'],
+    ...lines.map(l => [l.name, l.pay_date || '', l.payroll_id, (l.mins / 60).toFixed(2), P(l.gross), P(l.expenses), l.tax_code + (l.month1 ? ' M1' : ''), P(l.tax), l.ni_letter, P(l.ee), P(l.student), P(l.postgrad), P(l.penEe), P(l.deductions), P(l.net), P(l.er), P(l.penEr), P(l.cost), P(l.ytd?.pay), P(l.ytd?.tax)])]);
 }

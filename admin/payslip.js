@@ -23,7 +23,7 @@ export async function payslipsPdf(lines, { run, business, settings }) {
     text(business, 15, 24, { bold: true, size: 15 }); text('Payslip', 195, 24, { bold: true, size: 15, right: true });
     text(l.name, 15, 36, { bold: true, size: 12 });
     [['Payroll ID', l.payroll_id], ['NI number', l.ni_number], ['Tax code', l.tax_code + (l.month1 ? ' M1' : '')], ['NI letter', l.ni_letter]].forEach(([k, v], j) => { text(k, 15, 43 + j * 5.5, { color: [110, 110, 110] }); text(v || '-', 42, 43 + j * 5.5); });
-    [['Pay date', day(run.pay_date)], ['Hours', `${day(run.hours_from)} to ${day(run.hours_to)}`], ['Tax month', `${run.tax_month} of ${yearLabel(run.tax_year)}`], ['Employer ref', settings?.payeRef]].forEach(([k, v], j) => { text(k, 105, 43 + j * 5.5, { color: [110, 110, 110] }); text(v || '-', 130, 43 + j * 5.5); });
+    [['Pay date', day(l.pay_date || run.pay_date)], ['Hours', `${day(run.hours_from)} to ${day(run.hours_to)}`], ['Tax month', `${run.tax_month} of ${yearLabel(run.tax_year)}`], ['Employer ref', settings?.payeRef]].forEach(([k, v], j) => { text(k, 105, 43 + j * 5.5, { color: [110, 110, 110] }); text(v || '-', 130, 43 + j * 5.5); });
     let y = 74; const head = (t, x, x2, at) => { text(t, x, at, { bold: true, size: 11 }); doc.setDrawColor(180); doc.line(x, at + 2, x2, at + 2); };
     head('Pay', 15, 100, y); head('Deductions', 110, 195, y);
     r.pay.forEach(([k, d, v], j) => { const at = y + 9 + j * 10; text(k, 15, at); text(gbp(v), 100, at, { right: true }); if (d) text(d, 15, at + 4, { size: 8, color: [110, 110, 110] }); });

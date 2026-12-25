@@ -74,6 +74,7 @@ export async function payrollDialog(dlg, s, { sb, onSaved }) {
     <div class="grid2">
       <label>Paid by<select name="pay_type"><option value="hourly">Hours worked (Timesheets × hourly rate)</option><option value="salary" ${v.pay_type === 'salary' ? 'selected' : ''}>Monthly salary</option></select></label>
       <div id="paySalary">${input('monthly_salary', 'Monthly salary before tax £', 'type="number" step="0.01" min="0"')}</div>
+      <label>Pay day<select name="pay_day"><option value="">Same as everyone (the pay run’s date)</option>${Array.from({ length: 26 }, (_, i) => i + 6).map(n => `<option value="${n}" ${+v.pay_day === n ? 'selected' : ''}>${n === 31 ? 'Last day of the month' : n}</option>`).join('')}</select></label>
     </div>
     ${tick('in_pension', 'In the workplace pension (contributions are taken)')}
     <div id="payOut"></div>
