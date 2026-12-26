@@ -134,7 +134,6 @@ input[type=date].is-empty:focus { color: inherit; }
 details.ds-sub { border: 1px solid #e5e7eb; border-radius: 8px; padding: .5rem .8rem; background: #fafafa; margin: .2rem 0 .4rem; }
 details.ds-sub > summary { cursor: pointer; }
 tr.ds-subrow > td { border-top: none; padding-top: 0; }
-#dataSources > details.ds-sub { margin-top: .8rem; }
 
 /* ● Status button: green when website orders are up to date, red when not */
 #statusBtn.status-ok { background: #16a34a; color: #fff; border-color: #15803d; }

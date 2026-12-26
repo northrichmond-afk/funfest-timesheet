@@ -1,4 +1,4 @@
-// When orders are loaded from the website (Setup › Connections › Website connection; recon_settings.woo_every_hours /
+// When orders are loaded from the website (Setup › Connections › WordPress; recon_settings.woo_every_hours /
 // woo_start_hour, migration 055). Times are UK times. Pure functions, tested in tests/woosched.test.js.
 export const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 export const DEFAULT_SCHEDULE = { every: 12, start: 5 };
