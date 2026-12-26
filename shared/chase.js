@@ -7,8 +7,8 @@ const shortDay = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { w
 
 /** What's still owed on a reconciled order (shared/recon.js row), in £. */
 export const outstanding = r => Math.max(0, Math.round((r.due - (r.received || 0) - (r.credit || 0) - (r.transit || 0)) * 100) / 100);
-/** Can the parent be sent a reminder? Only for orders on the Missing / part paid list that still owe something. */
-export const canChase = r => ['missing', 'part'].includes(r.status) && outstanding(r) > 0;
+/** Can the parent be sent a reminder? Orders waiting for payment, missing or part paid that still owe something. */
+export const canChase = r => ['pending', 'missing', 'part'].includes(r.status) && outstanding(r) > 0;
 
 /** 'Ava Test: Mon 21 Dec 2026 (all day), Tue 22 Dec 2026 (morning); Ben Test: …' from the order's booking lines. */
 export function bookingText(lines) {

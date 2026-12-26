@@ -8,8 +8,8 @@ const L = (day, child, slot, x = {}) => ({ day, child, slot, ...x });
 
 test('what is owed, and who can be reminded', () => {
   assert.equal(outstanding({ due: 80, received: 30, credit: 10, transit: 0.1 }), 39.9);
-  assert.equal(canChase({ status: 'missing', due: 80 }), true); assert.equal(canChase({ status: 'part', due: 80, received: 40 }), true);
-  for (const status of ['pending', 'paid', 'transit', 'manual', 'refunded', 'closed']) assert.equal(canChase({ status, due: 80 }), false, status);
+  assert.equal(canChase({ status: 'missing', due: 80 }), true); assert.equal(canChase({ status: 'part', due: 80, received: 40 }), true); assert.equal(canChase({ status: 'pending', due: 80 }), true);
+  for (const status of ['paid', 'transit', 'manual', 'refunded', 'closed']) assert.equal(canChase({ status, due: 80 }), false, status);
   assert.equal(canChase({ status: 'part', due: 80, received: 40, transit: 40 }), false, 'the rest is on its way');
 });
 

@@ -613,7 +613,7 @@ function render(view, settings, data, res) {
           <td>${statusPill(r)}</td>
           <td><textarea class="pmNote" rows="2" data-note="${r.order.site}|${r.order.order_id}" placeholder="Add a note…">${esc(noteOf(r))}</textarea>
             ${notes.get(`${r.order.site}|${r.order.order_id}`)?.set_at ? `<div class="small muted">${fmtD(notes.get(`${r.order.site}|${r.order.order_id}`).set_at)}</div>` : ''}</td>
-          <td><div class="actions">${canChase(r) ? `<button class="small${chased(noteOf(r)).count ? '' : ' primary'}" data-chase="${r.order.site}|${r.order.order_id}" title="Email the parent a polite payment reminder (you check it first)">✉ ${chased(noteOf(r)).count ? 'Remind again' : 'Remind parent'}</button>` : ''}
+          <td><div class="actions">${canChase(r) ? `<button class="small${chased(noteOf(r)).count || r.status === 'pending' ? '' : ' primary'}" data-chase="${r.order.site}|${r.order.order_id}" title="Email the parent a polite payment reminder (you check it first)">✉ ${chased(noteOf(r)).count ? 'Remind again' : 'Remind parent'}</button>` : ''}
             ${['staff'].includes(r.status) || data.creditsError ? '' : `<button class="small" data-givecredit="${r.order.site}|${r.order.order_id}" title="The parent cancelled: give them credit for this order">💷 Give credit</button>`}
             ${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
             ${owing(r) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Take the order's cost off the parent's credit (${esc(creditText(hasCredit(r)))})">Apply credit</button>` : ''}
