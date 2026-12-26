@@ -12,7 +12,11 @@ import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, ponchoSyncSince, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
 import { defaultClub, orgKey } from '../shared/org.js';
-import { fileBrand } from '../shared/org.js';
+import { fileBrand, defaultSender, brand } from '../shared/org.js';
+import { gmailToken, sendGmail, isEmail } from './gmail.js';
+import { renderTemplate } from '../shared/templates.js';
+import { clubsLoaded } from '../shared/clubs.js';
+import { canChase, chaseVars, chaseNote, chased } from '../shared/chase.js';
 import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrder } from './credits.js';
 import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
 import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
@@ -609,7 +613,8 @@ function render(view, settings, data, res) {
           <td>${statusPill(r)}</td>
           <td><textarea class="pmNote" rows="2" data-note="${r.order.site}|${r.order.order_id}" placeholder="Add a note…">${esc(noteOf(r))}</textarea>
             ${notes.get(`${r.order.site}|${r.order.order_id}`)?.set_at ? `<div class="small muted">${fmtD(notes.get(`${r.order.site}|${r.order.order_id}`).set_at)}</div>` : ''}</td>
-          <td><div class="actions">${['staff'].includes(r.status) || data.creditsError ? '' : `<button class="small" data-givecredit="${r.order.site}|${r.order.order_id}" title="The parent cancelled: give them credit for this order">💷 Give credit</button>`}
+          <td><div class="actions">${canChase(r) ? `<button class="small${chased(noteOf(r)).count ? '' : ' primary'}" data-chase="${r.order.site}|${r.order.order_id}" title="Email the parent a polite payment reminder (you check it first)">✉ ${chased(noteOf(r)).count ? 'Remind again' : 'Remind parent'}</button>` : ''}
+            ${['staff'].includes(r.status) || data.creditsError ? '' : `<button class="small" data-givecredit="${r.order.site}|${r.order.order_id}" title="The parent cancelled: give them credit for this order">💷 Give credit</button>`}
             ${r.credit ? `<button class="small" data-uncredit="${r.order.site}|${r.order.order_id}" title="Give the credit back to the parent">Undo credit</button>` : ''}
             ${owing(r) && hasCredit(r) ? `<button class="small primary" data-usecredit="${r.order.site}|${r.order.order_id}" title="Take the order's cost off the parent's credit (${esc(creditText(hasCredit(r)))})">Apply credit</button>` : ''}
             ${r.status === 'manual' ? `<button class="small" data-undo="${r.order.site}|${r.order.order_id}">Undo</button>`
@@ -702,20 +707,23 @@ function render(view, settings, data, res) {
   $('pmExpClear')?.addEventListener('click', () => { localStorage.removeItem(PP_EXPORT_KEY_()); if (filter.status === 'export') filter.status = 'problems'; render(view, settings, data, res); });
   let bankTimer;
   $('pmBankQ').oninput = () => { clearTimeout(bankTimer); bankTimer = setTimeout(() => { filter.bank = $('pmBankQ').value; $('pmBankRes').innerHTML = bankResults(filter.bank); }, 200); };
-  view.querySelectorAll('[data-note]').forEach(t => t.onchange = async () => {
-    const [site, id] = t.dataset.note.split('|');
-    const text = t.value.trim();
+  const saveNote = async (site, id, text) => {
+    const row = { site: 'note:' + site, order_id: +id, status: 'note', note: text, set_at: new Date().toISOString() };
     const { error } = text
-      ? await sb.from('recon_overrides').upsert({ site: 'note:' + site, order_id: +id, status: 'note', note: text, set_by: ctxRef.me?.id || null, set_at: new Date().toISOString() }, { onConflict: 'org_id,site,order_id' })
-      : await sb.from('recon_overrides').delete().eq('site', 'note:' + site).eq('order_id', +id);
-    if (error) return toast(error.message);
-    const k = `${site}|${id}`;
-    if (text) notes.set(k, { site: 'note:' + site, order_id: +id, note: text, set_at: new Date().toISOString() }); else notes.delete(k);
-    const o = data.overrides.find(x => x.site === 'note:' + site && +x.order_id === +id);
-    if (o) o.note = text; else if (text) data.overrides.push({ site: 'note:' + site, order_id: +id, status: 'note', note: text, set_at: new Date().toISOString() });
-    if (!text) data.overrides = data.overrides.filter(x => !(x.site === 'note:' + site && +x.order_id === +id));
-    toast(text ? 'Note saved' : 'Note removed');
+      ? await sb.from('recon_overrides').upsert({ ...row, set_by: ctxRef.me?.id || null }, { onConflict: 'org_id,site,order_id' })
+      : await sb.from('recon_overrides').delete().eq('site', row.site).eq('order_id', +id);
+    if (error) throw new Error(error.message);
+    if (text) notes.set(`${site}|${id}`, row); else notes.delete(`${site}|${id}`);
+    data.overrides = [...data.overrides.filter(x => !(x.site === row.site && +x.order_id === +id)), ...(text ? [row] : [])];
+  };
+  view.querySelectorAll('[data-note]').forEach(t => t.onchange = async () => {
+    const [site, id] = t.dataset.note.split('|'), text = t.value.trim();
+    try { await saveNote(site, id, text); toast(text ? 'Note saved' : 'Note removed'); } catch (e) { toast(e.message); }
   });
+  view.querySelectorAll('[data-chase]').forEach(b => b.onclick = () => chaseDialog(rowOf(b.dataset.chase), {
+    note: () => noteOf(rowOf(b.dataset.chase)), bankTo: res.bankTo,
+    sent: async (day, amount) => { const o = rowOf(b.dataset.chase).order; await saveNote(o.site, o.order_id, chaseNote(noteOf({ order: o }), day, amount)); render(view, settings, data, res); },
+  }));
   $('pmCsv').onclick = () => download(`${fileBrand()}-payments-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([
     ['Club', 'Order', 'PonchoPay reference', 'Order date', 'WooCommerce status', 'Parent', 'Email', 'Children', 'Due', 'Received', 'Parent credit', 'In transit', 'Card fees', 'Status', 'Paid by', 'Note', 'Admin notes'],
     ...rows.map(r => [SITES[r.order.site], r.order.number, r.payments.map(p => p.reference).join(', '), String(r.order.created_at).slice(0, 10), r.order.status, r.order.parent, r.order.email, r.order.children,
@@ -800,4 +808,38 @@ function render(view, settings, data, res) {
     });
     dlg.showModal();
   }
+}
+
+/** ✉ Remind parent: the "Payment reminder" email (Setup › Email › Templates) filled in from the order, checked before it's sent from the
+ *  club's sender. Each one sent is added to the order's note. */
+async function chaseDialog(r, { note, bankTo, sent }) {
+  const dlg = ctxRef.dlg, o = r.order, c = clubsLoaded.find(x => x.slug === o.site) || {}, from = (CLUBS[o.site]?.sendFrom || '').trim() || defaultSender();
+  const { data: lines } = await sb.from('booking_lines').select('day,child,child_id,slot,refunded').eq('site', o.site).eq('order_id', +o.order_id);
+  const vars = chaseVars(r, lines || [], c), mail = renderTemplate('payment_reminder', vars, o.site), subject = mail.subject, text = mail.text.replace(/\n{3,}/g, '\n\n'), before = chased(note());
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }), old = !bankTo || addDays(bankTo, 2) < today;
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
+    <h2>Payment reminder: order #${esc(o.number)}</h2>
+    <p class="small muted">${esc(o.parent || 'Parent')} · ${esc(vars.amount)} outstanding of ${esc(vars.total)}. From ${esc(from)}.</p>
+    ${before.count ? `<div class="msg warn small">Already reminded ${before.count === 1 ? 'once' : `${before.count} times`}, last on ${esc(before.last)}.</div>` : ''}
+    ${old ? `<div class="msg warn small">${bankTo ? `Bank statements are only loaded up to ${esc(fmtD(bankTo))}` : 'No bank statements are loaded'}, so it may have been paid since. Update them first on Setup › Connections if you can.</div>` : ''}
+    <label>To<input name="to" type="email" value="${esc(o.email || '')}" required placeholder="the parent’s email"></label>
+    <label>Subject<input name="subject" value="${esc(subject)}" required></label>
+    <label>Message<textarea name="text" rows="18" style="font-family:inherit">${esc(text)}</textarea></label>
+    <div class="row"><button class="primary">✉ Send</button><button type="button" id="chX">Cancel</button></div></form>`;
+  dlg.showModal();
+  dlg.querySelector('#chX').onclick = () => dlg.close();
+  dlg.querySelector('form').onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target)), btn = ev.submitter || dlg.querySelector('button.primary');
+    if (!isEmail(f.to)) return toast('Enter the parent’s email address');
+    btn.disabled = true;
+    try {
+      const { token } = await gmailToken(from);
+      await sendGmail({ token, from, fromName: c.name || brand(), to: f.to.trim(), subject: f.subject, text: f.text });
+    } catch (e) { btn.disabled = false; return toast(e.message, 7000); }
+    dlg.close();
+    try { await sent(today, vars.amount); toast(`Payment reminder sent to ${f.to.trim()}`); }
+    catch (e) { toast(`Sent to ${f.to.trim()}, but the order’s note couldn’t be saved: ${e.message}`, 9000); }
+  };
 }
