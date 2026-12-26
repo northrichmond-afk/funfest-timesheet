@@ -1,6 +1,6 @@
 // Admin › Payments: reconcile booking payments.
 //   WooCommerce orders (both sites) ← the database fetches them daily; "Refresh orders" here too
-//   PonchoPay payments + payouts    ← "Fun Fest sync" bookmark run on pay.ponchopay.com
+//   PonchoPay payments + payouts    ← "PonchoPay Sync" bookmark run on pay.ponchopay.com
 //   HSBC bank transactions           ← CSVs in iCloud › FunFest › Accounts › Business Bank Account
 // Matching rules: shared/recon.js.
 
@@ -252,11 +252,11 @@ export function bookmarklet() {
   // the first page that is all older than that (if a page isn't newest first, it reads on to the end).
   const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(ADMIN_ORIGIN)};if(location.origin!=='${PP_ORIGIN}'){document.title='Open PonchoPay first';return}`
     + `let since=null,data=null,sent=false,gotSince;const sinceP=new Promise(r=>{gotSince=r;setTimeout(()=>r(null),15000)});const w=window.open(A,'ffsync');const send=()=>{if(since!==null&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
-    + `const h=e=>{if(e.origin!==O)return;if(e.data&&e.data.type==='ff-since'&&since===null){since=e.data;gotSince(e.data);send()}if(e.data&&e.data.type==='ff-done'){document.title='Fun Fest sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='Fun Fest sync failed: '+e.data.message};addEventListener('message',h);`
-    + `const all=async(p,from,key)=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();const res=j.results||[];out.push(...res);document.title='Fun Fest sync '+out.length;if(out.length>=j.total||!res.length)break;`
+    + `const h=e=>{if(e.origin!==O)return;if(e.data&&e.data.type==='ff-since'&&since===null){since=e.data;gotSince(e.data);send()}if(e.data&&e.data.type==='ff-done'){document.title='PonchoPay Sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='PonchoPay Sync failed: '+e.data.message};addEventListener('message',h);`
+    + `const all=async(p,from,key)=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();const res=j.results||[];out.push(...res);document.title='PonchoPay Sync '+out.length;if(out.length>=j.total||!res.length)break;`
     + `if(from){const d=res.map(x=>Date.parse(x[key])).filter(n=>n===n);const desc=d.every((n,i)=>!i||n<=d[i-1]);if(desc&&d.length&&d[d.length-1]<Date.parse(from))break}}return out};`
     + `try{const s=(await sinceP)||{};since=s;const payments=await all('/api/payment/search?guaranteed=true',s.payments,'createdDate');const payouts=await all('/api/payout/search',s.payouts,'bookingDate');data={type:'ff-ponchopay',payments,payouts,partial:!!(s.payments||s.payouts)};send()}`
-    + `catch(e){document.title='Fun Fest sync failed: '+e.message;console.error(e)}})()`;
+    + `catch(e){document.title='PonchoPay Sync failed: '+e.message;console.error(e)}})()`;
   return 'javascript:' + encodeURIComponent(code);
 }
 
@@ -292,11 +292,11 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         ${sub(extra.wordpress)}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
-            To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
-            Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
+            To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>PonchoPay Sync</b> bookmark.
+            Add it once by dragging <b>⭐ PonchoPay Sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
-            <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ Fun Fest sync</a></div></td></tr>
+            <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ PonchoPay Sync</a></div></td></tr>
         ${sub(extra.ponchopay)}
         ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
           <td class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
