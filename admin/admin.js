@@ -273,7 +273,7 @@ async function boot() {
     listenForDobs();
     return;
   }
-  if (location.hash === '#payments-import') {          // opened by the "Fun Fest sync" bookmark on PonchoPay
+  if (location.hash === '#payments-import') {          // opened by the "PonchoPay Sync" bookmark on PonchoPay
     listenForPonchoPay(() => go('payments'));
     return go('payments');
   }

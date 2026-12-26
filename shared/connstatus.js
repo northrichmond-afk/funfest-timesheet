@@ -28,7 +28,7 @@ export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = nu
     detail: [
       !settings.pp_synced_at ? 'Never synced.' : synced <= 2 ? 'Synced in the last 2 days.'
         : synced <= 7 && heard <= 2 ? 'Payments arriving from PonchoPay; run the sync bookmark this week for payouts.'
-          : 'Not synced for over 2 days: run the Fun Fest sync bookmark on PonchoPay.',
+          : 'Not synced for over 2 days: run the PonchoPay Sync bookmark on PonchoPay.',
       lastEventAt ? `Last message from PonchoPay: ${when(lastEventAt)}.` : '',
     ].filter(Boolean).join(' '),
     last: settings.pp_synced_at,
