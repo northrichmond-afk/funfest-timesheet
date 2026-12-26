@@ -42,9 +42,27 @@ export function listenForDobs(onDone) {
       keptContacts(club),
     ]);
     const live = liveLines(lines, orders), days = contactDays(live, have, e.data.day);
+    if (!contactDays(live, have).length && !again(club, e.data.day)) return upToDate(e, club, live);
     run = { club, label: e.data.location, live, filled: 0, contacts: new Set(), unsure: 0, i: 0, n: days.length + 1 };
     draw();
     say({ type: 'ff-days', days }, e);
+  }
+  // Nothing left to read: say so and stop the bookmark (it shows the message). Clicked again within 10 minutes, the day shown is read
+  // again, for details changed at head office
+  const AGAIN = 'ff-ho-again';
+  function again(club, d) {
+    let was = null; try { was = JSON.parse(localStorage.getItem(AGAIN)); localStorage.removeItem(AGAIN); } catch { /* storage off */ }
+    return was?.club === club && was.day === d && Date.now() - was.at < 600000;
+  }
+  function upToDate(e, club, live) {
+    try { localStorage.setItem(AGAIN, JSON.stringify({ club, day: e.data.day, at: Date.now() })); } catch { /* storage off */ }
+    const long = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const last = live.reduce((m, l) => (l.day > m ? l.day : m), ''), upTo = last ? `, booked up to ${long(last)}` : '';
+    const reread = e.data.day ? `Details changed at head office? Click the bookmark again in the next 10 minutes to read ${long(e.data.day)} again.` : '';
+    run = { upToDate: true };
+    box().innerHTML = `<div class="card"><h2>All up to date ✓</h2><p>${esc(e.data.location)}: nothing new to read${esc(upTo)}.</p>
+      ${reread ? `<p class="small muted">${esc(reread)}</p>` : ''}<p class="small muted">You can close this window.</p></div>`;
+    say({ type: 'ff-error', message: `All up to date. ${e.data.location}: nothing new to read${upTo}.${reread ? `\n\n${reread}` : ''}` }, e);
   }
   async function day(e) {
     const list = Array.isArray(e.data.children) ? e.data.children : [], dayLines = run.live.filter(l => l.day === e.data.day);
@@ -82,7 +100,7 @@ export function listenForDobs(onDone) {
     if (!['ff-dob', 'ff-start', 'ff-day', 'ff-end', 'ff-stop'].includes(t)) return;
     if (t === 'ff-dob' || t === 'ff-start') { if (done) return; done = true; }
     queue = queue.then(async () => {   // one at a time, in order
-      if (run?.failed) return;
+      if (run?.failed || run?.upToDate) return;
       if (t === 'ff-dob') { await oldBookmark(e); onDone?.(); }
       else if (t === 'ff-start') await start(e);
       else if (!run) return;
@@ -124,7 +142,8 @@ export async function registersRow() {
         <li>Press <b>Open Registers</b> (signed in) and pick the <b>location</b> top left.</li>
         <li>Click the bookmark. It reads the day shown, then the other days it needs for every child booked since 1 January 2026 who has no contacts here yet.
           The first time takes a while (it shows how far it has got); after that only new children are read. Keep both windows open and showing until it says done.</li>
-        <li>Do the same for each club. Click it again whenever new bookings come in.</li>
+        <li>Do the same for each club. Click it again whenever new bookings come in: it reads only what's new, or says <b>All up to date</b>.
+          If details changed at head office, show that day and click it twice within 10 minutes to read the day again.</li>
       </ol>
       <p class="small muted" style="margin-bottom:0">Use the browser you're <b>signed in to Fun Fest Hub</b> in, and allow pop-ups for the head office site.</p>
     </div></details>`,
