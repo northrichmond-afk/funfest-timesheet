@@ -200,38 +200,55 @@ export async function refreshOrders(settings, onProgress) {
   return total;
 }
 
-/** Called by admin.js on #payments-import: receive PonchoPay data from the bookmark. */
-export function listenForPonchoPay(onSaved) {
-  let done = false;
+/** Called by admin.js on #payments-import, in the small window the PonchoPay Sync bookmark opens: shows how far it has got
+ *  (messages ff-progress), saves what it read and says when it's done. Bookmarks made before this open a whole tab and send no progress. */
+export function listenForPonchoPay(openPayments) {
+  let done = false, heard = false, since = null;
+  const box = document.getElementById('view'), day = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const card = (title, html) => { box.innerHTML = `<div class="card" id="ppSync"><h2>${title}</h2>${html}</div>`; };
+  const KEEP = '<p class="small muted">Keep this window and the PonchoPay page open until it says done.</p>';
+  const reading = (html, bar = '') => card('Reading PonchoPay', `<p><progress ${bar} style="width:100%"></progress><br>${html}</p>${KEEP}`);
+  reading('Starting…');
+  const fail = msg => card('PonchoPay: not finished', `<p class="msg bad">${esc(msg)}</p><p class="small muted">Nothing was changed by a sync that stops while reading. Close this window and click the bookmark again.</p>`);
+  function progress(m) {
+    heard = true;
+    const payouts = m.step === 'payouts', from = since?.[payouts ? 'payouts' : 'payments'], n = +m.read || 0, now = Date.now();
+    // Reading back to a date: how far back it has got; reading everything: how many of the total
+    const part = from ? (m.oldest ? (now - Date.parse(m.oldest)) / (now - Date.parse(from)) : 0) : n / (+m.total || n || 1);
+    reading(`Step ${payouts ? 2 : 1} of 3: <b>${n}</b>${!from && m.total ? ` of ${+m.total}` : ''} ${payouts ? 'payouts' : 'payments'} read${from ? `, going back to ${esc(day(from))}` : ''}.`,
+      `max="1" value="${Math.min(1, Math.max(0, part || 0)).toFixed(3)}"`);
+  }
   window.addEventListener('message', async (e) => {
-    if (e.origin !== PP_ORIGIN || done || e.data?.type !== 'ff-ponchopay') return;
+    if (e.origin !== PP_ORIGIN || done) return;
+    if (e.data?.type === 'ff-progress') return progress(e.data);
+    if (e.data?.type === 'ff-stop') { done = true; return fail(String(e.data.message || 'PonchoPay stopped')); }
+    if (e.data?.type !== 'ff-ponchopay') return;
     done = true;
-    const box = document.getElementById('view');
     try {
       if (!Array.isArray(e.data.payments) || !Array.isArray(e.data.payouts)) throw new Error('Unexpected data from PonchoPay');
-      box.innerHTML = `<div class="card"><p>Saving ${e.data.payments.length} PonchoPay payments and ${e.data.payouts.length} payouts…</p></div>`;
+      reading(`Step 3 of 3: saving ${e.data.payments.length} payments and ${e.data.payouts.length} payouts…`);
       const pays = e.data.payments.map(compactPonchoPayment).filter(p => p.uuid).map(p => ({ ...p, synced_at: new Date().toISOString() }));
       const outs = e.data.payouts.map(compactPonchoPayout).filter(p => p.id);
       await upsertAll('pp_payments', pays, 'uuid');
       await upsertAll('pp_payouts', outs, 'id');
       await sb.from('recon_settings').update({ pp_synced_at: new Date().toISOString() }).eq('id', 1);
       e.source?.postMessage({ type: 'ff-done', payments: pays.length, payouts: outs.length }, PP_ORIGIN);
-      toast(`PonchoPay synced: ${pays.length} ${e.data.partial ? 'new or changed ' : ''}payments, ${outs.length} payouts ✓`, 6000);
+      card('PonchoPay: done ✓', `<p><b>${pays.length}</b> payments and <b>${outs.length}</b> payouts read and saved${e.data.partial && since?.payments ? `, back to ${esc(day(since.payments))}` : ''}.</p>
+        ${e.data.v ? '<p class="small muted">See them on Payments (refresh it if it\'s open). You can close this window.</p>' : '<p class="msg warn small">This is the old bookmark. To see progress in a small window, delete it and drag <b>⭐ PonchoPay Sync</b> from Setup › Connections.</p><button id="ppOpen" class="primary">Open Payments</button>'}`);
+      box.querySelector('#ppOpen')?.addEventListener('click', () => openPayments?.());
     } catch (err) {
       e.source?.postMessage({ type: 'ff-error', message: err.message }, PP_ORIGIN);
-      toast(`PonchoPay sync failed: ${err.message}`, 8000);
+      card('PonchoPay: not saved', `<p class="msg bad">${esc(err.message)}</p><p class="small muted">Close this window and click the bookmark again.</p>`);
     }
-    onSaved?.();
   });
   // tell the PonchoPay tab we're ready, and where to start reading from (only what's new or may still change;
   // repeat until the data arrives: PonchoPay may still be reading). Bookmarks made before this only use 'ff-ready'.
-  let since = null;
   Promise.all([
     sb.from('pp_payments').select('created_at,subsidies').gte('created_at', new Date(Date.now() - 400 * 864e5).toISOString()).limit(5000),
     sb.from('pp_payouts').select('booked_at').order('booked_at', { ascending: false }).limit(1),
   ]).then(([p, o]) => { since = ponchoSyncSince(p.data || [], o.data || []); }).catch(() => { since = { payments: null, payouts: null }; });
   const ping = () => {
-    if (done) return;
+    if (done || heard) return;
     try {
       window.opener?.postMessage('ff-ready', PP_ORIGIN);
       if (since) window.opener?.postMessage({ type: 'ff-since', ...since }, PP_ORIGIN);
@@ -245,18 +262,18 @@ export function listenForPonchoPay(onSaved) {
 // PonchoPay's own pages' API, opens this page and hands the data over.
 export function bookmarklet() {
   const target = `${ADMIN_ORIGIN}${location.pathname}#payments-import`;
-  // Opens the admin page straight away (a pop-up needs the click), then reads PonchoPay and
+  // Opens the admin page in a small window straight away (a pop-up needs the click), then reads PonchoPay, telling the window how far it has got (ff-progress), and
   // hands the data over when the admin page says it's ready.
   // Waits for the admin page's 'ff-since' (where to start: only payments that are new or may still change, and
   // recent payouts), up to 15 seconds, else reads everything. PonchoPay lists newest first, so reading stops at
   // the first page that is all older than that (if a page isn't newest first, it reads on to the end).
   const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(ADMIN_ORIGIN)};if(location.origin!=='${PP_ORIGIN}'){document.title='Open PonchoPay first';return}`
-    + `let since=null,data=null,sent=false,gotSince;const sinceP=new Promise(r=>{gotSince=r;setTimeout(()=>r(null),15000)});const w=window.open(A,'ffsync');const send=()=>{if(since!==null&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
+    + `let since=null,data=null,sent=false,gotSince;const sinceP=new Promise(r=>{gotSince=r;setTimeout(()=>r(null),15000)});const w=window.open(A,'ffsync'+Date.now(),'popup,width=560,height=700');if(!w){alert('Your browser blocked Fun Fest Hub from opening. Allow pop-ups for this site, then click the bookmark again.');return}const say=m=>{if(!w.closed)w.postMessage(m,O)};const send=()=>{if(since!==null&&data&&!sent&&w){sent=true;w.postMessage(data,O)}};`
     + `const h=e=>{if(e.origin!==O)return;if(e.data&&e.data.type==='ff-since'&&since===null){since=e.data;gotSince(e.data);send()}if(e.data&&e.data.type==='ff-done'){document.title='PonchoPay Sync done: '+e.data.payments+' payments';removeEventListener('message',h)}if(e.data&&e.data.type==='ff-error')document.title='PonchoPay Sync failed: '+e.data.message};addEventListener('message',h);`
-    + `const all=async(p,from,key)=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();const res=j.results||[];out.push(...res);document.title='PonchoPay Sync '+out.length;if(out.length>=j.total||!res.length)break;`
+    + `const all=async(p,from,key,step)=>{const out=[];for(let o=0;;o+=100){const r=await fetch(p+(p.includes('?')?'&':'?')+'limit=100&offset='+o);if(!r.ok)throw new Error(p+' '+r.status);const j=await r.json();const res=j.results||[];out.push(...res);document.title='PonchoPay Sync '+out.length;if(w.closed)throw new Error('the Fun Fest Hub window was closed');say({type:'ff-progress',step,read:out.length,total:j.total,oldest:res.length?res[res.length-1][key]:null});if(out.length>=j.total||!res.length)break;`
     + `if(from){const d=res.map(x=>Date.parse(x[key])).filter(n=>n===n);const desc=d.every((n,i)=>!i||n<=d[i-1]);if(desc&&d.length&&d[d.length-1]<Date.parse(from))break}}return out};`
-    + `try{const s=(await sinceP)||{};since=s;const payments=await all('/api/payment/search?guaranteed=true',s.payments,'createdDate');const payouts=await all('/api/payout/search',s.payouts,'bookingDate');data={type:'ff-ponchopay',payments,payouts,partial:!!(s.payments||s.payouts)};send()}`
-    + `catch(e){document.title='PonchoPay Sync failed: '+e.message;console.error(e)}})()`;
+    + `try{const s=(await sinceP)||{};since=s;const payments=await all('/api/payment/search?guaranteed=true',s.payments,'createdDate','payments');const payouts=await all('/api/payout/search',s.payouts,'bookingDate','payouts');data={type:'ff-ponchopay',v:2,payments,payouts,partial:!!(s.payments||s.payouts)};send()}`
+    + `catch(e){document.title='PonchoPay Sync failed: '+e.message;say({type:'ff-stop',message:e.message});console.error(e)}})()`;
   return 'javascript:' + encodeURIComponent(code);
 }
 

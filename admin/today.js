@@ -847,7 +847,7 @@ function parentDialog(ctx, club, k, showCode) {
   dlg.showModal();
   const box = dlg.querySelector('#parHo');
   loadContacts(club, k).then(c => {
-    box.innerHTML = !c ? '<p class="msg warn small">No contacts or collection password from head office yet: use the ⭐ Booking Data Sync bookmark (Setup › Connections › Registers).</p>'
+    box.innerHTML = !c ? '<p class="msg warn small">No contacts or collection password from head office yet: use the ⭐ Register Sync bookmark (Setup › Connections › Registers).</p>'
       : `<p style="margin:0 0 .6rem">🔑 Collection password: ${c.security_word ? '<b id="parWord" style="font-size:1.25rem" aria-live="polite">••••••</b> <button type="button" class="small" id="parShow">👁 Show</button>' : '<b>none at head office</b>'}</p>
         <table class="small"><tr><th>Contact</th><th>Phone</th></tr>${c.contacts.map(x => `<tr>
           <td><b>${esc(x.name || '—')}</b>${x.relationship ? ` <span class="muted">(${esc(x.relationship)})</span>` : ''}<div class="muted">${x.kind === 'parent' ? 'Parent / guardian' : 'Emergency contact'}</div>${x.legal ? `<div class="muted">Legal responsibility: ${esc(x.legal)}</div>` : ''}</td>

@@ -47,7 +47,7 @@ export async function yearGroupsPane(box, { sb, club, clubLabel }) {
       </table></div>
       <p class="small muted">Each child is counted once in each column, however many days they came, in the group they were last in.${term ? ' So the whole year is less than the terms added up: many children come in more than one.' : ''}
         ${got.days.register ? `<b>${got.days.register}</b> day${got.days.register === 1 ? '' : 's'} so far ${got.days.register === 1 ? 'is' : 'are'} counted from the Register (children signed in). ` : ''}${got.days.booked ? `${got.days.register ? 'On the other' : 'On all'} <b>${got.days.booked}</b> days the Register wasn’t in use, so children booked are counted (not cancelled or refunded).` : ''}
-        ${pick.by === 'school' ? 'School years come from dates of birth: children without one are shown as not known. Add them on Dashboard › Child details, or with the Booking Data Sync bookmark.' : ''}</p>
+        ${pick.by === 'school' ? 'School years come from dates of birth: children without one are shown as not known. Add them on Dashboard › Child details, or with the Register Sync bookmark.' : ''}</p>
     </div>`;
     const $ = id => box.querySelector(id);
     $('#ygView').value = pick.view; $('#ygBy').value = pick.by;

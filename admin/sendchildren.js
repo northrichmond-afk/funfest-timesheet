@@ -19,7 +19,7 @@ const fmt = t => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', 
 let search = '';
 
 const FILTERS = [['all', 'All children'], ['send', '⚠ SEND'], ['medical', '⚕ Medical'], ['nopass', '🔑 No password']];
-const NO_PASS = { none: ['warn', '🔑 No password', 'Head office has no security word for this child: ask the parent'], contacts: ['bad', '🔑 No contacts yet', 'Not read from head office yet: use the ⭐ Booking Data Sync bookmark (Setup › Connections)'] };
+const NO_PASS = { none: ['warn', '🔑 No password', 'Head office has no security word for this child: ask the parent'], contacts: ['bad', '🔑 No contacts yet', 'Not read from head office yet: use the ⭐ Register Sync bookmark (Setup › Connections)'] };
 let filter = 'all';
 remember('childFilter', () => filter, v => { filter = v; });
 
@@ -47,7 +47,7 @@ export async function sendChildrenPane(box, ctx) {
   const draw = () => {
     const rows = filterChildren(list, { filter, q: search });
     box.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('active', b.dataset.cf === filter));
-    box.querySelector('#scList').innerHTML = (filter === 'nopass' ? '<p class="small muted">Children booked since 1 January 2026 with no collection password. Once head office has it, open a day they are booked on and click the ⭐ Booking Data Sync bookmark.</p>' : '') + (rows.length ? `<div class="table-wrap"><table>
+    box.querySelector('#scList').innerHTML = (filter === 'nopass' ? '<p class="small muted">Children booked since 1 January 2026 with no collection password. Once head office has it, open a day they are booked on and click the ⭐ Register Sync bookmark.</p>' : '') + (rows.length ? `<div class="table-wrap"><table>
       <tr><th>Child</th><th>Age group</th><th>Date of birth</th><th>Parent</th><th>Medical</th><th>SEND</th><th>Last booked</th><th></th></tr>
       ${rows.map(r => `<tr class="cd-row ${rowClass(r)}" data-k="${esc(r.key)}" title="Double-click for ${esc(r.name)}’s details">
         <td><b>${esc(r.name)}</b>${r.password ? `<div><span class="pill ${NO_PASS[r.password][0]}" title="${esc(NO_PASS[r.password][2])}">${NO_PASS[r.password][1]}</span></div>` : ''}</td>
