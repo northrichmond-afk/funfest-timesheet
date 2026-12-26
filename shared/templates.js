@@ -125,8 +125,6 @@ Order details:
 
 If you have already paid, thank you, and please accept our apologies for troubling you. Just reply with the date and how you paid, and we will find it. If you are paying by Tax-Free Childcare or childcare vouchers, please check that the payment has been sent from your account.
 
-{bank_details}
-
 If anything has changed with your booking, or you would like to talk about the payment, just reply to this email and we will be happy to help.
 
 Thank you for your help.`;
@@ -222,7 +220,7 @@ export const TEMPLATES = {
   payment_reminder: { title: 'Payment reminder', when: 'Payments › Waiting or Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,
     vars: { first_name: 'the parent’s first name (or “Parent”)', order: 'e.g. #2930', order_date: 'e.g. 1st December 2026', bookings: 'each child with the days booked', children: 'the children’s names',
       total: 'the order’s total', paid: 'received so far (empty if nothing)', amount: 'what is still owed, e.g. £80.00', payment_method: 'the payment method chosen on the website',
-      club: 'the club’s full name', bank_details: 'the club’s bank details with the order number as the reference (empty if not saved in Edit club)' } },
+      club: 'the club’s full name' } },
   late_collection: { title: 'Late collection', when: 'Dashboard › Register › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 13th October 2026', time: 'when they were collected, e.g. 6:09 PM',
       minutes: 'minutes late, e.g. 9', fee: 'e.g. £9', rate: 'the fee per minute, e.g. £1', closing_time: 'e.g. 6:00 PM (Setup › Payments)',

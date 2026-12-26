@@ -25,15 +25,14 @@ export function bookingText(lines) {
   return [...kids.values()].map(k => `${k.name ? `${k.name}: ` : ''}${[...k.days].sort(([a], [b]) => a.localeCompare(b)).map(([d, s]) => shortDay(d) + session(s)).join(', ')}`).join('; ');
 }
 
-/** The values for the email. row: the reconciled order; lines: its booking lines; club: the clubs table record (bank details, name). */
-export function chaseVars(row, lines, club = {}) {
-  const o = row.order, d = club?.details || {}, paid = Math.round(((row.received || 0) + (row.credit || 0) + (row.transit || 0)) * 100) / 100;
-  const bank = d.sortCode && d.accountNo && d.company;
+/** The values for the email. row: the reconciled order; lines: its booking lines. */
+export function chaseVars(row, lines) {
+  const o = row.order, paid = Math.round(((row.received || 0) + (row.credit || 0) + (row.transit || 0)) * 100) / 100;
   return {
     first_name: String(o.parent || '').trim().split(/\s+/)[0] || 'Parent', order: `#${o.number}`, order_date: o.created_at ? ordinalDate(String(o.created_at).slice(0, 10)) : '',
     children: o.children || '', bookings: bookingText(lines) || o.children || '', total: gbp(row.due), paid: paid ? gbp(paid) : '', amount: gbp(outstanding(row)),
     payment_method: String(o.payment_title || '').trim(),
-    bank_details: bank ? `If you would like to pay by bank transfer, our details are:\n\n  - Account name: ${d.company}\n  - Sort code: ${d.sortCode}\n  - Account number: ${d.accountNo}\n  - Reference: ${o.number}` : '',
+    bank_details: '',   // no longer given; kept so wording saved with {bank_details} just loses that line
   };
 }
 

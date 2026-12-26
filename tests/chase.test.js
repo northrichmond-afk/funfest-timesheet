@@ -21,10 +21,11 @@ test('the days booked, per child', () => {
 
 test('the email gives the order details, and leaves out what is not known', () => {
   const club = { name: 'Test Club', details: { company: 'Test Co Ltd', sortCode: '00-00-00', accountNo: '00000000' } };
-  const part = renderTemplate('payment_reminder', chaseVars({ order, due: 80, received: 30, credit: 0, transit: 0, status: 'part' }, [L('2026-12-21', 'Ava Test', 'AM')], club), club);
+  const part = renderTemplate('payment_reminder', chaseVars({ order, due: 80, received: 30, credit: 0, transit: 0, status: 'part' }, [L('2026-12-21', 'Ava Test', 'AM')]), club);
   assert.equal(part.subject, 'Payment reminder: booking #1234');
-  for (const s of ['Dear Pat,', 'Order number: #1234', '1st December 2026', 'Ava Test: Mon 21 Dec 2026 (morning)', 'Order total: £80.00', 'Received so far: £30.00', 'Outstanding: £50.00', 'Tax-Free Childcare', 'Sort code: 00-00-00', 'Reference: 1234']) assert.ok(part.text.includes(s), s);
-  const none = renderTemplate('payment_reminder', chaseVars({ order: { ...order, payment_title: '' }, due: 80, received: 0, status: 'missing' }, [], { name: 'Test Club' }), { name: 'Test Club' });
+  for (const s of ['Dear Pat,', 'Order number: #1234', '1st December 2026', 'Ava Test: Mon 21 Dec 2026 (morning)', 'Order total: £80.00', 'Received so far: £30.00', 'Outstanding: £50.00', 'Tax-Free Childcare']) assert.ok(part.text.includes(s), s);
+  assert.ok(!/Sort code|Account number|bank transfer/i.test(part.text), 'no bank details');
+  const none = renderTemplate('payment_reminder', chaseVars({ order: { ...order, payment_title: '' }, due: 80, received: 0, status: 'missing' }, []), { name: 'Test Club' });
   assert.ok(!/Received so far|Sort code|bank transfer|Payment method|\{/.test(none.text), none.text); assert.ok(none.text.includes('Ava Test, Ben Test'));
 });
 
