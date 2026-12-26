@@ -274,8 +274,7 @@ async function boot() {
     return;
   }
   if (location.hash === '#payments-import') {          // opened by the "PonchoPay Sync" bookmark on PonchoPay
-    listenForPonchoPay(() => go('payments'));
-    return go('payments');
+    return listenForPonchoPay(() => go('payments'));
   }
   // Refreshing keeps you on the page you were on (its name is in the address after #); otherwise Dashboard › Register
   const page = decodeURIComponent(location.hash.slice(1));
