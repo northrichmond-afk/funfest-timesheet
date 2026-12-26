@@ -816,7 +816,7 @@ function render(view, settings, data, res) {
 async function chaseDialog(r, { note, bankTo, sent }) {
   const dlg = ctxRef.dlg, o = r.order, c = clubsLoaded.find(x => x.slug === o.site) || {}, from = (CLUBS[o.site]?.sendFrom || '').trim() || defaultSender();
   const { data: lines } = await sb.from('booking_lines').select('day,child,child_id,slot,refunded').eq('site', o.site).eq('order_id', +o.order_id);
-  const vars = chaseVars(r, lines || [], c), mail = renderTemplate('payment_reminder', vars, o.site), subject = mail.subject, text = mail.text.replace(/\n{3,}/g, '\n\n'), before = chased(note());
+  const vars = chaseVars(r, lines || []), mail = renderTemplate('payment_reminder', vars, o.site), subject = mail.subject, text = mail.text.replace(/\n{3,}/g, '\n\n'), before = chased(note());
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }), old = !bankTo || addDays(bankTo, 2) < today;
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
   dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
