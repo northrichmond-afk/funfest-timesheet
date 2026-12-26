@@ -263,8 +263,8 @@ export function bookmarklet() {
 // ── Data sources (shown on Admin › Setup › Connections) ──────────────────
 
 let sourcesSettings = {};
-/** Admin › Setup › Connections › Data sources: orders (WooCommerce), PonchoPay, HSBC statements, with their update buttons. */
-export async function dataSourcesHtml(extra = {}) {   // extra: { orders, ponchopay, after }: the Website connection, PonchoPay key and Head office cards (connections.js)
+/** Admin › Setup › Connections › Data sources, in order: WordPress (orders), PonchoPay, Registers (head office), bank statements, with their update buttons. */
+export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, ponchopay, registers }: folded parts (login, key) and the Registers row (connections.js)
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
   sourcesSettings = settings || {};
@@ -277,33 +277,36 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { orders, poncho
   const data = { orders: { length: orders }, payments: { length: payments }, payouts: { length: payouts }, bank: { length: bank }, wpSaved };
   const res = { bankTo: last };
   const c = conn();
-  const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000;
+  const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000, sub = html => (html ? `<tr class="ds-subrow"><td colspan="3">${html}</td></tr>` : '');
   return `
     <div class="card" id="dataSources">
       <h2 style="margin-top:0">Data sources and connections</h2>
       <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
-        <tr><td><b>WooCommerce Orders</b><div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))} (login and schedule below).</div>
+        <tr><td><b>WordPress</b> orders<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}, from the clubs' WooCommerce shops. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))}.</div>
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
-            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved in this browser:' : 'Add it below (WordPress login and order schedule).'}</div>`}</td>
-            ${extra.orders || ''}</td>
+            ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved in this browser:' : 'Add it below.'}</div>`}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
           <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
+        ${sub(extra.wordpress)}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
             To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>Fun Fest sync</b> bookmark.
             Add it once by dragging <b>⭐ Fun Fest sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
             <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ Fun Fest sync</a></div></td></tr>
-        ${extra.ponchopay ? `<tr class="ds-subrow"><td colspan="3">${extra.ponchopay}</td></tr>` : ''}
+        ${sub(extra.ponchopay)}
+        ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
+          <td class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
+          <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
+        ${sub(extra.registers.help)}` : ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
           <td>${canPick() ? '<button id="pmBank">📂 Read bank statements</button> <button id="pmBankPick" class="small">Change folder</button> <button id="pmBankAll" class="small" title="Read every statement again, including ones read before">Re-read all</button> ' : ''}<button id="pmBankUp" class="small" title="Choose bank statement CSV files to read (works in any browser)">⬆️ Upload CSV</button><input type="file" id="pmBankFile" accept=".csv,text/csv" multiple hidden><div id="pmBankMsg" class="small">${esc(bankMsg)}</div></td></tr>
       </table></div>
-      ${extra.after || ''}
     </div>`;
 }
 
