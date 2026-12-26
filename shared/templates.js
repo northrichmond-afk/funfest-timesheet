@@ -219,7 +219,7 @@ export const TEMPLATES = {
   accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
       sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
-  payment_reminder: { title: 'Payment reminder', when: 'Payments › Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,
+  payment_reminder: { title: 'Payment reminder', when: 'Payments › Waiting or Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,
     vars: { first_name: 'the parent’s first name (or “Parent”)', order: 'e.g. #2930', order_date: 'e.g. 1st December 2026', bookings: 'each child with the days booked', children: 'the children’s names',
       total: 'the order’s total', paid: 'received so far (empty if nothing)', amount: 'what is still owed, e.g. £80.00', payment_method: 'the payment method chosen on the website',
       club: 'the club’s full name', bank_details: 'the club’s bank details with the order number as the reference (empty if not saved in Edit club)' } },
