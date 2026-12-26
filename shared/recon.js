@@ -212,9 +212,10 @@ export function paymentsFromEvents(events = [], known = []) {
  * Payments keep changing after they're made (Tax-Free Childcare and vouchers are paid out and reach the bank
  * weeks later, refunds), so the payments read goes back to the oldest payment still not settled (a part not yet
  * in the bank and not refunded), and at least 7 days before the newest payment. One still open 120 days before the
- * newest payment doesn't count, or a single abandoned payment would hold every sync back.
+ * newest payment doesn't count, nor one the parent hasn't finished (no completed_at) after 60 days: those are abandoned
+ * (mostly cancelled orders), and a single one would hold every sync back.
  * Payouts don't change once made: 14 days before the newest one. Nothing saved yet → null (read everything).
- * payments: [{ created_at, subsidies: [{ amount, refunded, inBank }] }]; payouts: [{ booked_at }]. ISO strings back.
+ * payments: [{ created_at, completed_at, subsidies: [{ amount, refunded, inBank }] }]; payouts: [{ booked_at }]. ISO strings back.
  */
 export function ponchoSyncSince(payments = [], payouts = []) {
   const day = 864e5, t = d => (d ? new Date(d).getTime() : NaN);
@@ -223,7 +224,7 @@ export function ponchoSyncSince(payments = [], payouts = []) {
   if (made.length) {
     const newest = Math.max(...made);
     const waiting = (p, s) => !s.inBank && !((+s.refunded || 0) >= (+s.amount || 0) && +s.amount > 0)
-      && t(p.created_at) >= newest - 120 * day;
+      && t(p.created_at) >= newest - (p.completed_at ? 120 : 60) * day;
     const open = payments.filter(p => (p.subsidies || []).some(s => waiting(p, s))).map(p => t(p.created_at));
     const from = Math.min(newest - 7 * day, ...open);
     pays = new Date(from).toISOString();

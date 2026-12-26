@@ -249,7 +249,7 @@ export function listenForPonchoPay(openPayments) {
   // repeat until the data arrives: PonchoPay may still be reading). Bookmarks made before this only use 'ff-ready'.
   Promise.all([
     // every row: a plain select stops at 1000, which left out the newest payments and started months too early
-    selectAll('pp_payments', 'uuid,created_at,subsidies', q => q.gte('created_at', new Date(Date.now() - 400 * 864e5).toISOString()).order('created_at').order('uuid')),
+    selectAll('pp_payments', 'uuid,created_at,completed_at,subsidies', q => q.gte('created_at', new Date(Date.now() - 400 * 864e5).toISOString()).order('created_at').order('uuid')),
     sb.from('pp_payouts').select('booked_at').order('booked_at', { ascending: false }).limit(1),
   ]).then(([p, o]) => { since = ponchoSyncSince(p, o.data || []); }).catch(() => { since = { payments: null, payouts: null }; });
   const ping = () => {
