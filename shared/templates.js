@@ -106,6 +106,30 @@ Account Details:
 As a reminder, our collection and closing time is strictly {closing_time}. Late pickups delay our required end-of-day site checks and require us to pay overtime for two staff members who must stay behind.
 
 Thank you for your cooperation.`;
+// Lines whose {placeholders} are all empty are left out (nothing received yet, no bank details saved)
+const CHASE_BODY = `Dear {first_name},
+
+Thank you for booking with {club}. We hope you are well.
+
+We are checking our records and can't yet find a payment of {amount} for the booking below. It may already be on its way, or it may simply have been missed, so we would be grateful if you could take a look when you have a moment.
+
+Order details:
+
+  - Order number: {order}
+  - Order date: {order_date}
+  - Booking: {bookings}
+  - Order total: {total}
+  - Received so far: {paid}
+  - Outstanding: {amount}
+  - Payment method chosen: {payment_method}
+
+If you have already paid, thank you, and please accept our apologies for troubling you. Just reply with the date and how you paid, and we will find it. If you are paying by Tax-Free Childcare or childcare vouchers, please check that the payment has been sent from your account.
+
+{bank_details}
+
+If anything has changed with your booking, or you would like to talk about the payment, just reply to this email and we will be happy to help.
+
+Thank you for your help.`;
 // Sent to each family with their QR check-in code (Register › ✉ Email Important Information).
 // {qr_code} is where the code's picture goes. Lines whose {placeholders} are all empty are left out
 // (e.g. a club with no WhatsApp channel saved). The club's details come from Setup › Business and clubs › Edit club.
@@ -195,6 +219,10 @@ export const TEMPLATES = {
   accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
       sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
+  payment_reminder: { title: 'Payment reminder', when: 'Payments › Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,
+    vars: { first_name: 'the parent’s first name (or “Parent”)', order: 'e.g. #2930', order_date: 'e.g. 1st December 2026', bookings: 'each child with the days booked', children: 'the children’s names',
+      total: 'the order’s total', paid: 'received so far (empty if nothing)', amount: 'what is still owed, e.g. £80.00', payment_method: 'the payment method chosen on the website',
+      club: 'the club’s full name', bank_details: 'the club’s bank details with the order number as the reference (empty if not saved in Edit club)' } },
   late_collection: { title: 'Late collection', when: 'Dashboard › Register › 💷 Late fee', subject: 'Late collection', body: LATE_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 13th October 2026', time: 'when they were collected, e.g. 6:09 PM',
       minutes: 'minutes late, e.g. 9', fee: 'e.g. £9', rate: 'the fee per minute, e.g. £1', closing_time: 'e.g. 6:00 PM (Setup › Payments)',
