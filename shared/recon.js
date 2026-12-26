@@ -211,20 +211,21 @@ export function paymentsFromEvents(events = [], known = []) {
  * Where the PonchoPay bookmark can start reading from, instead of the whole history.
  * Payments keep changing after they're made (Tax-Free Childcare and vouchers are paid out and reach the bank
  * weeks later, refunds), so the payments read goes back to the oldest payment still not settled (a part not yet
- * in the bank and not refunded), and at least 7 days before the newest payment, but never more than 120 days back.
+ * in the bank and not refunded), and at least 7 days before the newest payment. One still open 120 days before the
+ * newest payment doesn't count, or a single abandoned payment would hold every sync back.
  * Payouts don't change once made: 14 days before the newest one. Nothing saved yet → null (read everything).
  * payments: [{ created_at, subsidies: [{ amount, refunded, inBank }] }]; payouts: [{ booked_at }]. ISO strings back.
  */
-export function ponchoSyncSince(payments = [], payouts = [], now = new Date()) {
+export function ponchoSyncSince(payments = [], payouts = []) {
   const day = 864e5, t = d => (d ? new Date(d).getTime() : NaN);
   let pays = null;
   const made = payments.map(p => t(p.created_at)).filter(Number.isFinite);
   if (made.length) {
     const newest = Math.max(...made);
-    const open = payments.filter(p => (p.subsidies || []).some(s => !s.inBank && !((+s.refunded || 0) >= (+s.amount || 0) && +s.amount > 0)))
-      .map(p => t(p.created_at)).filter(Number.isFinite);
-    let from = Math.min(newest - 7 * day, ...open);
-    from = Math.max(from, Math.min(newest, +now) - 120 * day);
+    const waiting = (p, s) => !s.inBank && !((+s.refunded || 0) >= (+s.amount || 0) && +s.amount > 0)
+      && t(p.created_at) >= newest - 120 * day;
+    const open = payments.filter(p => (p.subsidies || []).some(s => waiting(p, s))).map(p => t(p.created_at));
+    const from = Math.min(newest - 7 * day, ...open);
     pays = new Date(from).toISOString();
   }
   const booked = payouts.map(p => t(p.booked_at)).filter(Number.isFinite);
