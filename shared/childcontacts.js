@@ -17,14 +17,24 @@ export function liveLines(lines, orders) {
   return (lines || []).filter(l => !l.refunded && l.day && norm(l.child) && live.has(l.order_id)).map(l => ({ ...l, email: live.get(l.order_id) }));
 }
 
+// Names booked by more than one family among these lines (a day's): head office's register can't say which is which
+function sharedNames(lines) {
+  const emails = new Map();
+  for (const l of lines || []) { const n = norm(l.child); if (!emails.has(n)) emails.set(n, new Set()); emails.get(n).add(l.email); }
+  return new Set([...emails].filter(([, s]) => s.size > 1).map(([n]) => n));
+}
+
 /** The fewest days (near enough) that show every child who has no contacts yet, the busiest first. `shown` is the
- *  day already open on head office's page: it is always read, so its children don't need another day. */
+ *  day already open on head office's page: it is always read, so its children don't need another day. A child whose name two
+ *  families share on a day can't be read from that day, so it never asks for it. None = everything is up to date. */
 export function contactDays(lines, have = [], shown = null) {
   const done = new Set(have.filter(r => r.read_at || (r.tries || 0) >= MAX_TRIES).map(r => r.child_key));
-  const byDay = new Map();
+  const byDay = new Map(), dayLines = new Map(), shared = new Map();
+  for (const l of lines || []) { if (!dayLines.has(l.day)) dayLines.set(l.day, []); dayLines.get(l.day).push(l); }
+  for (const [day, ls] of dayLines) shared.set(day, sharedNames(ls));
   for (const l of lines || []) {
     const k = contactKey(l);
-    if (done.has(k)) continue;
+    if (done.has(k) || shared.get(l.day).has(norm(l.child))) continue;
     if (!byDay.has(l.day)) byDay.set(l.day, new Set());
     byDay.get(l.day).add(k);
   }
@@ -56,7 +66,8 @@ export function cleanContacts(list) {
 /**
  * The rows to save for one day's register. list: the bookmark's children ({ name, contacts, word } once read);
  * dayLines: that day's live booking lines with email; have: rows already kept. Two different families' children with the
- * same name are left out (`unsure`), never guessed. Children booked that day but not on the register get one more try.
+ * same name are left out (`unsure`), never guessed. Children booked that day but not on the register, or whose contacts
+ * couldn't be read or are empty there, get one more try.
  */
 export function contactRows(list, dayLines, club, have = [], at = new Date().toISOString(), by = null) {
   const kept = new Map(have.map(r => [r.child_key, r])), named = new Map();
@@ -67,20 +78,22 @@ export function contactRows(list, dayLines, club, have = [], at = new Date().toI
   }
   const rows = new Map(), seen = new Set();
   let unsure = 0;
+  const shared = sharedNames(dayLines), opened = (list || []).some(c => Array.isArray(c.contacts));
+  const miss = kids => { for (const [key, l] of kids) {
+    const was = kept.get(key);
+    if (!was?.read_at) rows.set(key, { club, child_key: key, child_name: one(l.child), parent_email: l.email || null, contacts: [], security_word: null, read_at: null, tries: (was?.tries || 0) + 1, updated_by: by });
+  } };
   for (const c of list || []) {
     const n = norm(c.name), kids = named.get(n);
     if (!kids) continue;
     seen.add(n);
-    if (!Array.isArray(c.contacts)) continue;
-    if (new Set([...kids.values()].map(l => l.email)).size > 1) { unsure++; continue; }
+    if (shared.has(n)) { unsure++; continue; }
+    if (!Array.isArray(c.contacts)) { if (opened) miss(kids); continue; }   // none opened: head office was slow, so it isn't about this child
     const contacts = cleanContacts(c.contacts), word = cleanNote(c.word) || null;
-    if (!contacts.length && !word) continue;
+    if (!contacts.length && !word) { miss(kids); continue; }
     for (const [key, l] of kids) rows.set(key, { club, child_key: key, child_name: one(l.child), parent_email: l.email || null, contacts, security_word: word, read_at: at, tries: 0, updated_by: by });
   }
-  if (seen.size) for (const [n, kids] of named) if (!seen.has(n)) for (const [key, l] of kids) {   // an empty page isn't a child missing
-    const was = kept.get(key);
-    if (!was?.read_at) rows.set(key, { club, child_key: key, child_name: one(l.child), parent_email: l.email || null, contacts: [], security_word: null, read_at: null, tries: (was?.tries || 0) + 1, updated_by: by });
-  }
+  if (seen.size) for (const [n, kids] of named) if (!seen.has(n)) miss(kids);   // an empty page isn't a child missing
   return { rows: [...rows.values()], saved: [...rows.values()].filter(r => r.read_at).length, unsure };
 }
 
