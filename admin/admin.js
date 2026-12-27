@@ -26,6 +26,7 @@ import { loadRecruitment, recruitTicks, recruitDialog, pendingStatus } from './r
 import { CLUB_OPTIONS, clubLabel } from '../shared/accidents.js';
 import { criticalIssues } from '../shared/staffdetails.js';
 import { attendancePane, accidentsPane, nextBookedDay } from './today.js';
+import { alertTimes } from '../shared/register.js';
 import { sendChildrenPane } from './sendchildren.js';
 import { yearGroupsPane } from './yeargroups.js';
 import { openDays, liveLines, childrenByGroup, kidsTotal, staffNeeded, AGE_GROUPS, setAgeGroups, ageGroups } from '../shared/bookings.js';
@@ -1997,6 +1998,11 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
         <div class="row"><label>A shift is AM if it starts before<input name="amBefore" type="time" value="${esc(ses.amBefore)}"></label>
           <label>A shift is PM if it ends after<input name="pmAfter" type="time" value="${esc(ses.pmAfter)}"></label></div>
 
+        <h3 style="margin:.6rem 0 0">Children who haven’t arrived</h3>
+        <p class="small muted" style="margin:0">The Register flags a booked child not marked arrived or absent by these times, so someone calls the parent.</p>
+        <div class="row"><label>All-day and morning children<input name="alertAm" type="time" value="${esc(alertTimes(org.details).am)}" required></label>
+          <label>Afternoon-only children<input name="alertPm" type="time" value="${esc(alertTimes(org.details).pm)}" required></label></div>
+
         <h3 style="margin:.6rem 0 0">Clock-in venues</h3>
         <label>New venues start with a radius of (m)<input name="defaultRadius" type="number" min="20" max="2000" value="${esc(defaultRadius())}"></label>
         <h3 style="margin:.6rem 0 0">Staff app</h3>
@@ -2028,7 +2034,7 @@ function rulesCard(box, draft = null) {   // draft: age groups being edited (add
     if (error) return toast(error.message);
     Object.assign(state.settings, row);
     const details = { ...(org.details || {}), ageGroups: groups, sessions: { amBefore: f.amBefore || '12:00', pmAfter: f.pmAfter || '13:30' },
-      defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' },
+      defaultHours: { start: f.dhStart || '08:00', end: f.dhEnd || '18:00' }, arrivalAlert: { am: f.alertAm || '10:00', pm: f.alertPm || '14:00' },
       holidayPayRate: f.holidayPayRate === '' || !Number.isFinite(+f.holidayPayRate) ? 12.07 : Math.min(100, Math.max(0, Math.round(+f.holidayPayRate * 100) / 100)),
       breaks: { mins: Math.max(0, Math.round(+f.breakMins || 0)), fullDayHours: +f.fullDayHours > 0 ? +f.fullDayHours : 4 },
       defaultRadius: Math.min(2000, Math.max(20, Math.round(+f.defaultRadius) || 150)), staffScanAnyDay: f.staffScanAnyDay === 'true' };
