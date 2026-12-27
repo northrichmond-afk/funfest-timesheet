@@ -24,7 +24,7 @@ export const ALL_FORMS = [
   ['Application for Employment', 'Filled in by applicants who sign in to the staff app; sent with 📄 Send application form on Employees › Pending.', 'Applicants', ['Open Employees › Pending', ['staff', 'pending']]],
   ['Reference form', 'Each referee gets a private link to give a reference (or emails one, added with 📎 Add emailed reference); under 📋 Application & references.', 'Referees', ['Open Employees › Pending', ['staff', 'pending']]],
   ['Staff details', 'Personal details, emergency contacts, DBS and certificates: filled in by each member of staff in the staff app (My details); see and correct them under Details & files.', 'Staff', ['Open Employees › Active', ['staff', 'active']]],
-  ['Attendance register', 'Children signed in and out with the parent’s signature (or by scanning the family’s QR code).', 'Staff and parents', ['Open Register', ['today', 'children']]],
+  ['Attendance register', 'Children signed in and out with the parent’s signature (or by scanning the family’s QR code), with each child’s key person and follow-up calls for anyone not here. 🖨 Print register makes the blank paper backup, or the day as recorded for an inspector.', 'Staff and parents', ['Open Register', ['today', 'children']]],
   ['SEND details', 'Details from parents of children with special needs or allergies, kept with each child (Dashboard › Child details) and shown on their bookings.', 'Admins, from the parent’s reply', ['Open Child details', ['today', 'send']]],
 ];
 

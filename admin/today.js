@@ -14,6 +14,8 @@ import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './sen
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings, COMMENT_DEFAULT, addComment, commentsBlock } from '../shared/checkin.js';
+import { alertTimes, followUps, nextAlertIn, callText, fixText } from '../shared/register.js';
+import { callDialog, keyPeopleDialog, printDialog, fixTimeForm } from './registertools.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk, hasMedical, medicineKids } from '../shared/medicine.js';
 import { lateMinutes, lateRules, lateVars, bankMissing } from '../shared/latefee.js';
@@ -417,6 +419,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
 
 const reg = { club: '', day: isoDay(), autoNext: true, skipped: null, q: '' };   // q: name search   // autoNext: on opening, jump to the next day with bookings
 remember('register', () => (reg.club ? { club: reg.club, day: reg.day, autoNext: reg.autoNext, skipped: reg.skipped } : undefined), v => Object.assign(reg, v), { daily: true });
+let alertTimer = null;   // draws the register again when the next “not arrived” time comes
 const cache = {};   // `${club}|${day}` → { at, kids }
 
 // Bookings come from the database, which the daily 5am job (and "Refresh bookings") fills from the website
@@ -527,8 +530,18 @@ export async function attendancePane(box, ctx, force = false) {
   // children in each session: all-day children count in both (a booking with no slot too)
   const inAM = kids.filter(k => k.session !== 'PM').length, inPM = kids.filter(k => k.session !== 'AM').length;
   const sessions = `<span class="small" style="font-weight:normal"> · Morning (AM): <b>${inAM}</b> · Afternoon (PM): <b>${inPM}</b></span>`;
+  // Not arrived by the alert time, or absent with no reason known (migration 099, shared/register.js)
+  const times = alertTimes(org.details), chase = followUps(kids, A, reg.day, times), chaseKeys = new Set([...chase.late, ...chase.noReason].map(k => k.key));
+  const noKey = kids.filter(k => !A[k.key]?.key_person).length;
+  const chaseRow = (k, why) => { const calls = A[k.key]?.absence_calls || []; return `<li><b>${esc(k.name)}</b> <span class="small">${esc(why)}${calls.length ? ` · ${esc(callText(calls[calls.length - 1]))}` : ''}</span> <button type="button" class="small" data-call="${esc(k.key)}">📞 Follow up</button></li>`; };
+  const chaseBox = chaseKeys.size ? `<div class="msg warn chase"><b>⏰ Follow up: ${chaseKeys.size} ${chaseKeys.size === 1 ? 'child' : 'children'}</b>
+    <ul>${chase.late.map(k => chaseRow(k, reg.day < isoDay() ? 'never marked arrived or absent' : `not arrived (due by ${k.session === 'PM' ? times.pm : times.am})`)).join('')}${chase.noReason.map(k => chaseRow(k, 'absent, no reason yet')).join('')}</ul></div>` : '';
+  clearTimeout(alertTimer);
+  const wait = reg.day === isoDay() ? nextAlertIn(times) : null;
+  const flag = () => { if (!body.isConnected) return; if (ctx.dlg.open || document.activeElement?.id === 'attQ') { alertTimer = setTimeout(flag, 30000); return; } attendancePane(box, ctx); };
+  if (wait) alertTimer = setTimeout(flag, wait);
   const skippedNote = reg.skipped ? `<p class="msg info small">No bookings on ${esc(new Date(reg.skipped + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}, so showing the next booked day: <b>${esc(new Date(reg.day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</b>.</p>` : '';
-  body.innerHTML = skippedNote + (kids.length ? `
+  body.innerHTML = skippedNote + (kids.length ? `${chaseBox}
     <div class="stats">
       <div class="stat click" data-stat="all" title="Click for the list. Booked: all children; AM = all-day and morning children, PM = all-day and afternoon children"><div class="v">${kids.length} <span class="muted" style="font-size:.6em">(${inAM} AM · ${inPM} PM)</span></div><div class="k">Booked</div></div>
       <div class="stat click" data-stat="Here" title="Click for the list"><div class="v">${arrived - left - outNow}</div><div class="k">Here now</div></div>
@@ -541,19 +554,21 @@ export async function attendancePane(box, ctx, force = false) {
     </div>
     <div class="toolbar"><label>Search<input type="search" id="attQ" value="${esc(reg.q)}" placeholder="first name or surname"></label>
       <button type="button" class="primary" id="attScan" title="Scan a child’s check-in code with the camera">📷 Scan</button>
-      <button type="button" id="attCodes" title="Email the Important Information email, with their QR check-in code, to parents of children booked on this day who haven’t had it">✉ Email Important Information</button></div>
+      <button type="button" id="attCodes" title="Email the Important Information email, with their QR check-in code, to parents of children booked on this day who haven’t had it">✉ Email Important Information</button>
+      <button type="button" id="attKeys" class="${noKey ? 'warn' : ''}" title="Choose each child’s key person for this day (Ofsted)">👤 Key people${noKey ? ` (${noKey} to choose)` : ''}</button>
+      <button type="button" id="attPrint" title="The paper backup, or this day’s register as a PDF">🖨 Print register</button></div>
     ${groups.map(([g, list], i) => `<section class="att-group att-${g.toLowerCase()}" data-group="${g}">
       <h3 class="att-h">${label[g]} <span class="small muted">(${list.length})</span>${i === 0 ? sessions : ''}</h3>
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Checkout</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k), med = hasMedical(reg.details, k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : med ? ' class="medical"' : ''}>
-          <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}</td>
+          <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}${r.key_person ? `<div class="small muted">👤 ${esc(r.key_person)}</div>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
-          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>${outsText(r).filter((_, i, a) => !r.out_at || i < a.length - 1).map(t => `<div class="small muted">↔ ${esc(t)}</div>`).join('')}${r.medicine_in_at ? `<div class="small">${r.medicine_returned_at ? `<span class="muted">💊 ${esc(r.medicine)} · given back</span>` : `<span class="pill med" title="Handed in at drop-off: give it back at collection">💊 ${esc(r.medicine)}</span>`}</div>` : ''}`
-            : r.absent_at ? `<button class="small" data-abs="${esc(k.key)}" title="Change or undo">🚫 Absent${r.absent_note ? `<div class="muted">${esc(r.absent_note)}</div>` : ''}</button>`
-            : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button>`}</td>
-          <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>`
+          <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>${fixText(r, 'arrived') ? `<div class="small muted">✏ ${esc(fixText(r, 'arrived'))}</div>` : ''}${outsText(r).filter((_, i, a) => !r.out_at || i < a.length - 1).map(t => `<div class="small muted">↔ ${esc(t)}</div>`).join('')}${r.medicine_in_at ? `<div class="small">${r.medicine_returned_at ? `<span class="muted">💊 ${esc(r.medicine)} · given back</span>` : `<span class="pill med" title="Handed in at drop-off: give it back at collection">💊 ${esc(r.medicine)}</span>`}</div>` : ''}`
+            : r.absent_at ? `<button class="small" data-abs="${esc(k.key)}" title="Change or undo">🚫 Absent${r.absent_note ? `<div class="muted">${esc(r.absent_note)}</div>` : ''}</button>${(r.absence_calls || []).map(c => `<div class="small muted">📞 ${esc(callText(c))}</div>`).join('')}`
+            : `<button class="primary small" data-arr="${esc(k.key)}">Arrived</button> <button class="small" data-abs="${esc(k.key)}">Absent</button> <button class="small" data-call="${esc(k.key)}" title="Not here yet: log who you called and what they said">📞 Follow up</button>${(r.absence_calls || []).map(c => `<div class="small muted">📞 ${esc(callText(c))}</div>`).join('')}`}</td>
+          <td>${r.absent_at && !r.arrived_at ? '' : r.departed_at ? `<button class="small" data-undep="${esc(k.key)}">✅ ${hm(r.departed_at)}${r.departure_signature ? ' ✍️' : ''}${r.collected_by ? `<div class="muted">${esc(r.collected_by)}</div>` : ''}</button>${fixText(r, 'departed') ? `<div class="small muted">✏ ${esc(fixText(r, 'departed'))}</div>` : ''}`
             : r.out_at ? `<div class="small"><span class="pill warn">⏸ ${esc(outsText(r).slice(-1)[0])}</span>${r.out_by ? `<div class="muted">with ${esc(r.out_by)}</div>` : ''}</div>
                 <button class="primary small" data-back="${esc(k.key)}">▶ Back</button> <button class="small" data-dep="${esc(k.key)}" title="Not coming back today">Checkout</button>`
             : `<button class="small" data-dep="${esc(k.key)}" ${r.arrived_at ? '' : 'disabled'}>Checkout</button>${r.arrived_at ? ` <button class="small" data-out="${esc(k.key)}" title="Leaving for a while and coming back (e.g. a doctor’s appointment)">⏸ Out for now</button>` : ''}`}</td>
@@ -580,12 +595,18 @@ export async function attendancePane(box, ctx, force = false) {
     if (error) toast(error.message, 6000);
     attendancePane(box, ctx);
   };
-  body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => absentDialog(ctx, kid(b.dataset.abs), A[b.dataset.abs],
-    note => save(kid(b.dataset.abs), note === null ? { absent_at: null, absent_note: null } : { absent_at: A[b.dataset.abs]?.absent_at || new Date().toISOString(), absent_note: note || null })));
+  // 📞 Follow up / Absent: who was contacted, what they said, and marking the child absent (or not)
+  const follow = (key, absent) => { const k = kid(key); callDialog(ctx, k, A[key], { absent, contacts: () => loadContacts(reg.club, k) }, patch => save(k, patch)); };
+  body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => follow(b.dataset.abs, true));
+  body.querySelectorAll('[data-call]').forEach(b => b.onclick = () => follow(b.dataset.call, false));
+  const onDay = () => staffOnDay(reg.club, reg.day, ctx);
+  body.querySelector('#attKeys')?.addEventListener('click', () => keyPeopleDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, onDay }, () => attendancePane(box, ctx)));
+  body.querySelector('#attPrint')?.addEventListener('click', () => printDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, details: reg.details, onDay,
+    sendNote: k => { const sr = sendFor(k); return sr ? String(sr.details || '').trim() || 'details not received yet' : ''; } }));
   body.querySelectorAll('[data-unarr]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.unarr), A[b.dataset.unarr], 'arrive',
-    () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [], medicine: null, medicine_in_at: null, medicine_in_by: null, medicine_returned_at: null, medicine_returned_to: null })));
+    () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [], medicine: null, medicine_in_at: null, medicine_in_by: null, medicine_returned_at: null, medicine_returned_to: null }), () => attendancePane(box, ctx)));
   body.querySelectorAll('[data-undep]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.undep), A[b.dataset.undep], 'depart',
-    () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null })));
+    () => save(kid(b.dataset.undep), { departed_at: null, collected_by: null, departure_signature: null }), () => attendancePane(box, ctx)));
   // Medicine fields to save with a sign-in / sign-out (migration 074)
   const medFields = (key, m, by, arrive) => arrive
     ? (m?.given?.[key] ? { medicine: m.given[key], medicine_in_at: new Date().toISOString(), medicine_in_by: by || null, medicine_returned_at: null, medicine_returned_to: null } : {})
@@ -672,35 +693,12 @@ export async function attendancePane(box, ctx, force = false) {
   });
 }
 
-// Mark a booked child absent (or change the note, or undo). done(note) — note null means "not absent"
-export const ABSENT_NOTE = 'Called parent to confirm';
-
 /** Under a highlighted child: the needs / allergies typed in on their SEND record (first line), or that details are awaited. */
 export function needsNote(sr) {
   if (!sr) return '';
   const d = String(sr.details || '').trim().split(/\n+/)[0];
   return `<div class="needs-note">⚠ ${d ? esc(d.length > 90 ? `${d.slice(0, 90)}…` : d) : 'SEND booking: details not received yet'}</div>`;
 }
-function absentDialog(ctx, k, r = {}, done) {
-  const dlg = ctx.dlg;
-  dlg.innerHTML = `<form method="dialog" class="stack" style="min-width:min(420px,100%)">
-    <h2>${esc(k.name)}: absent</h2>
-    <label>Note<textarea name="note" rows="3">${esc(r.absent_at ? (r.absent_note || '') : ABSENT_NOTE)}</textarea></label>
-    <p class="small muted">Parent: ${esc(k.parent?.name || '—')}${k.parent?.phone ? ` · <a href="tel:${esc(k.parent.phone.replace(/[^\d+]/g, ''))}">📞 ${esc(k.parent.phone)}</a>` : ''}</p>
-    <div class="row">
-      <button value="cancel" formnovalidate>Cancel</button>
-      ${r.absent_at ? '<button value="undo" class="danger">Not absent</button>' : ''}
-      <button value="ok" class="primary">${r.absent_at ? 'Save note' : 'Mark absent'}</button>
-    </div>
-  </form>`;
-  dlg.showModal();
-  dlg.querySelector('form').onsubmit = ev => {
-    const v = ev.submitter?.value;
-    if (v === 'ok') done(ev.target.note.value.trim());   // an empty note still marks them absent
-    else if (v === 'undo') done(null);
-  };
-}
-
 // 💷 Late fee: the "Late collection" email (Setup › Email › Templates), filled from the register, Setup › Payments
 // (closing time, £ per minute) and the club's bank details (Setup › Business and clubs › Edit club); checked before sending
 // 📧 Email an accident form to the parent: the PDF attached, the 'accident' template, from the club's sender.
@@ -934,7 +932,7 @@ function signDialog(ctx, k, kind, done, accidents = [], opts = {}) {
 }
 
 // What was recorded at drop-off / collection, with the signature; undo from here
-function recordDialog(ctx, k, r, kind, undo) {
+function recordDialog(ctx, k, r, kind, undo, changed) {
   const dlg = ctx.dlg;
   const arrive = kind === 'arrive';
   const sig = arrive ? r.arrival_signature : r.departure_signature;
@@ -943,11 +941,16 @@ function recordDialog(ctx, k, r, kind, undo) {
     <h2>${esc(k.name)}: ${arrive ? 'arrived' : 'went home'} ${hm(arrive ? r.arrived_at : r.departed_at)}</h2>
     <p>${arrive ? 'Dropped off by' : 'Collected by'}: <b>${esc(who || '—')}</b></p>
     ${sig ? `<img src="${sig}" alt="Signature" style="max-width:100%;border:1px solid var(--line);border-radius:8px;background:#fff">` : '<p class="muted">No signature.</p>'}
+    ${fixText(r, arrive ? 'arrived' : 'departed') ? `<p class="small muted">✏ Time ${esc(fixText(r, arrive ? 'arrived' : 'departed'))}</p>` : ''}
+    <div id="rdFixBox"></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+      <button type="button" id="rdFix">✏ Correct the time</button>
       <button type="button" id="rdUndo" class="danger">Undo ${arrive ? 'arrival' : 'departure'}</button>
       <button type="button" id="rdX" class="primary">Close</button></div></div>`;
   dlg.showModal();
   dlg.querySelector('#rdX').onclick = () => dlg.close();
+  dlg.querySelector('#rdFix').onclick = ev => { ev.target.hidden = true;
+    fixTimeForm(dlg.querySelector('#rdFixBox'), { club: reg.club, day: reg.day, k, arrive, time: hm(arrive ? r.arrived_at : r.departed_at) }, () => { dlg.close(); changed?.(); }); };
   dlg.querySelector('#rdUndo').onclick = () => {
     if (!window.confirm(`Undo ${k.name}'s ${arrive ? 'arrival (and departure)' : 'departure'}? The signature is removed too.`)) return; // eslint-disable-line no-alert
     dlg.close();

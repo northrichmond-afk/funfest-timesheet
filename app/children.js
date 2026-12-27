@@ -8,6 +8,7 @@ import { sb, rpc } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { openScanner } from '../shared/scanner.js';
 import { parseScan, outsText, bookingSiblings, commentsBlock } from '../shared/checkin.js';
+import { alertTimes, followUps } from '../shared/register.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineOutBlock, medicineOutOk, medicineKids } from '../shared/medicine.js';
 import { signaturePad } from '../shared/signature.js';
@@ -76,11 +77,15 @@ export async function renderChildren(pane, me, dlg) {
     const shownKids = kids.filter(k => !term || k.name.toLowerCase().split(/\s+/).some(w => w.startsWith(term)) || k.name.toLowerCase().includes(term));
     const groups = [['Still to arrive', k => !k.arrived_at && !k.absent], ['Out for now (coming back)', k => k.arrived_at && !k.departed_at && k.out_at],
       ['Here now', k => k.arrived_at && !k.departed_at && !k.out_at], ['Gone home', k => k.departed_at], ['Absent', k => k.absent]];
+    // not arrived by the alert time (Setup › Staff rules): a manager calls the parent from the admin Register
+    const late = new Set(followUps(kids, Object.fromEntries(kids.map(k => [k.key, { arrived_at: k.arrived_at, absent_at: k.absent ? '1' : null, absent_note: '-' }])), shown, alertTimes(org.details)).late.map(k => k.key));
     list.className = '';
     list.innerHTML = !kids.length ? '<p class="muted">No children booked on this day.</p>' : !shownKids.length ? '<p class="muted">No child matches that name.</p>'
       : groups.map(([title, test]) => { const g = shownKids.filter(test); return g.length ? `<h3>${title} <span class="small muted">(${g.length})</span></h3>
         ${g.map(k => `<div class="kid${k.needs ? ' needs' : k.medical ? ' medical' : ''}">
           <div><b>${esc(k.name)}</b> <span class="small muted">${esc([k.age_group, k.session].filter(Boolean).join(' · '))}</span>
+            ${late.has(k.key) ? '<div class="small warn-text">⏰ Not here yet: tell your manager</div>' : ''}
+            ${k.key_person ? `<div class="small muted">👤 Key person: ${esc(k.key_person)}</div>` : ''}
             ${k.needs ? `<div class="needs-note">⚠ ${esc(k.needs_note || 'SEND booking: ask your manager about this child’s needs')}</div>` : ''}
             ${k.arrived_at ? `<div class="small muted">In ${esc(hm(k.arrived_at))}${k.dropped_off_by ? ` (${esc(k.dropped_off_by)})` : ''}${k.departed_at ? ` · Gone home ${esc(hm(k.departed_at))}${k.collected_by ? ` (${esc(k.collected_by)})` : ''}` : ''}</div>` : ''}
             ${outsText(k).map(t => `<div class="small${k.out_at ? ' warn-text' : ' muted'}">↔ ${esc(t)}${k.out_at && k.out_by && t.startsWith('Out since') ? ` with ${esc(k.out_by)}` : ''}</div>`).join('')}
