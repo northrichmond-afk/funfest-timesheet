@@ -91,6 +91,16 @@ Please find attached the accident / incident form for {child} from {date}.
 
 If you have any questions, please reply to this email.`;
 
+const ACCIDENT_SIGN_BODY = `Dear {first_name},
+
+We have filled in an accident / incident form for {child} from {date}. Please read it and sign it online:
+
+{sign_link}
+
+You don't need to log in. You can add your comments on the form before you sign. The link is private to you, so please don't forward it, and it works until {until}.
+
+If you have any questions, please reply to this email.`;
+
 const WITNESS_BODY = `Hi {first_name},
 
 There is an accident / incident form from {date} at {club} that needs your signature as staff / witness.
@@ -101,7 +111,7 @@ There is an accident / incident form from {date} at {club} that needs your signa
 
 You can do this from home: you don't need to be at the club or on shift.
 
-If anything on the form isn't right, please don't sign it: reply to this email and tell us.
+If something on the form isn't right, tap "Make changes" and correct it before you sign. If the name or date of birth is wrong, reply to this email and tell us.
 
 Thank you.`;
 
@@ -231,6 +241,8 @@ export const TEMPLATES = {
   accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
       sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
+  accident_sign: { title: 'Accident form: parent signs online', when: 'Dashboard › Accident forms › 📧 Email parent to sign', subject: 'Please read and sign: accident / incident form for {child}', body: ACCIDENT_SIGN_BODY,
+    vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026', sign_link: 'the parent’s private link (needed)', until: 'the last day the link works' } },
   accident_witness: { title: 'Accident form: staff signature', when: 'Dashboard › Accident forms › ✍️ Ask staff to sign', subject: 'Please sign an accident form', body: WITNESS_BODY,
     vars: { first_name: V.first_name, date: 'the day of the accident, e.g. 23rd December 2026', club: 'the club’s full name', app_link: V.app_link } },
   payment_reminder: { title: 'Payment reminder', when: 'Payments › Waiting or Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,

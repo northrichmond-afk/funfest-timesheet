@@ -67,10 +67,11 @@ function fieldHTML([k, label, type, x = {}], r) {
   return `<label>${esc(label)}<input type="${type}" name="${k}" value="${esc(v)}"${req}${list} placeholder="${esc(x.placeholder || '')}">${x.list ? `<datalist id="dl_${k}">${x.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}</label>`;
 }
 
-export function accidentFormHTML(r = {}, { clubs = true } = {}) {
+/** skip: questions left out (e.g. those staff can't change when they sign as witness). */
+export function accidentFormHTML(r = {}, { clubs = true, skip = [] } = {}) {
   r = { involved: 'Child', ...r };
   return `${clubs ? `<label>Club<select name="club">${CLUB_OPTIONS.map(([k, l]) => `<option value="${k}" ${r.club === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
-    ${ACCIDENT_FIELDS.map(f => fieldHTML(f, r)).join('')}`;
+    ${ACCIDENT_FIELDS.filter(([k]) => !skip.includes(k)).map(f => fieldHTML(f, r)).join('')}`;
 }
 export const officeFormHTML = (r = {}) => OFFICE_FIELDS.map(f => fieldHTML(f, r)).join('');
 
@@ -230,3 +231,14 @@ export const witnessCard = forms => (forms.length ? `<div class="card notif noti
   ${forms.map(f => `<div class="shift-line"><div><strong>${esc(f.child_name)}</strong><div class="small muted">${esc(f.club)} · ${esc(fmtWhen(f.occurred_at))}</div></div>
     <button type="button" class="primary" data-witness="${esc(f.id)}">Read and sign</button></div>`).join('')}
   <p class="small muted">You can sign from home.</p></div>` : '');
+
+// Staff correct the form before signing it (migration 102): everything but these and the manager's part
+export const WITNESS_FIXED = ['child_name', 'date_of_birth'];
+/** Only the answers that are different now (before / after: readAccidentForm rows). */
+export const changedAnswers = (before, after) => Object.fromEntries(Object.entries(after)
+  .filter(([k, v]) => !WITNESS_FIXED.includes(k) && JSON.stringify(v ?? null) !== JSON.stringify(before[k] ?? null)));
+/** What staff changed when they signed, for admins: [{at, by, items: [[question, answer before]]}]. */
+export const witnessChanges = a => (a?.witness_changes || []).map(c => ({ at: c.at, by: c.by, items: ACCIDENT_FIELDS.filter(([k]) => k in (c.before || {})).map(([k, label, type]) => {
+  const v = c.before[k];
+  return [label, type === 'bodymap' ? `${cleanMarks(v).length} area(s) marked` : type === 'checkbox' ? (v ? 'Yes' : 'No') : k === 'occurred_at' ? fmtWhen(v) : v || '(empty)'];
+}) }));

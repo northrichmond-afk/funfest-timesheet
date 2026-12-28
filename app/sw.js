@@ -1,5 +1,5 @@
 // Caches the app shell so it opens without signal. Never caches Supabase API calls.
-const CACHE = 'ff-shell-v82';
+const CACHE = 'ff-shell-v83';
 const SHELL = [
   './', './index.html', './app.js', './details.js', './forms.js', './apply.js', './children.js', './witness.js', './app.css', './manifest.webmanifest', './icon-192.png', './apple-touch-icon.png',
   '../shared/styles.css', '../shared/config.js', '../shared/supabase.js', '../shared/hours.js', '../shared/ui.js', '../shared/keep.js', '../shared/search.js', '../shared/login.js', '../shared/native.js', '../shared/staffdetails.js', '../shared/suitability.js', '../shared/notifications.js', '../shared/myrota.js', '../shared/breaks.js', '../shared/phone.js', '../shared/signature.js', '../shared/scanner.js', '../shared/checkin.js', '../shared/accidents.js', '../shared/bodymap.js', '../shared/roles.js', '../shared/familydialog.js', '../shared/outdialog.js', '../shared/medicine.js', '../shared/register.js', '../shared/recruitment.js', '../shared/brand/fun-fest-logo.png', '../shared/brand/favicon.png',
