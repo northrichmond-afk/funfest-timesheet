@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, accountOf } from '../Personal/importer.js';
+import { readStatement } from '../Personal/statement.js';
+import { matchFolder } from '../Personal/folder.js';
 
 // made-up figures
 const sample = () => ({ until: '2030-02-28',
@@ -30,15 +32,16 @@ test('cash flow: a wrong file is refused', () => {
 
 test('private page: no email addresses or data files in the public repo', () => {
   const dir = new URL('../Personal/', import.meta.url);
-  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'folder.js', 'importer.js', 'index.html', 'personal.css', 'personal.js']);
-  for (const f of readdirSync(dir)) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8').replace(/supabase-js@[\d.]+/, ''), /[\w.]+@[\w]+\.\w/, f);
+  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'folder.js', 'importer.js', 'index.html', 'pdf.js', 'personal.css', 'personal.js', 'statement.js', 'vendor']);
+  assert.deepEqual(readdirSync(new URL('vendor/', dir)).sort(), ['pdf.min.mjs', 'pdf.worker.min.mjs', 'pdfjs-LICENSE.txt']);
+  for (const f of readdirSync(dir).filter(x => x !== 'vendor')) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8').replace(/supabase-js@[\d.]+/, ''), /[\w.]+@[\w]+\.\w/, f);
   assert.doesNotMatch(readFileSync(new URL('../supabase-personal/setup.sql', import.meta.url), 'utf8').replaceAll('someone@example.com', ''), /[\w.]+@[\w]+\.\w/);
 });
 
 test('private page: never uses the Fun Fest Hub database', () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const hub = read('shared/config.js').match(/https:\/\/(\w+)\.supabase\.co/)[1];
-  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'folder.js', 'index.html']) {
+  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'folder.js', 'pdf.js', 'statement.js', 'index.html']) {
     assert.ok(!read(`Personal/${f}`).includes(hub), f);
     assert.doesNotMatch(read(`Personal/${f}`), /from '\.\.\/shared\/(supabase|config)\.js'/, f);
   }
@@ -134,4 +137,63 @@ test('several files for one account are added together, days between them kept',
   const n = addFiles(d, 'b', [read('01/01/2030,GAS CO,-41'), read('05/02/2030,ACME PAY,950')], 1859, '2030-02-06');
   assert.deepEqual(n.accounts[0].tx.map(t => t.amount), [-41, 900, 950]);
   assert.deepEqual([n.accounts[0].balance, n.plans[0].amount, n.plans[1].amount], [1859, 950, -40]);
+});
+
+// ---- PDF statements (made up): each line is [y, [x, width, text], ...] ----
+const page = (...rows) => rows.flatMap(([y, ...c]) => c.map(([x, w, s]) => ({ p: 1, x, y, w, s })));
+const bankPdf = (last = '1,859.00') => page([800, [360, 60, 'Ope ning Balance'], [507, 45, '£1,000.00']], [790, [360, 60, 'Paym e nts In'], [507, 45, '£900.00']], [780, [360, 60, 'Paym e nts Out'], [507, 45, '£41 .00']], [770, [360, 60, 'Clos ing Balance'], [507, 45, '£1,859.00']],
+  [760, [50, 90, '31 December 2029 to 30 January 2030']], [700, [50, 34, '30 Dec 29'], [140, 90, 'BALANCE BROUGHT FORWARD'], [522, 28, '1,000.00']],
+  [690, [50, 34, '01 Jan 30'], [113, 12, 'DD'], [140, 60, 'GAS CO']], [680, [140, 60, 'REF 1'], [371, 18, '40.00']], [670, [113, 12, ')))'], [140, 60, 'CAFE'], [371, 18, '1.00'], [529, 22, '959.00']],
+  [660, [50, 34, '05 Jan 30'], [113, 12, 'CR'], [140, 60, 'ACME PAY'], [450, 22, '900.00'], [522, 28, last]], [650, [140, 90, 'BALANCE CARRIED FORWARD'], [522, 28, last]]);
+const amexPdf = () => page([800, [400, 80, 'American Express']], [790, [487, 45, '24/01/30']], [780, [65, 69, 'Previous Closing Balance']], [770, [88, 46, '£50.00'], [143, 4, '-'], [182, 47, '£54.00'], [237, 6, '+'], [280, 45, '£30.00'], [333, 6, '='], [375, 6, '£'], [381, 40, '26.00']], [760, [14, 80, 'Statement Period'], [200, 200, 'From 25 December to 24 January 2030']],
+  [700, [14, 29, 'Jan 6'], [57, 29, 'Jan 6'], [100, 90, 'PAYMENT RECEIVED - THANK YOU'], [510, 22, '50.00']], [692, [520, 10, 'CR']], [680, [14, 29, 'Dec 24'], [57, 29, 'Dec 25'], [100, 90, 'SHOP'], [420, 30, '35.00'], [510, 22, '30.00']], [670, [14, 29, 'Jan 8'], [57, 29, 'Jan 8'], [100, 90, 'SHOP'], [510, 22, '4.00']], [662, [520, 10, 'CR']]);
+const hsbcCardPdf = () => page([800, [50, 200, 'Your HSBC Prem ier Credit Card Statem ent']], [790, [361, 70, 'Previous Balance'], [508, 35, '10.00']], [780, [361, 30, 'Debits'], [508, 35, '7.00']], [770, [361, 30, 'Credits'], [508, 35, '10.00']], [760, [361, 60, 'New Balance'], [508, 35, '7.00']], [750, [56, 62, 'Statement Date'], [125, 100, '08 January 2030']],
+  [700, [54, 42, '03 Jan 30'], [119, 42, '02 Jan 30'], [197, 130, '))) CAFE'], [522, 22, '7.00']], [690, [54, 42, '04 Jan 30'], [119, 42, '04 Jan 30'], [197, 130, 'DIRECT DEBIT PAYMENT - THANK YOU'], [517, 35, '10.00CR']]);
+
+test('PDF statements: HSBC current, HSBC card and Amex are read, and must add up', () => {
+  const b = readStatement(bankPdf());
+  assert.deepEqual([b.issuer, b.date, b.close, b.tx.map(t => [t.date, t.text, t.amount])], ['bank', '2030-01-30', 1859, [['2030-01-01', 'GAS CO REF 1', -40], ['2030-01-01', 'CAFE', -1], ['2030-01-05', 'ACME PAY', 900]]]);
+  const a = readStatement(amexPdf());
+  assert.deepEqual([a.issuer, a.date, a.from, a.close, a.tx.map(t => [t.date, t.amount])], ['amex', '2030-01-24', '2029-12-25', -26, [['2029-12-24', -30], ['2030-01-06', 50], ['2030-01-08', 4]]]);
+  const c = readStatement(hsbcCardPdf());
+  assert.deepEqual([c.issuer, c.date, c.close, c.tx.map(t => [t.date, t.text, t.amount])], ['hsbc-card', '2030-01-08', -7, [['2030-01-03', 'CAFE', -7], ['2030-01-04', 'DIRECT DEBIT PAYMENT - THANK YOU', 10]]]);
+  assert.match(readStatement(bankPdf().filter(i => i.s !== '1.00')).error, /add up/);            // a line missed
+  assert.match(readStatement(bankPdf('1,860.00')).error, /add up/);                              // a day's balance is wrong
+  assert.match(readStatement(page([1, [1, 1, 'Dear customer']])).error, /doesn't look like/);
+  assert.match(readStatement([]).error, /scan/);
+});
+
+test('a statement replaces what was typed in, keeps newer balances and learns the bank\'s wording', () => {
+  const d = book(), s = readStatement(bankPdf()); d.plans[1].match = 'OLD WORDING';
+  d.accounts[0].date = '2030-02-03'; d.accounts[0].tx.push({ date: '2030-02-02', text: 'LATER', amount: -5 });
+  const n = addStatement(d, 'b', s, '2030-02-04');
+  assert.deepEqual(n.accounts[0].tx.map(t => t.text), ['GAS CO REF 1', 'CAFE', 'ACME PAY', 'LATER']);
+  assert.deepEqual([n.accounts[0].balance, n.accounts[0].date], [1000, '2030-02-03']);
+  assert.equal(n.plans[1].match, 'OLD WORDING|GAS CO REF 1');
+  assert.deepEqual(addStatement(n, 'b', s, '2030-02-04'), n);                                    // loading it twice changes nothing
+  const m = addStatement(book(), 'b', s, '2030-02-04');
+  assert.deepEqual([m.accounts[0].balance, m.accounts[0].date], [1859, '2030-01-30']);            // newer than what was there
+  const csv = merge(m.accounts[0].tx, readFile('05/01/2030,ACME PAY CR,900\n06/02/2030,SHOP,-2', 'bank'));
+  assert.equal(csv.filter(t => t.amount === 900).length, 1);                                     // a CSV after it, worded differently
+});
+
+test('a card statement: payments near its ends stay unless they\'re on it, and its amount is used', () => {
+  const old = [['2029-12-24', 'LAST TIME', -9], ['2029-12-24', 'SHOP', -30], ['2030-01-10', 'WRONG', -1], ['2030-01-23', 'PENDING', -6]].map(([date, text, amount]) => ({ date, text, amount }));
+  assert.deepEqual(mergeStatement(old, readStatement(amexPdf()), 'card').map(t => t.text), ['LAST TIME', 'SHOP', 'PAYMENT RECEIVED - THANK YOU', 'SHOP', 'PENDING']);
+  const d = book(); d.accounts[1].name = 'Amex';
+  assert.equal(accountOf(d, 'amex'), 'c'); assert.equal(accountOf(d, 'hsbc-card'), ''); assert.equal(accountOf(d, 'bank'), 'b');
+  const c = addStatement(d, 'c', readStatement(amexPdf()), '2030-01-28').accounts[1];
+  assert.deepEqual([c.statement, c.balance, c.date], [{ amount: 26, date: '2030-01-24' }, -26, '2030-01-24']);
+});
+
+test('a card more up to date than the bank: its paid bill isn\'t owed twice', () => {
+  const c = { cutDay: 24, payDay: 8, date: '2030-02-24', balance: -80, tx: [{ date: '2030-01-10', text: 'SHOP', amount: -100 }, { date: '2030-02-08', text: 'PAYMENT RECEIVED - THANK YOU', amount: 100 }, { date: '2030-02-12', text: 'SHOP', amount: -80 }] };
+  assert.deepEqual(cardPlan(c, '2030-02-05', '2030-03-20').bills.map(b => [b.date, b.amount]), [['2030-02-08', -100], ['2030-03-08', -80]]);
+});
+
+test('the accounts\' folders inside the main one are found by name', () => {
+  const names = ['Amex', 'Backup', 'Barclays', 'HSBC Current', 'HSBC Mastercard'];
+  assert.deepEqual(['HSBC current', 'Amex', 'HSBC Mastercard', 'Savings'].map(a => matchFolder(names, a)), ['HSBC Current', 'Amex', 'HSBC Mastercard', '']);
+  assert.equal(matchFolder(['HSBC Current Account'], 'HSBC current'), 'HSBC Current Account');
+  assert.equal(matchFolder(['Amex old', 'Amex new'], 'Amex'), '');                                // not clear, so not guessed
 });
