@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -461,7 +461,32 @@ function wireAhead(d, rows) {
   view.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => save(changeAhead(saved.data, b.dataset.back, null), 'Payment put back'); });
   view.querySelector('#weekOn')?.addEventListener('click', () => save(edited(n => { delete n.noAllowance; }), 'Payments put back'));
 }
-const txCard = d => `<div class="card"><h2>Transactions</h2>${d.accounts.map(a => `<details><summary>${esc(a.name)} (${a.tx.length})</summary>${table([...a.tx].reverse().slice(0, 150), [['date', 'Date', 'd'], ['text', 'Description'], ['amount', 'Amount', 'm']], true)}${a.tx.length > 150 ? '<p class="muted small">The newest 150 are shown.</p>' : ''}</details>`).join('')}</div>`;
+// ---- transactions: a tab for each account ----
+let txTab = null;      // the account shown, kept while the page is open
+const TX = [['date', 'Date', 'd'], ['text', 'Description'], ['amount', 'Amount', 'm']];
+const moved = (a, p) => `${p.tx.length} transaction${p.tx.length === 1 ? '' : 's'}: ${gbp(-p.outs)} ${owes(a) ? 'spent' : 'out'}, ${gbp(p.ins)} ${owes(a) ? 'paid off or refunded' : 'in'}`;
+function txCard(d) {
+  if (!d.accounts.some(a => a.id === txTab)) txTab = d.accounts[0].id;
+  return `<div class="card" id="txCard"><h2>Transactions</h2><div class="pf-tabs" role="tablist" aria-label="Accounts">
+    ${d.accounts.map(a => `<button role="tab" id="tab-${esc(a.id)}" data-tx="${esc(a.id)}" aria-controls="txPane"></button>`).join('')}</div><div id="txPane" role="tabpanel"></div></div>`;
+}
+function wireTx(d) {
+  const tabs = [...view.querySelectorAll('[data-tx]')], pane = view.querySelector('#txPane');
+  const show = (id) => {
+    txTab = id;
+    const a = d.accounts.find(x => x.id === id), g = byMonths(a.tx);
+    tabs.forEach(t => { const on = t.dataset.tx === id; t.textContent = d.accounts.find(x => x.id === t.dataset.tx).name; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+    pane.setAttribute('aria-labelledby', `tab-${id}`);
+    pane.innerHTML = !g.from ? '<p class="muted">No transactions yet.</p>' : `<h3>Latest month: ${esc(day(g.from))} to ${esc(day(g.latest.tx[0].date))}</h3><p class="muted small">${moved(a, g.latest)}</p>${table(g.latest.tx, TX, true)}
+      ${g.months.length ? `<h3>Older</h3>${g.months.map((m, i) => `<details data-month="${i}"><summary>${esc(fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }))}${m.to ? `, up to ${esc(fmt(m.to, { day: 'numeric', month: 'short' }))}` : ''}<span class="muted small">${moved(a, m)}</span></summary></details>`).join('')}` : ''}`;
+    pane.querySelectorAll('[data-month]').forEach(el => el.addEventListener('toggle', () => { if (el.open && !el.querySelector('table')) el.insertAdjacentHTML('beforeend', table(g.months[+el.dataset.month].tx, TX, true)); }));
+  };
+  tabs.forEach((t, i) => {
+    t.onclick = () => show(t.dataset.tx);
+    t.onkeydown = (e) => { const to = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key]; if (to === undefined) return; const n = tabs[(to + tabs.length) % tabs.length]; show(n.dataset.tx); n.focus(); };
+  });
+  show(txTab);
+}
 
 function chart(el, c) {
   const W = el.clientWidth, H = 320, M = { t: 14, r: 14, b: 28, l: 52 };
@@ -525,7 +550,7 @@ function render() {
     ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;
   wireLoad();
-  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); view.querySelector('#ahead .pf-tall').scrollTop = at; }
+  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2); view.querySelector('#ahead .pf-tall').scrollTop = at; }
   redraw = () => chart(view.querySelector('.pf-chart'), c);
   redraw();
 }

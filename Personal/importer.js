@@ -422,6 +422,16 @@ export function changeAhead(d, key, to) {
   if (!n.changes.length) delete n.changes;
   return n;
 }
+/** An account's transactions, newest first: the last month of them, then the older ones by calendar month.
+ *  {from, latest: part, months: [{month, to?, ...part}]}, part: {tx, ins, outs}. to: the last day in it, when the rest is in latest. */
+export function byMonths(list) {
+  const tx = [...list].reverse(), last = tx[0]?.date;
+  const part = l => ({ tx: l, ins: r2(l.reduce((a, t) => a + Math.max(0, t.amount), 0)), outs: r2(l.reduce((a, t) => a + Math.min(0, t.amount), 0)) });
+  if (!last) return { from: null, latest: part([]), months: [] };
+  const from = add(monthDay(nextMonth(last.slice(0, 7), -1), +last.slice(8)), 1), groups = new Map();
+  for (const t of tx) if (t.date < from) { const m = t.date.slice(0, 7); if (!groups.has(m)) groups.set(m, []); groups.get(m).push(t); }
+  return { from, latest: part(tx.filter(t => t.date >= from)), months: [...groups].map(([month, l]) => ({ month, ...(month === from.slice(0, 7) ? { to: add(from, -1) } : {}), ...part(l) })) };
+}
 /** Everything the page shows, in the shape cashflow.js takes. */
 export function figures(d) {
   const b = bank(d), asOf = b.date, until = monthDay(nextMonth(asOf.slice(0, 7), 3), 31), out = [];

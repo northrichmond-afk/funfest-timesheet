@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -309,4 +309,13 @@ test('each balance remembers when it was last updated', () => {
   assert.deepEqual(t(stamp(one, changeAhead(one, 'Gas|2030-02-01', { skip: true }), now, now)), [at, at]);   // changing the forecast isn't a new balance
   assert.deepEqual(t(stamp(one, one, now, now, ['c'])), [at, now]);                                 // typed in again, the same
   assert.equal(wrong(one), '');
+});
+
+test('transactions: the last month first, then older ones by month', () => {
+  const tx = [['2029-12-30', 5], ['2030-02-10', -1], ['2030-02-28', -2], ['2030-03-01', -4], ['2030-03-31', 3], ['2030-03-31', -7]].map(([date, amount]) => ({ date, text: 'X', amount })), g = byMonths(tx);
+  assert.deepEqual([g.from, g.latest.tx.map(t => t.amount), g.latest.ins, g.latest.outs], ['2030-03-01', [-7, 3, -4], 3, -11]);   // 31 March back to 1 March
+  assert.deepEqual(g.months.map(m => [m.month, m.to, m.tx.map(t => t.amount), m.ins, m.outs]), [['2030-02', undefined, [-2, -1], 0, -3], ['2029-12', undefined, [5], 5, 0]]);
+  const part = byMonths(tx.map(t => t.date === '2030-03-31' ? { ...t, date: '2030-03-15' } : t));
+  assert.deepEqual([part.from, part.months[0].to, part.months[0].tx.length], ['2030-02-16', '2030-02-15', 1]);      // February is shared
+  assert.deepEqual(byMonths([]).months, []);
 });
