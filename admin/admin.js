@@ -642,7 +642,7 @@ async function tabRota() {
             }).join('')}</tr>`;
         }).join('')}
         ${keysOn ? AGE_GROUPS.map(g => `<tr class="rota-keys"><td title="The key person for children aged ${esc(g)}: shown on the Register and in the staff app (Ofsted). Change it for one child on the Register › 👤 Key people.">👤 Key person ${esc(g)}<br><button type="button" class="small keyall" data-g="${esc(g)}" title="Use the first one chosen on the other days they're working">Copy across</button></td>
-          ${days.map(d => `<td><select class="keyp" data-day="${d}" data-g="${esc(g)}" aria-label="Key person ${esc(g)}, ${esc(dayLabel(d))}" ${locked(d) ? 'disabled' : ''}>${keyOf(d, g) ? `<option value="${esc(keyOf(d, g).staff_id || 'gone')}" selected>${esc(keyOf(d, g).staff_name)}</option>` : ''}</select></td>`).join('')}</tr>`).join('') : ''}
+          ${days.map(d => `<td><select class="keyp" data-day="${d}" data-g="${esc(g)}" aria-label="Key person ${esc(g)}, ${esc(dayLabel(d))}">${keyOf(d, g) ? `<option value="${esc(keyOf(d, g).staff_id || 'gone')}" selected>${esc(keyOf(d, g).staff_name)}</option>` : ''}</select></td>`).join('')}</tr>`).join('') : ''}
         <tr class="rota-rooms"><td title="Classrooms used at ${esc(siteName(rotaSite))} that day (for the P&amp;L rent: classrooms × rent per day). 1 unless changed.">🏫 Classrooms</td>
           ${days.map(d => `<td><input type="number" class="rooms" data-day="${d}" min="0" max="50" step="0.5" value="${roomsOf(d)}" ${locked(d) ? 'disabled' : ''} style="width:4.5rem"></td>`).join('')}</tr>
       </table></div>
