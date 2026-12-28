@@ -279,7 +279,11 @@ async function boot() {
     const { listenForDobs } = await import('./dobimport.js');
     return listenForDobs(null, { auto: true, again: location.hash === '#register-now' });
   }
-  if (!state.limited) import('./registerauto.js').then(m => m.sendSchedule(sb)).catch(() => {});   // the extension, if there is one, follows the order schedule
+  if (['#payments-auto', '#payments-now'].includes(location.hash)) {   // the same for PonchoPay
+    if (state.limited) return void window.postMessage({ ffx: 'to-ext', m: { type: 'ff-noadmin' } }, location.origin);
+    return listenForPonchoPay(null, { auto: true, now: location.hash === '#payments-now' });
+  }
+  if (!state.limited) import('./registerauto.js').then(m => m.sendSchedule(sb, clubsLoaded.some(c => featureOn('payments', c, clubsLoaded)))).catch(() => {});   // the extension, if there is one, follows the order schedule
   if (location.hash === '#payments-import') {          // opened by the "PonchoPay Sync" bookmark on PonchoPay
     return listenForPonchoPay(() => go('payments'));
   }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hoMain, woosched } from '../scripts/build-extension.mjs';
-import { lastDue, nextDue } from '../extension/schedule.js';
+import { lastDue, nextDue, AFTER } from '../extension/schedule.js';
 import { autoDays } from '../shared/childcontacts.js';
 import { autoStatusHtml, bindAuto } from '../admin/registerauto.js';
 
@@ -15,7 +15,7 @@ test('extension: the made files are up to date (npm run build:extension) and rea
   assert.match(hoMain(), /Security Word/); assert.doesNotMatch(hoMain(), /Address|School|Postcode/i);
   const m = JSON.parse(file('manifest.json'));
   assert.deepEqual(m.permissions, ['alarms', 'storage', 'notifications']);
-  assert.ok(m.host_permissions.every(h => /fun-fest\.co\.uk|funfesthub\.co\.uk/.test(h)), 'only head office and the Hub');
+  assert.ok(m.host_permissions.every(h => /^https:\/\/(manage\.fun-fest\.co\.uk|pay\.ponchopay\.com|(\*\.)?funfesthub\.co\.uk)\/\*$/.test(h)), 'only head office, PonchoPay and the Hub');
 });
 
 test('extension: due half an hour after each order load, UK time, summer and winter', () => {
@@ -25,6 +25,13 @@ test('extension: due half an hour after each order load, UK time, summer and win
   assert.equal(iso(nextDue(24, 5, now)), '2026-12-29T05:30:00.000Z');
   assert.equal(iso(nextDue(24, 5, Date.parse('2026-07-01T00:00:00Z'))), '2026-07-01T04:30:00.000Z');
   assert.equal(iso(nextDue(24, 5, Date.parse('2027-03-27T12:00:00Z'))), '2027-03-28T04:30:00.000Z', 'the day the clocks change');
+});
+
+test('extension: PonchoPay loads 5 minutes after the registers, and is only ever read', () => {
+  const now = Date.parse('2026-12-28T10:40:00Z');
+  assert.equal(nextDue(2, 5, now, AFTER.pp) - nextDue(2, 5, now, AFTER.ho), 5 * 60000);
+  assert.equal(iso(nextDue(2, 5, now, AFTER.pp)), '2026-12-28T11:35:00.000Z');
+  assert.doesNotMatch(file('pp-main.js'), /method|POST|PUT|DELETE|PATCH/);
 });
 
 test('automatic load: the next club day every time, then days with new children', () => {

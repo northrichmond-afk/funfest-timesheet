@@ -1,6 +1,6 @@
 // Admin › Payments: reconcile booking payments.
 //   WooCommerce orders (both sites) ← the database fetches them daily; "Refresh orders" here too
-//   PonchoPay payments + payouts    ← "PonchoPay Sync" bookmark run on pay.ponchopay.com
+//   PonchoPay payments + payouts    ← the Chrome extension (extension/), or an old "PonchoPay Sync" bookmark, on pay.ponchopay.com
 //   HSBC bank transactions           ← CSVs in iCloud › FunFest › Accounts › Business Bank Account
 // Matching rules: shared/recon.js.
 
@@ -11,7 +11,7 @@ import { esc, toast, download } from '../shared/ui.js';
 import { toCSV } from '../shared/hours.js';
 import { paymentsFromEvents, SITES, STATUS, csvRow, DISMISS_KEY, dismissedIds, CLOSED_KEY, closedUpTo, linkInfo, isFlagged, reconcile, parseHsbcCsv, mergeBank, compactPonchoPayment, compactPonchoPayout, ponchoSyncSince, FORWARDERS, forwarderFor } from '../shared/recon.js';
 import { conn, CLUBS } from './invoice.js';
-import { defaultClub, orgKey } from '../shared/org.js';
+import { defaultClub, orgKey, org } from '../shared/org.js';
 import { fileBrand, defaultSender, brand } from '../shared/org.js';
 import { gmailToken, sendGmail, isEmail } from './gmail.js';
 import { renderTemplate } from '../shared/templates.js';
@@ -21,6 +21,7 @@ import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrd
 import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
 import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { loadAutopay, autopayCard } from './autopay.js';
+import { bindAuto } from './registerauto.js';
 import { autopayUses } from '../shared/autopay.js';
 
 const ADMIN_ORIGIN = location.origin;
@@ -205,12 +206,16 @@ export async function refreshOrders(settings, onProgress) {
 }
 
 /** Called by admin.js on #payments-import, in the small window the PonchoPay Sync bookmark opens: shows how far it has got
- *  (messages ff-progress), saves what it read and says when it's done. Bookmarks made before this open a whole tab and send no progress. */
-export function listenForPonchoPay(openPayments) {
+ *  (messages ff-progress), saves what it read and says when it's done. Bookmarks made before this open a whole tab and send no progress.
+ *  auto: opened by the Chrome extension (#payments-auto by the schedule, #payments-now by Load now) instead: messages come
+ *  through the extension's own script on this page. Payments of a PonchoPay account that isn't this business's are refused. */
+export function listenForPonchoPay(openPayments, { auto = false, now: byHand = false } = {}) {
+  const say = (m, e) => (auto ? window.postMessage({ ffx: 'to-ext', m }, location.origin) : e?.source?.postMessage(m, PP_ORIGIN));
+  let known = null;   // the payments saved already
   let done = false, heard = false, since = null;
   const box = document.getElementById('view'), day = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const card = (title, html) => { box.innerHTML = `<div class="card" id="ppSync"><h2>${title}</h2>${html}</div>`; };
-  const KEEP = '<p class="small muted">Keep this window and the PonchoPay page open until it says done.</p>';
+  const KEEP = auto ? '<p class="small muted">This is the automatic load: the window closes by itself when it’s done.</p>' : '<p class="small muted">Keep this window and the PonchoPay page open until it says done.</p>';
   const reading = (html, bar = '') => card('Reading PonchoPay', `<p><progress ${bar} style="width:100%"></progress><br>${html}</p>${KEEP}`);
   reading('Starting…');
   const fail = msg => card('PonchoPay: not finished', `<p class="msg bad">${esc(msg)}</p><p class="small muted">Nothing was changed by a sync that stops while reading. Close this window and click the bookmark again.</p>`);
@@ -222,8 +227,9 @@ export function listenForPonchoPay(openPayments) {
     reading(`Step ${payouts ? 2 : 1} of 3: <b>${n}</b>${!from && m.total ? ` of ${+m.total}` : ''} ${payouts ? 'payouts' : 'payments'} read${from ? `, going back to ${esc(day(from))}` : ''}.`,
       `max="1" value="${Math.min(1, Math.max(0, part || 0)).toFixed(3)}"`);
   }
-  window.addEventListener('message', async (e) => {
-    if (e.origin !== PP_ORIGIN || done) return;
+  window.addEventListener('message', async (ev) => {
+    if (done || (auto ? ev.source !== window || ev.data?.ffx !== 'to-page' : ev.origin !== PP_ORIGIN)) return;
+    const e = auto ? { data: ev.data.m } : ev;
     if (e.data?.type === 'ff-progress') return progress(e.data);
     if (e.data?.type === 'ff-stop') { done = true; return fail(String(e.data.message || 'PonchoPay stopped')); }
     if (e.data?.type !== 'ff-ponchopay') return;
@@ -233,15 +239,17 @@ export function listenForPonchoPay(openPayments) {
       reading(`Step 3 of 3: saving ${e.data.payments.length} payments and ${e.data.payouts.length} payouts…`);
       const pays = e.data.payments.map(compactPonchoPayment).filter(p => p.uuid).map(p => ({ ...p, synced_at: new Date().toISOString() }));
       const outs = e.data.payouts.map(compactPonchoPayout).filter(p => p.id);
+      if (known?.size && !pays.some(p => known.has(p.uuid))) throw new Error(`This PonchoPay account doesn’t look like ${org.name || 'this business'}’s: none of its payments are ones saved here before. Nothing was saved`);
       await upsertAll('pp_payments', pays, 'uuid');
       await upsertAll('pp_payouts', outs, 'id');
       await sb.from('recon_settings').update({ pp_synced_at: new Date().toISOString() }).eq('id', 1);
-      e.source?.postMessage({ type: 'ff-done', payments: pays.length, payouts: outs.length }, PP_ORIGIN);
+      if (auto) return say({ type: 'ff-saved', ok: true, text: `${pays.length} payments and ${outs.length} payouts read` });
+      say({ type: 'ff-done', payments: pays.length, payouts: outs.length }, e);
       card('PonchoPay: done ✓', `<p><b>${pays.length}</b> payments and <b>${outs.length}</b> payouts read and saved${e.data.partial && since?.payments ? `, back to ${esc(day(since.payments))}` : ''}.</p>
-        ${e.data.v ? '<p class="small muted">See them on Payments (refresh it if it\'s open). You can close this window.</p>' : '<p class="msg warn small">This is the old bookmark. To see progress in a small window, delete it and drag <b>⭐ PonchoPay Sync</b> from Setup › Connections.</p><button id="ppOpen" class="primary">Open Payments</button>'}`);
+        ${e.data.v ? '<p class="small muted">See them on Payments (refresh it if it\'s open). You can close this window.</p>' : '<p class="msg warn small">This is the old bookmark. To see progress in a small window, delete it and use <b>Load now</b> on Setup › Connections › PonchoPay (Chrome with the Fun Fest Hub Sync extension).</p><button id="ppOpen" class="primary">Open Payments</button>'}`);
       box.querySelector('#ppOpen')?.addEventListener('click', () => openPayments?.());
     } catch (err) {
-      e.source?.postMessage({ type: 'ff-error', message: err.message }, PP_ORIGIN);
+      say({ type: 'ff-error', message: err.message }, e);
       card('PonchoPay: not saved', `<p class="msg bad">${esc(err.message)}</p><p class="small muted">Close this window and click the bookmark again.</p>`);
     }
   });
@@ -251,7 +259,14 @@ export function listenForPonchoPay(openPayments) {
     // every row: a plain select stops at 1000, which left out the newest payments and started months too early
     selectAll('pp_payments', 'uuid,created_at,completed_at,subsidies', q => q.gte('created_at', new Date(Date.now() - 400 * 864e5).toISOString()).order('created_at').order('uuid')),
     sb.from('pp_payouts').select('booked_at').order('booked_at', { ascending: false }).limit(1),
-  ]).then(([p, o]) => { since = ponchoSyncSince(p, o.data || []); }).catch(() => { since = { payments: null, payouts: null }; });
+  ]).then(([p, o]) => {
+    known = new Set(p.map(x => x.uuid)); since = ponchoSyncSince(p, o.data || []);
+    if (!auto) return;
+    // Nothing saved yet, so nothing to check the account against: the first load is by hand
+    if (!known.size && !byHand) return say({ type: 'ff-saved', ok: true, text: 'Nothing loaded yet: sign in to this business’s PonchoPay and press Load now once. After that it loads by itself' });
+    say({ type: 'ff-ready', since: { payments: since.payments, payouts: since.payouts } });
+  }).catch(err => { since = { payments: null, payouts: null }; if (auto) say({ type: 'ff-error', message: err.message }); });
+  if (auto) return;
   const ping = () => {
     if (done || heard) return;
     try {
@@ -315,11 +330,13 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         ${sub(extra.wordpress)}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.</div></td>
-          <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
-          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></div></td></tr>
+          <td id="ppAutoAt" class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
+          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
+            <button type="button" id="ppAutoRun" hidden>Load now</button></div></td></tr>
+        ${sub('<div id="ppAuto"></div>')}
         ${sub(extra.ponchopay)}
         ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
-          <td class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
+          <td id="hoAutoAt" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
           <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
         ${sub(extra.registers.help)}` : ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
@@ -344,6 +361,7 @@ export function bindDataSources(redraw) {
     try { const n = await refreshOrders(settings, m => { $('pmOrdersMsg').textContent = m; }); toast(`${n} orders updated ✓`); again(); }
     catch (e) { $('pmOrdersMsg').textContent = ''; toast(e.message, 8000); ev.currentTarget.disabled = false; }
   });
+  bindAuto($('ppAuto'), $('ppAutoRun'), { job: 'pp', at: $('ppAutoAt') });
   const say = m => { bankMsg = m; $('pmBankMsg').textContent = m; };
   const bankGo = async (pick, all = false) => {
     if (pick && !(await pickBankRoot())) return say(bankMsg || 'No folder chosen.');

@@ -1,5 +1,6 @@
-// The Chrome extension "Fun Fest Hub Register Sync" (extension/) as seen by the admin pages: telling it when the orders
-// are loaded (it reads head office's registers half an hour later), and its row on Setup › Connections › Registers.
+// The Chrome extension "Fun Fest Hub Sync" (extension/) as seen by the admin pages: telling it when the orders are loaded (it
+// reads head office's registers half an hour later and PonchoPay 5 minutes after that), and the status and Load now
+// button on Setup › Connections › Registers ('ho') and PonchoPay ('pp').
 // Talks only through window messages that the extension's own script on this page passes on; without it nothing shows.
 import { esc, toast } from '../shared/ui.js';
 import { DEFAULT_SCHEDULE } from '../shared/woosched.js';
@@ -15,38 +16,44 @@ export function askExtension(m, wait = 2500) {
     window.addEventListener('message', on); send();
   });
 }
-export async function sendSchedule(sb) {
+/** pp: the business uses Payments, so PonchoPay is loaded too. */
+export async function sendSchedule(sb, pp = false) {
   if (!await askExtension({ type: 'status' })) return;
   const { data } = await sb.from('recon_settings').select('*').maybeSingle();
-  await askExtension({ type: 'config', every: data?.woo_every_hours ?? DEFAULT_SCHEDULE.every, start: data?.woo_start_hour ?? DEFAULT_SCHEDULE.start });
+  await askExtension({ type: 'config', every: data?.woo_every_hours ?? DEFAULT_SCHEDULE.every, start: data?.woo_start_hour ?? DEFAULT_SCHEDULE.start, pp });
 }
 const when = t => (t ? new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : '');
-export function autoStatusHtml(s) {
-  const last = s.running ? 'Loading now…' : s.last ? `${s.last.ok ? '✅' : '⚠️'} ${when(s.last.at)}: ${s.last.text}` : 'Not run yet.';
-  return `<div class="msg ${s.last && !s.last.ok && !s.running ? 'warn' : 'info'} small" style="margin:.6rem 0"><b>Automatic loading is on</b> in this browser. Next: ${esc(when(s.next))}, half an hour after the orders load.
+export function autoStatusHtml(s, job = 'ho') {
+  const busy = s.running || s.waiting, last = s.running ? 'Loading now…' : s.waiting ? 'Starts when the other load has finished…' : s.last ? `${s.last.ok ? '✅' : '⚠️'} ${when(s.last.at)}: ${s.last.text}` : 'Not run yet.';
+  return `<div class="msg ${s.last && !s.last.ok && !busy ? 'warn' : 'info'} small" style="margin:.6rem 0"><b>Automatic loading is on</b> in this browser. Next: ${esc(when(s.next))}, ${job === 'pp' ? '35 minutes' : 'half an hour'} after the orders load.
     <div>${esc(last)}</div></div>`;
 }
-const NO_EXTENSION = `<div class="msg info small" style="margin:.6rem 0">To load the registers, use Chrome on the computer that has the <b>Fun Fest Hub Register Sync</b> extension: <b>Load now</b> shows there.</div>`;
-/** Draws the status and shows the Load now button (btn, next to Open Registers), and keeps both up to date while they're on
- *  the page: every few seconds during a load, else every half minute. */
-export async function bindAuto(box, btn, { busy = 3000, idle = 30000 } = {}) {
+const note = html => `<div class="msg info small" style="margin:.6rem 0">${html}</div>`;
+const WHAT = { ho: 'the registers', pp: 'PonchoPay' };
+/** Draws the status and shows the Load now button (btn), and keeps both up to date while they're on the page: every few
+ *  seconds during a load, else every half minute. at: the row's Last updated cell, filled in when a load finishes. */
+export async function bindAuto(box, btn, { job = 'ho', at = null, busy = 3000, idle = 30000 } = {}) {
   if (!box || !btn) return;
-  let shown = '', timer = null, first = true;
+  let shown = '', timer = null, first = true, was = null;
+  const put = html => { if (html !== shown) box.innerHTML = shown = html; };
   async function draw() {
     clearTimeout(timer);
-    const s = await askExtension({ type: 'status' });
+    const all = await askExtension({ type: 'status' }), s = all && (job === 'ho' ? all : all.pp);
     if (!box.isConnected) return;   // left the page
-    if (!s && first) { box.innerHTML = NO_EXTENSION; return; }
+    if (!all && first) return put(note(`To load ${WHAT[job]}, use Chrome on the computer that has the <b>Fun Fest Hub Sync</b> extension: <b>Load now</b> shows there.`));
+    if (all && !s) return put(note(`To load ${WHAT[job]} by itself, install the newer <b>Fun Fest Hub Sync</b> extension (1.1.0) in this browser.`));
     first = false; clearTimeout(timer);
-    timer = setTimeout(draw, s?.running ? busy : idle);
+    const on = s && s.on !== false, now = s && (s.running || s.waiting);
+    timer = setTimeout(draw, now || (s && !on) ? busy : idle);
     if (!s) return;
-    btn.hidden = false; btn.disabled = !!s.running;
-    const html = autoStatusHtml(s);
-    if (html !== shown) box.innerHTML = shown = html;
+    btn.hidden = !on; btn.disabled = !!now;
+    put(on ? autoStatusHtml(s, job) : '');
+    if (at && was !== null && s.last?.ok && s.last.at !== was) { at.textContent = when(s.last.at); at.classList.remove('bad'); }
+    was = s.last?.at || 0;
   }
   btn.onclick = async () => {
     btn.disabled = true;
-    await askExtension({ type: 'run' }); toast('Loading the registers in a small window. It closes by itself.', 6000); setTimeout(draw, 1500);
+    await askExtension({ type: 'run', job }); toast(`Loading ${WHAT[job]} in a small window. It closes by itself.`, 6000); setTimeout(draw, 1500);
   };
   await draw();
 }
