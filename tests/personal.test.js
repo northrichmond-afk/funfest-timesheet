@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
 import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, personOf, loanOf, accountOf } from '../Personal/importer.js';
+import { homeMonths, setMonth, billMessage, homesWrong } from '../Personal/homes.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -32,7 +33,7 @@ test('cash flow: a wrong file is refused', () => {
 
 test('private page: no email addresses or data files in the public repo', () => {
   const dir = new URL('../Personal/', import.meta.url);
-  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'folder.js', 'importer.js', 'index.html', 'pdf.js', 'personal.css', 'personal.js', 'statement.js', 'vendor']);
+  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'folder.js', 'homes.js', 'importer.js', 'index.html', 'pdf.js', 'personal.css', 'personal.js', 'statement.js', 'vendor']);
   assert.deepEqual(readdirSync(new URL('vendor/', dir)).sort(), ['pdf.min.mjs', 'pdf.worker.min.mjs', 'pdfjs-LICENSE.txt']);
   for (const f of readdirSync(dir).filter(x => x !== 'vendor')) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8').replace(/supabase-js@[\d.]+/, ''), /[\w.]+@[\w]+\.\w/, f);
   assert.doesNotMatch(readFileSync(new URL('../supabase-personal/setup.sql', import.meta.url), 'utf8').replaceAll('someone@example.com', ''), /[\w.]+@[\w]+\.\w/);
@@ -41,7 +42,7 @@ test('private page: no email addresses or data files in the public repo', () => 
 test('private page: never uses the Fun Fest Hub database', () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const hub = read('shared/config.js').match(/https:\/\/(\w+)\.supabase\.co/)[1];
-  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'folder.js', 'pdf.js', 'statement.js', 'index.html']) {
+  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'folder.js', 'homes.js', 'pdf.js', 'statement.js', 'index.html']) {
     assert.ok(!read(`Personal/${f}`).includes(hub), f);
     assert.doesNotMatch(read(`Personal/${f}`), /from '\.\.\/shared\/(supabase|config)\.js'/, f);
   }
@@ -348,4 +349,24 @@ test('a loan to a person carries on from its record: interest once a month, miss
   const done = at('2030-04-30', [['2030-03-26', 1109.17]]); assert.deepEqual([done.left, done.ends, done.paid], [0, null, 1219.17]);
   assert.equal(at('2030-03-01', []).ends, '2031-01');
   assert.equal(wrong(d), ''); assert.ok(wrong({ ...d, people: [{ ...p, loan: { rate: .1, rows: [{ date: '2030-01-05', what: 'odd', amount: 1 }] } }] }));
+});
+
+test('a let home: bills from the record or the bank, each tenant\'s share, and who has paid', () => {
+  const d = book(), home = { name: 'Elm', energy: { name: 'Gas', match: 'GAS CO' }, water: { name: 'Water', match: 'WET CO' }, tenants: [{ name: 'Front', pct: 30, match: 'F TENANT' }, { name: 'Top', pct: 50, match: 'T TENANT' }, { name: 'Rear', pct: 20 }],
+    months: [{ month: '2029-12', energy: 100, water: 50, parts: [{ name: 'Front', pct: 33 }, { name: 'Top', pct: 67 }] }, { month: '2030-01', energy: 300.11 }] };
+  d.accounts[0].date = '2030-03-12';
+  d.accounts[0].tx = [['2030-01-02', 'F TENANT', 49.5], ['2030-01-08', 'WET CO', -20], ['2030-01-08', 'WET CO', -55], ['2030-02-03', 'T TENANT', 177.56], ['2030-02-08', 'WET CO', -21], ['2030-02-08', 'WET CO', -60], ['2030-02-11', 'GAS CO', -300.11], ['2030-03-02', 'GAS CO', -100], ['2030-03-12', 'GAS CO', -40]].map(([date, text, amount]) => ({ date, text, amount }));
+  const [dec, jan, feb, mar] = homeMonths(d, home);
+  assert.deepEqual([dec.total, dec.parts.map(p => [p.name, p.amount, p.paid])], [150, [['Front', 49.5, '2030-01-02'], ['Top', 100.5, null]]]);
+  assert.deepEqual([jan.water, jan.waterFrom, jan.total, jan.ready, jan.parts.map(p => p.amount)], [55, 'bank', 355.11, true, [106.53, 177.56, 71.02]]);
+  assert.deepEqual(jan.parts.map(p => [p.tracked, p.paid]), [[true, null], [true, '2030-02-03'], [false, null]]);
+  assert.deepEqual([feb.energy, feb.energyFrom, feb.water, feb.total], [140, 'bank', 60, 200]);                                   // taken in two goes
+  assert.deepEqual([mar.energy, mar.water, mar.waterFrom, mar.ready], [null, 60, 'expected', false]);
+  const n = setMonth(setMonth(home, '2030-03', { energy: 10.5, water: null }), '2030-01', { energy: null });
+  assert.deepEqual(n.months.slice(1), [{ month: '2030-01' }, { month: '2030-03', energy: 10.5 }]);
+  assert.equal(homeMonths(d, n)[1].energy, 300.11);                                                                             // back to the bank's
+  assert.equal(billMessage(home, jan, jan.parts[0]), 'Elm bills for January 2030\nGas: £300.11\nWater: £55.00\nTotal: £355.11\n\nYour share (30%): £106.53');
+  assert.equal(homesWrong([home]), ''); assert.equal(homesWrong(undefined), '');
+  assert.ok(homesWrong([{ ...home, tenants: [{ name: 'Front', pct: 90 }] }])); assert.ok(homesWrong([{ ...home, months: [{ month: '2030-13' }] }]));
+  assert.deepEqual(fromStatements({ ...d, homes: [home] }, [{ id: 'b', st: readStatement(bankPdf()) }], '2030-01-01', '2030-02-10').data.homes, [home]);
 });

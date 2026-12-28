@@ -6,6 +6,7 @@ import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
+import { homeMonths, setMonth, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
 
 const view = document.getElementById('view');
@@ -34,7 +35,7 @@ function table(rows, cols, tall) {
 // ---- saving ----
 let saved = null;      // { data, updated_at, updated_by } as last read
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
-const why = d => d?.version === 2 ? wrong(d) || problem(figures(d)) : problem(d);
+const why = d => d?.version === 2 ? wrong(d) || homesWrong(d.homes) || problem(figures(d)) : problem(d);
 
 /** Saves, unless the other person saved something since this page was read. Returns the message to show, or ''. */
 async function save(data, sure) {
@@ -561,19 +562,59 @@ function chart(el, c) {
 let redraw = null;
 addEventListener('resize', () => redraw?.());
 
-// ---- the page's two tabs; the one open is in the address, so a refresh keeps it ----
+// ---- a tab for each let home: the bills, each tenant's share and what to send them ----
+const homeMonth = ym => fmt(`${ym}-01`, { month: 'long', year: 'numeric' });
+/** The month to show first: the newest one whose bills are both in, else the newest. */
+const homeNow = rows => rows.findLast(r => r.ready) || rows.at(-1);
+function homePage(d, home, i) {
+  const rows = homeMonths(d, home), now = homeNow(rows), wait = rows.slice(rows.indexOf(now) + 1), bank = d.accounts.find(a => a.kind === 'bank');
+  const from = (f, w) => f === 'bank' ? 'From the bank' : f === 'expected' ? 'Same as last month until it\'s taken' : f === 'record' ? w : 'Not in yet';
+  const paid = p => p.paid ? `Paid ${esc(day(p.paid))}` : p.tracked ? `Not in ${esc(bank.name)} by ${esc(day(bank.date))}` : `Not looked for in ${esc(bank.name)}`;
+  const bill = (h, v, f, w) => `<div class="card"><div class="small muted">${esc(h)}</div><div class="pf-num">${v === null ? '–' : gbp(v)}</div><div class="small muted">${from(f, w)}</div></div>`;
+  const years = [...new Set(rows.map(r => r.month.slice(0, 4)))].reverse(), names = y => [...new Set(rows.filter(r => r.month.startsWith(y)).flatMap(r => r.parts.map(p => p.name)))];
+  const list = y => { const n = names(y); return table(rows.filter(r => r.month.startsWith(y)).reverse().map(r => ({ month: homeMonth(r.month), e: r.energy === null ? 'Not in yet' : gbp(r.energy), w: r.water === null ? '' : gbp(r.water), t: r.ready ? gbp(r.total) : '',
+    ...Object.fromEntries(n.map((x, k) => { const p = r.parts.find(q => q.name === x); return [`p${k}`, p && r.ready ? `${gbp(p.amount)}${p.paid ? ' ✓' : ''}` : '']; })) })), [['month', 'Month'], ['e', home.energy.name, 'r'], ['w', home.water.name, 'r'], ['t', 'Total', 'r'], ...n.map((x, k) => [`p${k}`, x, 'r'])]); };
+  return `<div class="pf-head"><h1>${esc(home.name)}</h1>
+      <p>${now.ready ? `<b>${esc(homeMonth(now.month))}</b>'s bills come to <b>${gbp(now.total)}</b>. The shares below are ready to send.` : `Waiting for ${esc(homeMonth(now.month))}'s bills.`}${wait.length ? ` ${esc(homeMonth(wait.at(-1).month))} is next, once its ${esc(home.energy.name)} bill and ${esc(home.water.name.toLowerCase())} payment are in.` : ''}</p></div>
+    <div class="pf-tiles">${bill(home.energy.name, now.energy, now.energyFrom, 'From the bill')}${bill(home.water.name, now.water, now.waterFrom, 'Typed in')}<div class="card"><div class="small muted">Total</div><div class="pf-num">${gbp(now.total)}</div></div></div>
+    <div class="card"><h2>${esc(homeMonth(now.month))}: what each tenant pays</h2>${now.ready ? now.parts.map((p, k) => `<div class="pf-row pf-file"><span><b>${esc(p.name)}</b> (${p.pct}%)<br><span class="small muted">${paid(p)}</span></span><span class="pf-num">${gbp(p.amount)}</span><button data-copy="${k}" aria-label="Copy the message for ${esc(p.name)}">Copy message</button></div>`).join('') : '<p class="muted">They show here when both bills are in.</p>'}
+      ${now.ready ? `<details><summary>See the message</summary><p class="pf-msg">${esc(billMessage(home, now, now.parts[0]))}</p></details>` : ''}
+      <div class="pf-row"><button data-bills>Add or change a bill</button></div><div data-billbox></div></div>
+    <div class="card"><h2>Every month</h2><p class="muted small">✓ means the payment is in ${esc(bank.name)}.</p>${years.map((y, k) => `<details${k ? '' : ' open'}><summary>${y}</summary>${list(y)}</details>`).join('')}</div>`;
+}
+function wireHome(d, home, i) {
+  const el = view.querySelector(`#home-${i}`), rows = homeMonths(d, home), now = homeNow(rows), box = el.querySelector('[data-billbox]');
+  el.querySelectorAll('[data-copy]').forEach(b => { b.onclick = async () => {
+    const text = billMessage(home, now, now.parts[+b.dataset.copy]);
+    try { await navigator.clipboard.writeText(text); toast('Message copied'); } catch { const m = el.querySelector('.pf-msg'); m.textContent = text; m.closest('details').open = true; toast('Copy it from the message below'); }
+  }; });
+  el.querySelector('[data-bills]').onclick = () => {
+    const pick = [...rows].reverse().slice(0, 12), first = pick.find(r => !r.ready) || pick[0];
+    box.innerHTML = `<form class="pf-form"><h3>Add or change a bill</h3><div class="pf-fields"><label>Month<select name="month">${pick.map(r => `<option value="${r.month}"${r === first ? ' selected' : ''}>${esc(homeMonth(r.month))}</option>`).join('')}</select></label>
+      <label>${esc(home.energy.name)} bill (£)<input name="energy" inputmode="decimal"></label><label>${esc(home.water.name)} (£)<input name="water" inputmode="decimal"></label></div>
+      <p class="muted small">Leave one empty to take it from the bank.</p><div class="pf-row"><button class="primary">Save</button><button type="button" data-no>Cancel</button></div><div data-msg></div></form>`;
+    const f = box.querySelector('form'), msg = box.querySelector('[data-msg]'), fill = () => { const r = rows.find(x => x.month === f.month.value); for (const k of ['energy', 'water']) f[k].value = r[`${k}From`] === 'record' ? r[k].toFixed(2) : ''; };
+    fill(); f.month.onchange = fill; f.energy.focus(); box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
+    f.onsubmit = e => { e.preventDefault(); const bills = {};
+      for (const k of ['energy', 'water']) { const v = f[k].value.replace(/[£,\s]/g, ''); if (v && !/^\d+(\.\d{1,2})?$/.test(v)) { msg.innerHTML = '<div class="msg bad">Type an amount like 152.00.</div>'; return; } bills[k] = v ? Number(v) : null; }
+      const n = structuredClone(saved.data); n.homes[i] = setMonth(n.homes[i], f.month.value, bills); saveAndShow(n, msg, 'Bills saved'); };
+  };
+}
+
+// ---- the page's tabs; the one open is in the address, so a refresh keeps it ----
 const PAGES = [['cashflow', 'Cash flow'], ['transactions', 'Transactions']];
+const pagesOf = d => [...PAGES, ...(d.homes || []).map((h, i) => [`home-${i}`, h.name])];
 function wirePages() {
   const tabs = [...view.querySelectorAll('[data-page]')], show = id => {
     for (const t of tabs) { const on = t.dataset.page === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; view.querySelector(`#${t.dataset.page}`).hidden = !on; }
-    if ((location.hash === '#transactions') !== (id === 'transactions')) history.replaceState(null, '', id === 'transactions' ? '#transactions' : location.pathname + location.search);
+    const hash = id === 'cashflow' ? '' : `#${id}`; if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
     redraw();
   };
   tabs.forEach((t, i) => {
     t.onclick = () => show(t.dataset.page);
-    t.onkeydown = e => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const n = tabs[(i + 1) % tabs.length]; show(n.dataset.page); n.focus(); };
+    t.onkeydown = e => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; show(n.dataset.page); n.focus(); };
   });
-  show(location.hash === '#transactions' ? 'transactions' : 'cashflow');
+  show(tabs.find(t => `#${t.dataset.page}` === location.hash)?.dataset.page || 'cashflow');
 }
 
 function render() {
@@ -582,7 +623,7 @@ function render() {
   const updated = a => a.updated || row.updated_at;
   const months = c.months.map(m => ({ ...m, month: fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }) }));
   const at = view.querySelector('#ahead .pf-tall')?.scrollTop || 0;      // where the list was scrolled to
-  view.innerHTML = `${v2 ? `<div class="pf-tabs pf-pages" role="tablist" aria-label="Pages">${PAGES.map(([id, name]) => `<button role="tab" id="page-${id}" data-page="${id}" aria-controls="${id}">${name}</button>`).join('')}</div>` : ''}
+  view.innerHTML = `${v2 ? `<div class="pf-tabs pf-pages" role="tablist" aria-label="Pages">${pagesOf(v2).map(([id, name]) => `<button role="tab" id="page-${id}" data-page="${id}" aria-controls="${id}">${esc(name)}</button>`).join('')}</div>` : ''}
     <div id="cashflow"${v2 ? ' role="tabpanel" aria-labelledby="page-cashflow"' : ''}><div class="pf-head"><h1>Cash flow</h1>
     <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} only goes up to ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
     <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div>${v2 ? `<div class="small muted">Updated ${esc(when(v2.accounts.map(updated).sort().at(-1)))}</div>` : ''}</div>
@@ -602,9 +643,9 @@ function render() {
     ${v2 && (v2.start || canPick()) ? statementsCard(v2) : ''}
     ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p></div>
-    ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>` : ''}`;
+    ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>${(v2.homes || []).map((h, i) => `<div id="home-${i}" role="tabpanel" aria-labelledby="page-home-${i}">${homePage(v2, h, i)}</div>`).join('')}` : ''}`;
   wireLoad();
-  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); view.querySelector('#ahead .pf-tall').scrollTop = at; }
+  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); (v2.homes || []).forEach((h, i) => wireHome(v2, h, i)); view.querySelector('#ahead .pf-tall').scrollTop = at; }
   redraw = () => { if (!view.querySelector('#cashflow').hidden) chart(view.querySelector('.pf-chart'), c); };      // no width to draw in while hidden
   if (v2) wirePages(); else redraw();
 }
