@@ -66,6 +66,7 @@ async function tick() {
   for (const job of ['ho', 'pp']) {
     if (job === 'pp' && !s.ppOn) continue;
     if (s[job].retryAt && Date.now() >= s[job].retryAt) return startRun(job);
+    if (!s[job].done) { await saveJob(job, { done: due(s, job) }); continue; }   // just installed: waits for its next time (or Load now)
     if (s[job].done !== due(s, job)) { await saveJob(job, { tries: 0, manual: false }); return startRun(job); }
   }
 }
