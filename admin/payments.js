@@ -330,13 +330,13 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         ${sub(extra.wordpress)}
         <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.</div></td>
-          <td id="ppAutoAt" class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
+          <td id="ppAutoAt" data-at="${esc(settings.pp_synced_at || '')}" class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
           <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
             <button type="button" id="ppAutoRun" hidden>Load now</button></div></td></tr>
         ${sub('<div id="ppAuto"></div>')}
         ${sub(extra.ponchopay)}
         ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
-          <td id="hoAutoAt" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
+          <td id="hoAutoAt" data-at="${esc(extra.registers.last || '')}" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
           <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
         ${sub(extra.registers.help)}` : ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
