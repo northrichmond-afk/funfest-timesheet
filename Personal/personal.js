@@ -37,9 +37,11 @@ let saved = null;      // { data, updated_at, updated_by } as last read
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
 const why = d => d?.version === 2 ? wrong(d) || homesWrong(d.homes) || problem(figures(d)) : problem(d);
 
-/** Saves, unless the other person saved something since this page was read. Returns the message to show, or ''. */
-async function save(data, sure) {
-  if (data.version === 2) data = stamp(saved?.data, data, new Date().toISOString(), saved?.updated_at, sure);
+/** Saves, unless the other person saved something since this page was read. Returns the message to show, or ''. what: the change in a few words,
+ *  kept with it for the Undo list. asIs: a version put back, so its own times stay. */
+async function save(data, sure, what, asIs) {
+  if (data.version === 2 && !asIs) data = stamp(saved?.data, data, new Date().toISOString(), saved?.updated_at, sure);
+  data = { ...data, last: { what, at: new Date().toISOString() } };
   const t = sb.from('personal_pages');
   const { data: rows, error } = saved
     ? await t.update({ data }).eq('id', 'cashflow').eq('updated_at', saved.updated_at).select('data, updated_at, updated_by')
@@ -49,22 +51,54 @@ async function save(data, sure) {
   saved = rows[0];
   return '';
 }
-async function saveAndShow(data, el, done, sure) {
-  const msg = await save(data, sure);
+async function saveAndShow(data, el, done, sure, what = done, asIs = false) {
+  const msg = await save(data, sure, what, asIs);
   if (msg) { el.innerHTML = `<div class="msg bad">${esc(msg)}</div>`; return false; }
   toast(done); render();
   return true;
 }
 
-// ---- backup file ----
-const loadCard = (first) => `<div class="card"><h2>${first ? 'No figures yet' : 'Backup'}</h2>
-  <p class="muted">${first ? 'Choose the starting file (.json).' : 'Keep a copy of everything on this page, or put one back. Putting one back replaces what\'s shown for both of you.'}</p>
-  <div class="pf-row">${first ? '' : '<button id="copy">Download a copy</button>'}
-  <label class="btn">${first ? 'Choose file' : 'Put a copy back'}<input type="file" id="file" accept=".json,application/json" class="hidden"></label></div><div id="fileMsg"></div></div>`;
+// ---- undo, and a copy to keep ----
+const loadCard = () => `<div class="card"><h2>No figures yet</h2><p class="muted">Choose the starting file (.json), such as a copy you downloaded.</p>
+  <div class="pf-row"><label class="btn">Choose file<input type="file" id="file" accept=".json,application/json" class="hidden"></label></div><div id="fileMsg"></div></div>`;
+const undoCard = () => fold('undoCard', 'Undo a change', '', `<p class="muted">The last 30 versions of this page are kept by themselves, for both of you.</p>
+  <div id="undoList" aria-live="polite"></div><div id="undoBox"></div>
+  <p class="small muted">To keep one somewhere else: <button class="pf-link" id="copy">Download a copy</button> <label class="pf-link">Put a copy back<input type="file" id="file" accept=".json,application/json" class="hidden"></label></p><div id="fileMsg"></div>`);
+const didWhat = h => h.what || 'Changed outside this page';
+/** Lists the kept versions when the section is open. Each row is a change; undoing it goes back to just before it. */
+async function listChanges() {
+  const el = view.querySelector('#undoList'); if (!el) return;
+  if (!el.innerHTML) el.innerHTML = '<p class="muted">Loading…</p>';
+  const { data: rows, error } = await sb.from('personal_history').select('id, what, changed_at, changed_by').eq('page_id', 'cashflow').order('id', { ascending: false }).limit(30);
+  if (!el.isConnected) return;
+  if (error) { el.innerHTML = '<div class="msg bad">The list couldn\'t load. Refresh to try again.</div>'; return; }
+  el.innerHTML = rows.length ? `<ol class="pf-undo">${rows.map((h, i) => `<li><span><b>${esc(didWhat(h))}</b><br><span class="small muted">${esc(when(h.changed_at))}${h.changed_by ? ` by ${esc(h.changed_by)}` : ''}</span></span><button data-undo="${i}" aria-label="Undo ${esc(didWhat(h))}, ${esc(when(h.changed_at))}">${i ? 'Go back to before this' : 'Undo'}</button></li>`).join('')}</ol>`
+    : '<p>Nothing to undo yet. Changes show here from now on.</p>';
+  el.querySelectorAll('[data-undo]').forEach(b => { b.onclick = () => askUndo(rows, +b.dataset.undo); });
+}
+function askUndo(rows, i) {
+  const box = view.querySelector('#undoBox'), h = rows[i];
+  box.innerHTML = `<div class="pf-form"><h3>${i ? `Undo the last ${i + 1} changes?` : `Undo “${esc(didWhat(h))}”?`}</h3>
+    <p>The page goes back to how it was just before ${esc(when(h.changed_at))}${i ? `, so these are undone: ${rows.slice(0, i + 1).map(x => esc(didWhat(x))).join('; ')}` : ''}. You can undo this too.</p>
+    <p class="small muted">Statements and CSV files still in your folders load again by themselves.</p>
+    <div class="pf-row"><button class="primary" id="uYes">${i ? 'Undo them' : 'Undo it'}</button><button id="uNo">Cancel</button></div><div id="uMsg"></div></div>`;
+  box.scrollIntoView({ block: 'nearest' }); box.querySelector('#uYes').focus();
+  box.querySelector('#uNo').onclick = () => { box.innerHTML = ''; };
+  box.querySelector('#uYes').onclick = async ev => {
+    const bad = t => { box.querySelector('#uMsg').innerHTML = `<div class="msg bad">${esc(t)}</div>`; ev.target.disabled = false; };
+    ev.target.disabled = true;
+    const { data: old, error } = await sb.from('personal_history').select('data').eq('id', h.id).maybeSingle();
+    if (error || !old) return bad('That version couldn\'t be read. Refresh, then try again.');
+    const no = why(old.data); if (no) return bad(`That version can't be used. ${no}`);
+    if (!await saveAndShow(old.data, box.querySelector('#uMsg'), 'Undone', undefined, `Went back to just before ${when(h.changed_at)}`, true)) ev.target.disabled = false;
+  };
+}
 
 const backup = () => download(`cash-flow-${today()}.json`, JSON.stringify(saved.data), 'application/json');
 function wireLoad() {
   view.querySelector('#copy')?.addEventListener('click', backup);
+  const undo = view.querySelector('#undoCard');
+  if (undo) { undo.addEventListener('toggle', () => { if (undo.open) listChanges(); }); if (undo.open) listChanges(); }
   startInFolder(view.querySelector('#file'), () => shared || Object.values(folders).find(Boolean), { 'application/json': ['.json'] }, async (file) => putBack(await file.text(), view.querySelector('#fileMsg')));
 }
 function putBack(text, box) {
@@ -72,7 +106,7 @@ function putBack(text, box) {
   let d; try { d = JSON.parse(text); } catch { return msg('That file couldn\'t be read.'); }
   const no = why(d);
   if (no) return msg(`That file can't be used. ${no}`);
-  return saveAndShow(d, box, 'Figures updated');
+  return saveAndShow(d, box, 'Copy put back', undefined, 'Copy put back', true);
 }
 /** A file button that opens in where(), a remembered folder, when there is one, else the browser's usual picker. */
 function startInFolder(input, where, accept, use) {
@@ -191,11 +225,13 @@ const aboutStatement = (d, id, st) => {
   return `Statement to ${esc(day(st.date))}: ${st.tx.length} transactions, ${a && owes(a) ? `${gbp(-st.close)} owed` : `balance ${gbp(st.close)}`}. It adds up.${a ? st.date > a.date ? ` The balance will become this one.${gap ? ` There may be missing days after ${esc(day(a.date))}.` : ''}` : ` The balance stays as it is, from ${esc(day(a.date))}.` : ''}`;
 };
 const sureOf = files => files.filter(f => f.csv).map(f => f.id);      // a CSV says where the account is now; an old statement doesn't
+/** What was loaded, for the Undo list: never the files' names, which can hold an account number. */
+const aboutFiles = files => files.map(f => `${saved.data.accounts.find(a => a.id === f.id).name} ${f.st ? `statement to ${day(f.st.date)}` : `transactions to ${day(f.csv.to)}`}`).join(', ').slice(0, 180);
 /** Saves what the files made, and remembers them as loaded. */
-function saveLoaded(plan, marks, el, ids) {
+function saveLoaded(plan, marks, el, ids, about) {
   const n = structuredClone(plan);
   n.seen = [...new Set([...(n.seen || []), ...marks])].slice(-200);
-  return saveAndShow(n, el, `${marks.length} file${marks.length > 1 ? 's' : ''} loaded`, ids);
+  return saveAndShow(n, el, `${marks.length} file${marks.length > 1 ? 's' : ''} loaded`, ids, about ? `Loaded ${about}` : undefined);
 }
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
@@ -262,7 +298,7 @@ async function lookForFiles(ask, picked) {
   let failed = '';
   if (ready.length) {
     el.innerHTML = '<p class="muted">Loading new files…</p><div id="autoMsg"></div>';
-    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'), sureOf(ready))) { justLoaded.push(...lines); for (const f of ready) if (f.from) f.from.loaded = true; return true; }
+    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'), sureOf(ready), aboutFiles(ready))) { justLoaded.push(...lines); for (const f of ready) if (f.from) f.from.loaded = true; return true; }
     failed = el.querySelector('#autoMsg').innerHTML;
   }
   const done = justLoaded.length ? `<div class="msg ok"><b>Loaded and saved</b>${justLoaded.map(l => `<br>${l}`).join('')}</div>` : '';
@@ -275,7 +311,7 @@ async function lookForFiles(ask, picked) {
     skipped.push(...files.filter(f => !f.id).map(f => f.mark));
     if (ready.length) {                                           // saving them by themselves failed: try again
       ev.target.disabled = true;
-      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'), sureOf(ready))) { for (const f of ready) if (f.from) f.from.loaded = true; checkFolder(false, picked); } else ev.target.disabled = false;
+      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'), sureOf(ready), aboutFiles(ready))) { for (const f of ready) if (f.from) f.from.loaded = true; checkFolder(false, picked); } else ev.target.disabled = false;
       return;
     }
     const next = d.accounts.find(a => files.some(f => f.id === a.id));
@@ -351,7 +387,7 @@ async function rebuild(d, typed = {}) {
     ${trailTable(rows, rows[0].t.months)}${rows.map(trailText).join('')}
     <h3>Regular payments found in them</h3><p class="muted small">Untick any that have stopped.</p>${r.regular.map((p, i) => tick(p, i, 'reg', !p.late, p.late ? ` (last on ${esc(day(p.last))})` : '')).join('')}
     ${r.by_hand.length ? `<h3>Not in any statement</h3><p class="muted small">These are still to come, so only you know about them. Untick any you don't want in the forecast.</p>${r.by_hand.map((p, i) => tick(p, i, 'hand', true, '')).join('')}` : ''}
-    <p class="small">Saving replaces all the figures on this page, for both of you. Download a copy first if you may want the old ones back.</p>
+    <p class="small">Saving replaces all the figures on this page, for both of you. You can go back afterwards with Undo a change.</p>
     <div class="pf-row"><button class="primary">Save</button><button type="button" id="keep">Download a copy of the old figures</button><button type="button" id="no">Cancel</button></div><div id="stMsg"></div></form>`;
   box.querySelector('#no').onclick = () => { box.innerHTML = ''; };
   box.querySelector('#keep').onclick = backup;
@@ -433,14 +469,14 @@ function planForm(d, p, i, box) {
   const swap = () => box.querySelectorAll('[data-for]').forEach(l => { const on = l.dataset.for === f.every.value; l.classList.toggle('hidden', !on); l.querySelector('input').required = on; l.querySelector('input').disabled = !on; });
   f.every.onchange = swap; swap(); f.name.focus();
   box.scrollIntoView({ block: 'nearest' });
-  const put = (fn, done) => { const n = structuredClone(saved.data); fn(n); const no = why(n); if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, msg, done); };
+  const put = (fn, done, what) => { const n = structuredClone(saved.data); fn(n); const no = why(n); if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, msg, done, undefined, what); };
   box.querySelector('#pNo').onclick = () => { box.innerHTML = ''; };
-  box.querySelector('#pDel')?.addEventListener('click', () => put(n => n.plans.splice(i, 1), 'Payment removed'));
+  box.querySelector('#pDel')?.addEventListener('click', () => put(n => n.plans.splice(i, 1), 'Payment removed', `${p.name}: removed`));
   f.onsubmit = ev => {
     ev.preventDefault();
     const month = f.every.value === 'month', q = { ...p, name: f.elements.name.value.trim(), group: f.group.value, every: f.every.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100, match: f.match.value.trim() };
     if (month) { q.day = +f.day.value; delete q.date; } else { q.date = f.date.value; delete q.day; delete q.from; delete q.until; }
-    put(n => { if (i === null) n.plans.push({ ...q, mine: true }); else n.plans[i] = q; }, 'Payment saved');
+    put(n => { if (i === null) n.plans.push({ ...q, mine: true }); else n.plans[i] = q; }, 'Payment saved', `${q.name}: ${i === null ? 'added' : 'changed'}, ${gbp(q.amount)}${month ? ' a month' : ` on ${day(q.date)}`}`);
   };
 }
 function wirePlans(d) {
@@ -448,7 +484,7 @@ function wirePlans(d) {
   view.querySelector('#newPlan').onclick = () => open({ every: 'month' }, null);
   view.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => open(d.plans[+b.dataset.edit], +b.dataset.edit); });
   view.querySelectorAll('[data-sug]').forEach(b => { b.onclick = () => { const s = sug[+b.dataset.sug]; open({ every: 'month', name: s.text, amount: s.amount, day: s.day, match: s.text, group: s.amount > 0 ? 'Other regular income' : GROUPS[0] }, null); }; });
-  view.querySelectorAll('[data-ign]').forEach(b => { b.onclick = () => { const n = structuredClone(saved.data); n.ignored = [...(n.ignored || []), key(sug[+b.dataset.ign].text)]; saveAndShow(n, box, 'Ignored'); }; });
+  view.querySelectorAll('[data-ign]').forEach(b => { b.onclick = () => { const n = structuredClone(saved.data); n.ignored = [...(n.ignored || []), key(sug[+b.dataset.ign].text)]; saveAndShow(n, box, 'Ignored', undefined, `${sug[+b.dataset.ign].text}: ignored as a regular payment`); }; });
 }
 // ---- payments ahead: each one can be changed or removed by itself ----
 const dayAfter = s => new Date(Date.parse(s) + 864e5).toISOString().slice(0, 10);
@@ -463,7 +499,7 @@ function aheadCard(d, rows) {
 }
 function wireAhead(d, rows) {
   const box = view.querySelector('#aheadBox'), clear = () => { box.innerHTML = ''; };
-  const save = (n, done) => { const no = why(n), el = box.querySelector('#aMsg') || box; if (no) { el.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, el, done); };
+  const save = (n, done, what) => { const no = why(n), el = box.querySelector('#aMsg') || box; if (no) { el.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, el, done, undefined, what); };
   const edited = fn => { const n = structuredClone(saved.data); fn(n); return n; };
   const show = html => { box.innerHTML = html; box.querySelector('#aNo').onclick = clear; box.scrollIntoView({ block: 'nearest' }); };
   view.querySelector('#addAhead').onclick = () => planForm(d, { every: 'once' }, null, box);
@@ -479,17 +515,17 @@ function wireAhead(d, rows) {
     const f = box.querySelector('form'); f.amount.focus();
     box.querySelector('#aAll')?.addEventListener('click', () => planForm(d, d.plans[r.plan], r.plan, box));
     box.querySelector('#aUndo')?.addEventListener('click', () => save(changeAhead(saved.data, r.key, null), 'Change undone'));
-    f.onsubmit = (e) => { e.preventDefault(); save(changeAhead(saved.data, r.key, { date: f.date.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100 }), 'Payment changed'); };
+    f.onsubmit = (e) => { e.preventDefault(); save(changeAhead(saved.data, r.key, { date: f.date.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100 }), 'Payment changed', `${r.item} on ${day(r.date)}: only this one changed`); };
   }; });
   view.querySelectorAll('[data-adel]').forEach(b => { b.onclick = () => {
     const r = rows[+b.dataset.adel], many = { month: 'Delete every month', week: 'Delete every week' }[r.kind];
     show(`<div class="pf-form"><h3>Delete ${esc(r.item)}, ${esc(day(r.date))}?</h3><p class="muted small">It only leaves this forecast. The payment itself isn't cancelled.</p>
       <div class="pf-row"><button class="danger" id="aOne">${many ? 'Delete only this one' : 'Delete'}</button>${many ? `<button class="danger" id="aMany">${many}</button>` : ''}<button id="aNo">Cancel</button></div><div id="aMsg"></div></div>`);
-    box.querySelector('#aOne').onclick = () => save(r.kind === 'once' ? edited(n => n.plans.splice(r.plan, 1)) : changeAhead(saved.data, r.key, { skip: true, was: { item: r.item, date: r.date, amount: r.amount } }), 'Payment deleted');
-    box.querySelector('#aMany')?.addEventListener('click', () => save(edited(n => { if (r.kind === 'week') n.noAllowance = true; else n.plans.splice(r.plan, 1); }), 'Payments deleted'));
+    box.querySelector('#aOne').onclick = () => save(r.kind === 'once' ? edited(n => n.plans.splice(r.plan, 1)) : changeAhead(saved.data, r.key, { skip: true, was: { item: r.item, date: r.date, amount: r.amount } }), 'Payment deleted', `${r.item} on ${day(r.date)}: deleted`);
+    box.querySelector('#aMany')?.addEventListener('click', () => save(edited(n => { if (r.kind === 'week') n.noAllowance = true; else n.plans.splice(r.plan, 1); }), 'Payments deleted', `${r.item}: deleted for every month`));
   }; });
-  view.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => save(changeAhead(saved.data, b.dataset.back, null), 'Payment put back'); });
-  view.querySelector('#weekOn')?.addEventListener('click', () => save(edited(n => { delete n.noAllowance; }), 'Payments put back'));
+  view.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => save(changeAhead(saved.data, b.dataset.back, null), 'Payment put back', `${b.dataset.back.split('|')[0]}: put back`); });
+  view.querySelector('#weekOn')?.addEventListener('click', () => save(edited(n => { delete n.noAllowance; }), 'Payments put back', 'One-off transfers: put back'));
 }
 // ---- transactions: a tab for each account, and for any person ----
 let txTab = null;      // the tab shown (an account's id, or person:<place on the list>), kept while the page is open
@@ -522,12 +558,12 @@ function personForm(d, i, box) {
   box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a tab for a person' : 'Edit this tab'}</h3><div class="pf-fields"><label>Name<input name="who" required maxlength="40" value="${esc(p.name)}"></label>
     <label>Words the bank uses for them<input name="match" required maxlength="120" value="${esc(p.match)}"></label></div><p class="muted small">Copy a few words from a transaction's description. Put | between different wordings.</p>
     <div class="pf-row"><button class="primary">Save</button><button type="button" id="hNo">Cancel</button>${i === null ? '' : '<button type="button" class="danger" id="hDel">Remove this tab</button>'}</div><div id="hMsg"></div></form>`;
-  const f = box.querySelector('form'), msg = box.querySelector('#hMsg'), put = (fn, done, tab) => { const n = structuredClone(saved.data); n.people ??= []; fn(n.people); if (!n.people.length) delete n.people;
-    const no = why(n); if (no) { msg.innerHTML = '<div class="msg bad">Type a name and at least three letters the bank uses.</div>'; return; } const was = txTab; txTab = tab; saveAndShow(n, msg, done).then(ok => { if (!ok) txTab = was; }); };
+  const f = box.querySelector('form'), msg = box.querySelector('#hMsg'), put = (fn, done, tab, what) => { const n = structuredClone(saved.data); n.people ??= []; fn(n.people); if (!n.people.length) delete n.people;
+    const no = why(n); if (no) { msg.innerHTML = '<div class="msg bad">Type a name and at least three letters the bank uses.</div>'; return; } const was = txTab; txTab = tab; saveAndShow(n, msg, done, undefined, what).then(ok => { if (!ok) txTab = was; }); };
   f.who.focus(); box.scrollIntoView({ block: 'nearest' });
   box.querySelector('#hNo').onclick = () => { box.innerHTML = ''; };
-  box.querySelector('#hDel')?.addEventListener('click', e => { if (p.loan && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Remove it and its loan record?'; return; } put(l => l.splice(i, 1), 'Tab removed', null); });
-  f.onsubmit = (e) => { e.preventDefault(); const q = { ...p, name: f.who.value.trim(), match: f.match.value.trim() }; put(l => { if (i === null) l.push(q); else l[i] = q; }, 'Tab saved', `person:${i ?? (d.people || []).length}`); };
+  box.querySelector('#hDel')?.addEventListener('click', e => { if (p.loan && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Remove it and its loan record?'; return; } put(l => l.splice(i, 1), 'Tab removed', null, `${p.name}'s tab: removed`); });
+  f.onsubmit = (e) => { e.preventDefault(); const q = { ...p, name: f.who.value.trim(), match: f.match.value.trim() }; put(l => { if (i === null) l.push(q); else l[i] = q; }, 'Tab saved', `person:${i ?? (d.people || []).length}`, `${q.name}'s tab: ${i === null ? 'added' : 'changed'}`); };
 }
 function txCard(d) {
   const tabs = txTabs(d);
@@ -593,7 +629,7 @@ function wireHome(d, home, i) {
     fill(); f.month.onchange = fill; f.energy.focus(); box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
     f.onsubmit = e => { e.preventDefault(); const bills = {};
       for (const k of ['energy', 'water']) { const v = f[k].value.replace(/[£,\s]/g, ''); if (v && !/^\d+(\.\d{1,2})?$/.test(v)) { msg.innerHTML = '<div class="msg bad">Type an amount like 152.00.</div>'; return; } bills[k] = v ? Number(v) : null; }
-      const n = structuredClone(saved.data); n.homes[i] = setMonth(n.homes[i], f.month.value, bills); saveAndShow(n, msg, 'Bills saved'); };
+      const n = structuredClone(saved.data); n.homes[i] = setMonth(n.homes[i], f.month.value, bills); saveAndShow(n, msg, 'Bills saved', undefined, `${home.name} bills for ${homeMonth(f.month.value)}: changed`); };
   };
 }
 
@@ -644,7 +680,7 @@ function render() {
     ${d.excluded.length ? `<div class="card"><h2>Accounts left out</h2>${table(d.excluded, [['account', 'Account'], ['balance', 'Last balance', 'n'], ['as_of', 'Statement date', 'd'], ['why', 'Why']])}</div>` : ''}
     ${v2 && (v2.start || canPick()) ? statementsCard(v2) : ''}
     ${v2 ? folderCard(v2) : ''}
-    ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p></div>
+    ${undoCard()}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p></div>
     ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>${(v2.homes || []).map((h, i) => `<div id="home-${i}" role="tabpanel" aria-labelledby="page-home-${i}">${homePage(v2, h, i)}</div>`).join('')}` : ''}`;
   wireLoad();
   if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); (v2.homes || []).forEach((h, i) => wireHome(v2, h, i)); view.querySelector('#ahead .pf-tall').scrollTop = at; }
@@ -656,7 +692,7 @@ async function load() {
   const { data, error } = await sb.from('personal_pages').select('data, updated_at, updated_by').eq('id', 'cashflow').maybeSingle();
   if (error) { view.innerHTML = '<div class="card msg bad">The page couldn\'t load. Please refresh to try again.</div>'; return; }
   saved = data;
-  if (!data || why(data.data)) { view.innerHTML = loadCard(true); wireLoad(); return; }
+  if (!data || why(data.data)) { view.innerHTML = loadCard(); wireLoad(); return; }
   const v2 = saved.data.version === 2;
   if (v2 && canPick()) { shared = await savedFolder(DEFAULT); for (const a of saved.data.accounts) folders[a.id] = await savedFolder(slot(a.id)); }
   render();

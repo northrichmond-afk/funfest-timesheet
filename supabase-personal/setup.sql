@@ -61,3 +61,35 @@ end $$;
 drop trigger if exists personal_pages_stamp on public.personal_pages;
 create trigger personal_pages_stamp before insert or update on public.personal_pages
   for each row execute function public.personal_pages_stamp();
+
+-- The last 30 versions of the page, kept by the database itself so a change can be undone. A row holds the page as it was BEFORE the
+-- change it names (what: data.last.what, which the page writes when it saves; null when something else made the change). Nobody can
+-- add, alter or remove rows through the app: only this trigger does. Going back is an ordinary save, so it can be undone too.
+create table if not exists public.personal_history (
+  id bigint generated always as identity primary key,
+  page_id text not null references public.personal_pages (id) on delete cascade,
+  data jsonb not null,
+  what text,
+  changed_at timestamptz not null,
+  changed_by text
+);
+create index if not exists personal_history_page on public.personal_history (page_id, id desc);
+alter table public.personal_history enable row level security;
+revoke all on public.personal_history from public, anon, authenticated;
+grant select on public.personal_history to authenticated;
+drop policy if exists personal_history_read on public.personal_history;
+create policy personal_history_read on public.personal_history for select to authenticated using ((select public.is_personal_user()));
+
+create or replace function public.personal_pages_keep() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.data is distinct from old.data then
+    insert into public.personal_history (page_id, data, what, changed_at, changed_by)
+      values (old.id, old.data, case when new.data -> 'last' is distinct from old.data -> 'last' then left(new.data #>> '{last,what}', 200) end, new.updated_at, new.updated_by);
+    delete from public.personal_history h where h.page_id = old.id
+      and h.id not in (select k.id from public.personal_history k where k.page_id = old.id order by k.id desc limit 30);
+  end if;
+  return null;
+end $$;
+revoke all on function public.personal_pages_keep() from public, anon, authenticated;
+drop trigger if exists personal_pages_keep on public.personal_pages;
+create trigger personal_pages_keep after update on public.personal_pages for each row execute function public.personal_pages_keep();
