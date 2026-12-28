@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -264,4 +264,19 @@ test('a card known only from its CSV: the starting balance comes from the paymen
 test('a card statement made since the bank was updated is billed at its own amount', () => {
   const c = { cutDay: 24, payDay: 8, date: '2030-02-27', balance: -100, statement: { amount: 80, date: '2030-02-24' }, tx: [{ date: '2030-02-10', text: 'SHOP', amount: -80 }, { date: '2030-02-26', text: 'SHOP', amount: -20 }] };
   assert.deepEqual(cardPlan(c, '2030-02-10', '2030-03-20').bills.map(b => [b.date, b.amount]), [['2030-03-08', -80]]);
+});
+
+test('a CSV loads by itself when no days are missing before it', () => {
+  const file = rows => { const tx = rows.map(([date, text, amount]) => ({ date, text, amount })); return { tx, from: tx[0].date, to: tx.at(-1).date }; };
+  const d = book(), n = addCsv(d, 'b', file([['2030-01-05', 'ACME PAY', 900], ['2030-01-12', 'CAFE', -3], ['2030-01-15', 'CAFE', -4]]));
+  assert.deepEqual([n.accounts[0].balance, n.accounts[0].date], [993, '2030-01-15']);
+  assert.deepEqual(addCsv(n, 'b', file([['2030-01-12', 'CAFE', -3], ['2030-01-15', 'CAFE', -4]])).accounts[0], n.accounts[0]);   // again: nothing changes
+  assert.equal(addCsv(d, 'b', file([['2030-01-20', 'CAFE', -3]])), null);                           // 11 to 19 January are missing
+  assert.equal(addCsv(d, 'b', file([['2030-01-02', 'CAFE', -3]])).accounts[0].balance, 1000);       // all before the balance
+  const s = readStatement(bankPdf()), c = fromStatements(book(), [{ id: 'b', st: s }, { id: 'b', st: { ...s, date: '2030-01-30' } }], '2030-01-01', '2030-02-10', [{ id: 'c', file: file([['2030-01-03', 'SHOP', -5]]) }], { c: -5 }).data;
+  const m = addCsv(c, 'b', file([['2030-01-05', 'ACME PAY CR', 900], ['2030-02-01', 'GAS CO', -41], ['2030-02-01', 'CAFE', -2]]));
+  assert.deepEqual([m.accounts[0].balance, m.accounts[0].tx.length, m.accounts[0].csv.to], [1816, 5, '2030-02-01']);
+  const late = addCsv(m, 'b', file([['2030-02-01', 'GAS CO', -41], ['2030-02-01', 'CAFE', -2], ['2030-02-01', 'LATE', -10]]));   // the same day, more payments
+  assert.equal(late.accounts[0].balance, 1806);
+  assert.equal(addCsv(setBalances(m, { b: 1500 }, '2030-02-03'), 'b', file([['2030-02-01', 'LATE', -10], ['2030-02-04', 'CAFE', -1]])).accounts[0].balance, 1499);   // a typed balance is kept, and carried on from
 });

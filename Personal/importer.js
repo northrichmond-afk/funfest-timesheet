@@ -115,7 +115,7 @@ export function addStatement(d, id, whole, today) {
   a.tx = mergeStatement(a.tx, s, a.kind).filter(t => t.date >= oldest);
   if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
   if (a.kind === 'bank') learnWords(d, n);
-  if (s.date > before) { a.balance = s.close; a.date = s.date; }
+  if (s.date > before) { a.balance = s.close; a.date = s.date; delete a.typed; }
   if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before); }   // only payments newer than any seen
   return n;
 }
@@ -151,10 +151,10 @@ export function regulars(d, statements) {
   const take = (l, p) => {
     l.sort((x, y) => x.date < y.date ? -1 : 1);
     const last = l.at(-1), near = l.slice(-3).map(t => Math.abs(t.amount));
-    if (p?.fixed || l.filter(t => t.date > add(b.date, -103)).reduce((k, t) => t.date >= add(k.at || start0, 20) ? { n: k.n + 1, at: t.date } : k, { n: 0 }).n < 3 || last.date < add(b.date, -35)) return;
+    if (p?.fixed || l.filter(t => t.date > add(b.date, -103)).reduce((k, t) => t.date >= add(k.at || start0, 20) ? { n: k.n + 1, at: t.date } : k, { n: 0 }).n < (p ? 2 : 3) || last.date < add(b.date, -75)) return;   // on the list already: two will do
     if (!p && !dd.has(key(last.text)) && Math.max(...near) > 2 * Math.min(...near)) return;
     const days = l.slice(-4).map(t => +t.date.slice(8)), day = [...days].reverse().sort((x, y) => days.filter(z => z === y).length - days.filter(z => z === x).length)[0];
-    out.push({ name: p?.name || last.text.slice(0, 60), group: p?.group || (last.amount > 0 ? 'Other regular income' : 'Household and property bills'), every: 'month', amount: last.amount, day, match: p ? [p.match, ...(extra.get(p) || [])].join('|') : last.text, ...(p?.early ? { early: true } : {}), last: last.date, late: last.date < add(b.date, -30) });
+    out.push({ name: p?.name || last.text.slice(0, 60), group: p?.group || (last.amount > 0 ? 'Other regular income' : 'Household and property bills'), every: 'month', amount: last.amount, day, match: p ? [p.match, ...(extra.get(p) || [])].join('|') : last.text, ...(p?.early ? { early: true } : {}), last: last.date, late: last.date < add(b.date, last.dd || dd.has(key(last.text)) ? -34 : -45) });                   // a direct debit keeps its day; a tenant may not
   };
   for (const [p, l] of groups) take(l, p);
   for (const l of lanes.values()) for (const x of l) take(x);
@@ -261,7 +261,7 @@ function learnWords(before, n) {
 /** New data with the balances typed in today, {account id: amount} (cards: negative when money is owed). */
 export function setBalances(d, balances, today) {
   const n = structuredClone(d);
-  for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; }
+  for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; a.typed = true; }
   return n;
 }
 /** Regular amounts follow the latest real payment; one changed by hand stays until a newer payment. */
@@ -302,6 +302,24 @@ export function addFile(d, id, file, balance, today, statement = null, since = n
   if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
   if (a.kind === 'bank') learnWords(d, n);
   followPayments(n, before);
+  return n;
+}
+
+/** The balance an account's own files make: on from its last statement, or from the start its CSV gave. Null when unknown. */
+function worked(a) {
+  const last = a.statements?.at(-1), own = a.tx.filter(t => !t.st), sum = l => l.reduce((x, t) => x + t.amount, 0);
+  if (last) return r2(last.close + sum(own.filter(t => t.date > (a.kind === 'card' ? add(last.date, -5) : last.date))));   // a purchase can be processed later
+  return a.csv?.open === undefined ? null : r2(a.csv.open + sum(own));
+}
+/** New data with a CSV file added and the balance worked out, or null when days are missing before it (the person then says). */
+export function addCsv(d, id, file) {
+  const a = d.accounts.find(x => x.id === id);
+  if (file.from > add(a.date, 4)) return null;
+  const to = file.to > a.date ? file.to : a.date, sure = !a.typed && worked(a) === a.balance;       // nothing typed in since, so every transaction counts
+  const tx = mergeInto(a, file), exp = expected(a, tx, to);
+  const n = addFiles(d, id, [file], exp, to), b = n.accounts.find(x => x.id === id);
+  if (a.csv || a.statements) b.csv = { ...a.csv, from: a.csv && a.csv.from < file.from ? a.csv.from : file.from, to };
+  if (sure) b.balance = worked(b);
   return n;
 }
 

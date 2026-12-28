@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, setBalances, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -128,7 +128,7 @@ let skipped = [];      // files left for now, until the page is refreshed
 function importCard(d) {
   const set = d.accounts.some(a => folderFor(a.id)), change = t => `<a href="#folderCard" id="toFolder">${t}</a>`;
   return `<div class="card" id="load"><h2>Load transactions</h2>
-    <p class="muted">${set ? `New PDF statements in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. ${change('Change the folders')}`
+    <p class="muted">${set ? `New PDF statements and CSV files in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. ${change('Change the folders')}`
       : canPick() ? `Set your folders ${change('at the bottom of the page')} and new statements are loaded for you.`
       : 'To load statements, open this page in Chrome or Edge on your computer. You can update the balances here.'}</p>
     <div class="pf-row">${set ? '<button class="primary" id="checkF">Check for new files</button>' : ''}<button id="balB">Update balances</button></div>
@@ -182,12 +182,11 @@ const aboutStatement = (d, id, st) => {
   const a = d.accounts.find(x => x.id === id), gap = a && st.date > a.date && Date.parse(st.from) - Date.parse(a.date) > 7 * 864e5;
   return `Statement to ${esc(day(st.date))}: ${st.tx.length} transactions, ${a && owes(a) ? `${gbp(-st.close)} owed` : `balance ${gbp(st.close)}`}. It adds up.${a ? st.date > a.date ? ` The balance will become this one.${gap ? ` There may be missing days after ${esc(day(a.date))}.` : ''}` : ` The balance stays as it is, from ${esc(day(a.date))}.` : ''}`;
 };
-/** Adds the statements, oldest first, in one save. list: [{id, st, mark}] */
-function saveStatements(list, el) {
-  let n = saved.data;
-  for (const f of [...list].sort((x, y) => x.st.date < y.st.date ? -1 : 1)) n = addStatement(n, f.id, f.st, today());
-  n.seen = [...new Set([...(n.seen || []), ...list.map(f => f.mark)])].slice(-200);
-  return saveAndShow(n, el, `${list.length} statement${list.length > 1 ? 's' : ''} loaded`);
+/** Saves what the files made, and remembers them as loaded. */
+function saveLoaded(plan, marks, el) {
+  const n = structuredClone(plan);
+  n.seen = [...new Set([...(n.seen || []), ...marks])].slice(-200);
+  return saveAndShow(n, el, `${marks.length} file${marks.length > 1 ? 's' : ''} loaded`);
 }
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
@@ -229,12 +228,21 @@ async function lookForFiles(ask) {
     } catch (e) { notes.push(`${e.name === 'NotFoundError' ? `<b>${esc(g.h.name)}</b> has been moved or deleted.` : `<b>${esc(g.h.name)}</b> couldn't be read.`} Choose the ${esc(names(g))} folder again at the bottom of the page.`); }
   }
   for (const f of files) if (f.odd) notes.push(`<b>${esc(f.name)}</b> looks like ${esc(d.accounts.find(a => a.id === f.odd).name)}, not ${esc(d.accounts.find(a => a.id === f.id).name)}. Check it before you load it.`);
-  const ready = files.filter(f => f.st);                         // a statement that adds up needs nothing from the person
+  let plan = saved.data; const lines = [], ready = [];                                            // what needs nothing from the person
+  const nameOf = id => esc(d.accounts.find(a => a.id === id).name);
+  for (const f of files.filter(x => x.st).sort((x, y) => x.st.date < y.st.date ? -1 : 1)) { lines.push(`<b>${nameOf(f.id)}</b>, ${esc(f.name)}. ${aboutStatement(d, f.id, f.st)}`); plan = addStatement(plan, f.id, f.st, today()); ready.push(f); }
+  for (const f of files.filter(x => !x.st && x.id && !x.odd)) f.csv = readFor(d.accounts.find(a => a.id === f.id), f.text);
+  for (const f of files.filter(x => x.csv && !x.csv.error).sort((x, y) => x.csv.to < y.csv.to ? -1 : 1)) {
+    const n = addCsv(plan, f.id, f.csv);
+    if (!n) continue;                                            // days are missing before it: the person types the balance
+    const a = n.accounts.find(x => x.id === f.id);
+    lines.push(`<b>${nameOf(f.id)}</b>, ${esc(f.name)}. ${f.csv.tx.length} transactions to ${esc(day(f.csv.to))}. That makes ${owes(a) ? `${gbp(-a.balance)} owed` : `a balance of ${gbp(a.balance)}`}. If your app shows something else, use Update balances.`);
+    plan = n; ready.push(f);
+  }
   let failed = '';
   if (ready.length) {
-    el.innerHTML = '<p class="muted">Loading new statements…</p><div id="autoMsg"></div>';
-    const lines = ready.map(f => `<b>${esc(d.accounts.find(a => a.id === f.id).name)}</b>, ${esc(f.name)}. ${aboutStatement(d, f.id, f.st)}`);
-    if (await saveStatements(ready, el.querySelector('#autoMsg'))) { justLoaded.push(...lines); return true; }
+    el.innerHTML = '<p class="muted">Loading new files…</p><div id="autoMsg"></div>';
+    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'))) { justLoaded.push(...lines); return true; }
     failed = el.querySelector('#autoMsg').innerHTML;
   }
   const done = justLoaded.length ? `<div class="msg ok"><b>Loaded and saved</b>${justLoaded.map(l => `<br>${l}`).join('')}</div>` : '';
@@ -245,8 +253,11 @@ async function lookForFiles(ask) {
   el.querySelector('#loadF').onclick = async (ev) => {
     el.querySelectorAll('[data-file]').forEach(s => { files[+s.dataset.file].id = s.value; });
     skipped.push(...files.filter(f => !f.id).map(f => f.mark));
-    const pdfs = files.filter(f => f.st && f.id);                // all at once, then any CSVs one account at a time
-    if (pdfs.length) { ev.target.disabled = true; if (await saveStatements(pdfs, el.querySelector('#loadMsg'))) checkFolder(false); else ev.target.disabled = false; return; }
+    if (ready.length) {                                           // saving them by themselves failed: try again
+      ev.target.disabled = true;
+      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'))) checkFolder(false); else ev.target.disabled = false;
+      return;
+    }
     const next = d.accounts.find(a => files.some(f => f.id === a.id));
     if (!next) { el.innerHTML = ''; return; }
     openImport(d, next.id, files.filter(f => f.id === next.id), () => checkFolder(false));   // then the next account's
@@ -271,7 +282,7 @@ function trailText({ a, t }) {
   if (!t) return `<p class="small"><b>${esc(a.name)}:</b> no statements yet.</p>`;
   if (t.csv) return `<p class="small"><b>${esc(a.name)}</b> (from its CSV): ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${!t.ok ? 'That\'s not quite what the transactions add up to; the balance typed in is the one used.' : t.agree ? `The starting balance was worked out from the payments that cleared your ${esc(t.agree.map(m => monthName(m, { month: 'long' })).join(', ').replace(/, ([^,]*)$/, ' and $1'))} statements, which all agree.` : 'The starting balance was worked back from the balance you typed.'}</p>`;
   const gap = t.gaps.filter(g => g.change !== null);
-  return `<p class="small"><b>${esc(a.name)}:</b> ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out${gap.length ? `, and ${gbp(t.change)} over the days with no statement (${gap.map(g => `${esc(day(g.from))} to ${esc(day(g.to))}`).join(', ')})` : ''}, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${t.ok ? 'That matches the statement.' : '<span class="pf-low">That doesn\'t match the statement.</span>'}</p>`;
+  return `<p class="small"><b>${esc(a.name)}:</b> ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out${gap.length ? `, and ${gbp(t.change)} over the days with no statement (${gap.map(g => `${esc(day(g.from))} to ${esc(day(g.to))}`).join(', ')})` : ''}, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${t.ok ? 'That matches the statement.' : '<span class="pf-low">That doesn\'t match the statement.</span>'}${a.csv && a.date > t.to ? ` Its CSV brings it to ${gbp(a.balance)} on ${esc(day(a.date))}.` : ''}</p>`;
 }
 /** Every statement in the accounts' folders and CSV file since the start day: {list: [{id, st, mark}], csvs: [{id, file, mark}], notes: [html]}. */
 async function allStatements(d) {
