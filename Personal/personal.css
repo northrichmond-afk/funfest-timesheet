@@ -46,4 +46,6 @@ details summary { cursor: pointer; padding: .4rem 0; }
 #txPane .pf-scroll { margin-bottom: 1rem; }
 .pf-pages { margin-bottom: 1.25rem; }
 .pf-pages button { font-size: 1.1rem; padding: .6rem 1.1rem; }
-#cashflow[hidden], #transactions[hidden] { display: none; }
+#view > [role=tabpanel][hidden] { display: none; }
+.pf-msg { white-space: pre-line; background: #f6f3fa; border-radius: 8px; padding: .75rem; max-width: 32rem; }
+[role=tabpanel] .pf-file .pf-num { flex: 0 0 auto; }

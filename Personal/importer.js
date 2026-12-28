@@ -202,7 +202,7 @@ function addCsvs(a, files, start, typed) {
 export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
   const used = list.filter(f => f.st.date >= start).sort((x, y) => x.st.date < y.st.date ? -1 : 1);
   let n = { version: 2, start, accounts: d.accounts.map(({ id, name, kind, cutDay, payDay, match, yearly }) => ({ id, name, kind, ...(kind === 'card' ? { cutDay, payDay, match, ...(yearly ? { yearly } : {}) } : {}), balance: 0, date: add(start, -1), tx: [], statements: [] })),
-    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}), ...(d.changes ? { changes: d.changes } : {}), ...(d.noAllowance ? { noAllowance: true } : {}), ...(d.people ? { people: d.people } : {}) };
+    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}), ...(d.changes ? { changes: d.changes } : {}), ...(d.noAllowance ? { noAllowance: true } : {}), ...(d.people ? { people: d.people } : {}), ...(d.homes ? { homes: d.homes } : {}) };
   for (const f of used) n = addStatement(n, f.id, f.st, today);
   const ask = [];
   for (const a of n.accounts) {
