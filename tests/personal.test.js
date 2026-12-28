@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -205,4 +205,40 @@ test('balances typed in today: only those given change, and older statements don
   d.accounts[0].tx = [{ date: '2029-12-05', text: 'ACME PAY', amount: 850 }]; d.plans[0].amount = 850;
   const m = addStatement(d, 'b', readStatement(bankPdf()), '2030-02-05');
   assert.deepEqual([m.accounts[0].balance, m.plans[0].amount], [700, 900]);                      // the regular amount still follows the newer payment
+});
+
+test('everything from statements: a day to start on, balances that follow on, gaps, and two statements never eat each other', () => {
+  const st = (issuer, date, from, open, tx) => ({ issuer, date, from, to: date, open, close: Math.round((open + tx.reduce((a, t) => a + t[1], 0)) * 100) / 100, tx: tx.map(([d, amount, text = 'SHOP', dd]) => ({ date: d, posted: d < from ? from : d, amount, text, dd })) });
+  const d = book(); d.accounts[1].name = 'Amex';
+  const list = [
+    { id: 'b', st: st('bank', '2030-01-10', '2029-12-11', 500, [['2029-12-20', -100], ['2030-01-05', 900, 'ACME PAY']]) },
+    { id: 'b', st: st('bank', '2030-02-10', '2030-01-11', 1300, [['2030-02-05', 900, 'ACME PAY'], ['2030-02-06', -20, 'NEW GAS', true]]) },
+    { id: 'b', st: st('bank', '2030-04-10', '2030-03-11', 2000, [['2030-03-20', -21, 'NEW GAS', true], ['2030-04-05', 950, 'ACME PAY'], ['2030-04-06', -29, 'NEW GAS', true]]) },
+    { id: 'c', st: st('amex', '2030-03-24', '2030-02-25', 0, [['2030-03-23', -7.6]]) },
+    { id: 'c', st: st('amex', '2030-04-24', '2030-03-25', -7.6, [['2030-03-23', -7.6], ['2030-03-25', -5]]) }];
+  const r = fromStatements(d, [...list].reverse(), '2030-01-01', '2030-05-20'), [b, c] = r.data.accounts, t = trail(b, '2030-01-01', '2030-05-20');
+  assert.equal(wrong(r.data), '');
+  assert.deepEqual([b.balance, b.date, c.balance, c.date, c.statement.amount], [2900, '2030-04-10', -20.2, '2030-04-24', 20.2]);
+  assert.deepEqual([t.open, t.from, t.close, t.ok], [400, '2030-01-01', 2900, true]);          // December's payment is before the start
+  assert.deepEqual(t.gaps, [{ from: '2030-02-11', to: '2030-03-10', change: -180 }]);
+  assert.deepEqual(t.months.map(m => (m.st ? 'y' : m.due ? 'missing' : '-')), ['y', 'y', 'missing', 'y', 'missing']);
+  assert.equal(c.tx.filter(x => x.amount === -7.6).length, 2);                                  // the same fare, once on each statement
+  assert.deepEqual([r.missing, r.by_hand.map(p => p.name)], [[], []]);
+  const more = addStatement(r.data, 'b', st('bank', '2030-03-10', '2030-02-11', 2180, [['2030-03-05', -180, 'ROOF']]), '2030-05-20');   // the missing one turns up
+  assert.deepEqual([trail(more.accounts[0], '2030-01-01', '2030-05-20').gaps, more.accounts[0].balance], [[], 2900]);
+  const csv = readFile('06/04/2030,NEW GAS DD,-29\n12/04/2030,CAFE,-3', 'bank');                 // a download that overlaps a statement
+  assert.deepEqual(mergeInto(more.accounts[0], csv).filter(x => x.date >= '2030-04-06').map(x => x.text), ['NEW GAS', 'CAFE']);
+  assert.deepEqual(fromStatements(d, list.slice(0, 3), '2030-01-01', '2030-05-20').missing, ['Amex']);
+});
+
+test('regular payments are found in the statements: names kept, new wording followed, one-offs and stopped ones left out', () => {
+  const pay = (text, amount, days, dd) => days.map(date => ({ date, posted: date, text, amount, dd }));
+  const tx = [...pay('ACME PAY', 900, ['2030-01-31', '2030-03-01', '2030-03-31', '2030-05-01']), ...pay('GAS CO LTD', -40, ['2030-02-04', '2030-03-04'], true), ...pay('GAS HOLDINGS', -41, ['2030-04-04', '2030-05-04'], true),
+    ...pay('WATER', -56, ['2030-03-08', '2030-04-08', '2030-05-08'], true), ...pay('WATER', -136, ['2030-03-08', '2030-04-08', '2030-05-08'], true), ...pay('OLD GYM', -30, ['2030-01-09', '2030-02-09', '2030-03-09'], true),
+    ...pay('A FRIEND', -10, ['2030-03-02']), ...pay('A FRIEND', -300, ['2030-04-03', '2030-05-03'])].sort((a, b) => a.date < b.date ? -1 : 1);
+  const d = book(); d.accounts = d.accounts.slice(0, 1); d.plans.push({ name: 'Allowance', group: 'Other', every: 'month', amount: -5, day: 1, match: 'ZZZ', fixed: true });
+  const s = { issuer: 'bank', date: '2030-05-10', from: '2030-01-01', to: '2030-05-10', open: 0, close: tx.reduce((a, t) => a + t.amount, 0), tx }, r = fromStatements(d, [{ id: 'b', st: s }], '2030-01-01', '2030-05-12');
+  assert.deepEqual(r.data.plans.map(p => [p.name, p.amount]).sort(), [['Gas', -41], ['Pay', 900], ['WATER', -136], ['WATER', -56]]);
+  assert.equal(r.data.plans.find(p => p.name === 'Gas').match, 'GAS CO|GAS HOLDINGS');
+  assert.deepEqual(r.by_hand.map(p => p.name), ['Allowance']);
 });
