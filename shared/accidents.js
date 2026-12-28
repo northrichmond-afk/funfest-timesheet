@@ -217,3 +217,16 @@ export function accidentEmailVars(a, parentName = '') {
   return { first_name: first, child, date,
     sign_note: a?.signed_at ? 'Thank you for signing it.' : `Please read it and sign it when you collect ${child.split(/\s+/)[0]}, or reply to this email to confirm you have read it.` };
 }
+
+// ── Staff / witness signature asked for (migration 101) ──
+/** Who to suggest: the staff named on the form (linked, else by exact name), then whoever recorded it; else ''. staff: [{id, name, status}]. */
+export function witnessToAsk(a, staff) {
+  const can = (staff || []).filter(s => ['active', 'invited'].includes(s.status)), has = id => can.some(s => s.id === id);
+  return [a?.witness_asked_id, ...(a?.staff_ids || []), ...linkedStaff(a?.witnesses, can), a?.reported_by].find(id => id && has(id)) || '';
+}
+// Staff app: the bell item, and the card at the top of every tab
+export const witnessItem = forms => ({ key: 'witness', level: 'bad', go: 'witness', text: `${forms.length === 1 ? 'An accident form needs' : `${forms.length} accident forms need`} your signature.` });
+export const witnessCard = forms => (forms.length ? `<div class="card notif notif-bad" id="witnessCard"><h2>🩹 ${forms.length === 1 ? 'An accident form needs' : `${forms.length} accident forms need`} your signature</h2>
+  ${forms.map(f => `<div class="shift-line"><div><strong>${esc(f.child_name)}</strong><div class="small muted">${esc(f.club)} · ${esc(fmtWhen(f.occurred_at))}</div></div>
+    <button type="button" class="primary" data-witness="${esc(f.id)}">Read and sign</button></div>`).join('')}
+  <p class="small muted">You can sign from home.</p></div>` : '');
