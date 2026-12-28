@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alertTimes, followUps, nextAlertIn, callPatch, callText, unexplained, keyPeople, fixText, registerRows, registerPdf, REGISTER_COLS, pdfText } from '../shared/register.js';
+import { alertTimes, followUps, nextAlertIn, callPatch, callText, unexplained, keyPeople, keyPersonOf, fixText, registerRows, registerPdf, REGISTER_COLS, pdfText } from '../shared/register.js';
 
 const at = '2026-12-28T10:12:00Z';
 const kids = [{ key: 'a', name: 'Ava Test', session: 'All day', ageGroup: '5-7 Years', orders: ['1'], parent: { name: 'Pat Test', phone: '07000 000001' } },
@@ -54,4 +54,10 @@ test('the printed register: as recorded, and the blank paper backup', () => {
     splitTextToSize(t) { return [t]; } text(t) { this.t.push(...[t].flat()); } addPage() { this.n++; } }
   const many = Array.from({ length: 45 }, () => blank[1]);
   for (const [r, b] of [[many, true], [rows, false]]) { const d = registerPdf(Pdf, r, { blank: b, club: 'Test Club', ofsted: '1', company: 'Test Ltd', day: 'Monday', staff: ['Jo'], printed: 'now' }); assert.equal(d.n > 1, b); assert.ok(d.t.includes('Ava Test')); assert.ok(d.t.some(t => t.includes('Staff: Jo'))); }
+});
+
+test('key person: the child\'s own first, else the rota\'s for their age group', () => {
+  assert.deepEqual(keyPersonOf({ key_person: 'Al', key_person_id: 's2' }, { id: 's1', name: 'Jo' }), { id: 's2', name: 'Al' });
+  assert.deepEqual(keyPersonOf({}, { id: 's1', name: 'Jo' }), { id: 's1', name: 'Jo', rota: true }); assert.equal(keyPersonOf(undefined, null), null);
+  assert.deepEqual(registerRows(kids, {}, { planned: k => (k.key === 'a' ? { id: 's1', name: 'Jo' } : null) }).map(r => r[3]), ['Not recorded', 'Jo']);
 });
