@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -299,4 +299,14 @@ test('payments ahead: one can be changed, moved, removed and put back without to
   const spent = structuredClone(d); spent.accounts[0].tx.push({ date: '2030-01-08', text: 'CAFE', amount: -30 });
   assert.ok(figures(spent).forecast.some(r => r.kind === 'week'));
   assert.ok(!figures({ ...spent, noAllowance: true }).forecast.some(r => r.kind === 'week'));
+});
+
+test('each balance remembers when it was last updated', () => {
+  const now = '2030-01-20T10:00:00.000Z', at = '2030-01-11T09:00:00.000Z', d = book(), t = n => n.accounts.map(a => a.updated);
+  assert.deepEqual(t(stamp(d, setBalances(d, { b: 5 }, '2030-01-20'), now, at)), [now, at]);          // the other keeps the time it was saved before
+  const one = stamp(null, d, at, undefined);
+  assert.deepEqual(t(one), [at, at]);
+  assert.deepEqual(t(stamp(one, changeAhead(one, 'Gas|2030-02-01', { skip: true }), now, now)), [at, at]);   // changing the forecast isn't a new balance
+  assert.deepEqual(t(stamp(one, one, now, now, ['c'])), [at, now]);                                 // typed in again, the same
+  assert.equal(wrong(one), '');
 });

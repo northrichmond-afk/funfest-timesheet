@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -14,6 +14,7 @@ so.onclick = () => signOut();
 
 const gbp = v => (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmt = (s, o) => new Date(s).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o });
+const when = s => new Date(s).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = s => fmt(s, { day: 'numeric', month: 'short', year: 'numeric' });
 
 function signIn(notice = '') {
@@ -36,7 +37,8 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/L
 const why = d => d?.version === 2 ? wrong(d) || problem(figures(d)) : problem(d);
 
 /** Saves, unless the other person saved something since this page was read. Returns the message to show, or ''. */
-async function save(data) {
+async function save(data, sure) {
+  if (data.version === 2) data = stamp(saved?.data, data, new Date().toISOString(), saved?.updated_at, sure);
   const t = sb.from('personal_pages');
   const { data: rows, error } = saved
     ? await t.update({ data }).eq('id', 'cashflow').eq('updated_at', saved.updated_at).select('data, updated_at, updated_by')
@@ -46,8 +48,8 @@ async function save(data) {
   saved = rows[0];
   return '';
 }
-async function saveAndShow(data, el, done) {
-  const msg = await save(data);
+async function saveAndShow(data, el, done, sure) {
+  const msg = await save(data, sure);
   if (msg) { el.innerHTML = `<div class="msg bad">${esc(msg)}</div>`; return false; }
   toast(done); render();
   return true;
@@ -173,7 +175,7 @@ async function openImport(d, id, files, after = () => {}) {
     const v = bal(); if (v === null) return;
     const st = form.st?.value.trim(), n = addFiles(saved.data, id, read, v, now, st ? +st : null);
     n.seen = [...new Set([...(n.seen || []), ...marks])].slice(-200);
-    if (await saveAndShow(n, box.querySelector('#impMsg'), `${a.name} updated`)) after();
+    if (await saveAndShow(n, box.querySelector('#impMsg'), `${a.name} updated`, [id])) after();
   };
 }
 
@@ -182,11 +184,12 @@ const aboutStatement = (d, id, st) => {
   const a = d.accounts.find(x => x.id === id), gap = a && st.date > a.date && Date.parse(st.from) - Date.parse(a.date) > 7 * 864e5;
   return `Statement to ${esc(day(st.date))}: ${st.tx.length} transactions, ${a && owes(a) ? `${gbp(-st.close)} owed` : `balance ${gbp(st.close)}`}. It adds up.${a ? st.date > a.date ? ` The balance will become this one.${gap ? ` There may be missing days after ${esc(day(a.date))}.` : ''}` : ` The balance stays as it is, from ${esc(day(a.date))}.` : ''}`;
 };
+const sureOf = files => files.filter(f => f.csv).map(f => f.id);      // a CSV says where the account is now; an old statement doesn't
 /** Saves what the files made, and remembers them as loaded. */
-function saveLoaded(plan, marks, el) {
+function saveLoaded(plan, marks, el, ids) {
   const n = structuredClone(plan);
   n.seen = [...new Set([...(n.seen || []), ...marks])].slice(-200);
-  return saveAndShow(n, el, `${marks.length} file${marks.length > 1 ? 's' : ''} loaded`);
+  return saveAndShow(n, el, `${marks.length} file${marks.length > 1 ? 's' : ''} loaded`, ids);
 }
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
@@ -242,7 +245,7 @@ async function lookForFiles(ask) {
   let failed = '';
   if (ready.length) {
     el.innerHTML = '<p class="muted">Loading new files…</p><div id="autoMsg"></div>';
-    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'))) { justLoaded.push(...lines); return true; }
+    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'), sureOf(ready))) { justLoaded.push(...lines); return true; }
     failed = el.querySelector('#autoMsg').innerHTML;
   }
   const done = justLoaded.length ? `<div class="msg ok"><b>Loaded and saved</b>${justLoaded.map(l => `<br>${l}`).join('')}</div>` : '';
@@ -255,7 +258,7 @@ async function lookForFiles(ask) {
     skipped.push(...files.filter(f => !f.id).map(f => f.mark));
     if (ready.length) {                                           // saving them by themselves failed: try again
       ev.target.disabled = true;
-      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'))) checkFolder(false); else ev.target.disabled = false;
+      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'), sureOf(ready))) checkFolder(false); else ev.target.disabled = false;
       return;
     }
     const next = d.accounts.find(a => files.some(f => f.id === a.id));
@@ -342,7 +345,7 @@ async function rebuild(d, typed = {}) {
     const no = why(n), msg = box.querySelector('#stMsg');
     if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; }
     justLoaded = []; skipped = [];
-    saveAndShow(n, msg, 'Built from your statements').then(ok => { if (ok) checkFolder(false); });
+    saveAndShow(n, msg, 'Built from your statements', n.accounts.map(a => a.id)).then(ok => { if (ok) checkFolder(false); });
   };
 }
 
@@ -357,7 +360,7 @@ function openBalances(d) {
   f.onsubmit = (e) => {
     e.preventDefault();
     const b = {}; for (const a of d.accounts) { const v = f.elements[a.id].value.trim(); if (v !== '') b[a.id] = owes(a) ? -v : +v; }
-    if (Object.keys(b).length) saveAndShow(setBalances(saved.data, b, today()), box.querySelector('#impMsg'), 'Balances updated');
+    if (Object.keys(b).length) saveAndShow(setBalances(saved.data, b, today()), box.querySelector('#impMsg'), 'Balances updated', Object.keys(b));
   };
 }
 
@@ -498,12 +501,13 @@ addEventListener('resize', () => redraw?.());
 function render() {
   const row = saved, v2 = row.data.version === 2 ? row.data : null, d = v2 ? figures(v2) : row.data, c = cashflow(d), top = c.spending[0]?.spent || 1;
   const newest = d.balances.map(b => b.as_of).sort().at(-1), old = d.balances.filter(b => Date.parse(newest) - Date.parse(b.as_of) > 7 * 864e5);
+  const updated = a => a.updated || row.updated_at;
   const months = c.months.map(m => ({ ...m, month: fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }) }));
   const at = view.querySelector('#ahead .pf-tall')?.scrollTop || 0;      // where the list was scrolled to
   view.innerHTML = `<div class="pf-head"><h1>Cash flow</h1>
-    <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} was last updated on ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
-    <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div></div>
-      ${d.balances.map(b => `<div class="card"><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div></div>`).join('')}</div>
+    <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} only goes up to ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
+    <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div>${v2 ? `<div class="small muted">Updated ${esc(when(v2.accounts.map(updated).sort().at(-1)))}</div>` : ''}</div>
+      ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date; return `<div class="card"><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}</div>`; }).join('')}</div>
     ${v2 ? importCard(v2) : ''}
     <div class="card"><h2>Past month and forecast to ${day(d.until)}</h2>
       <p class="muted small">Regular items repeat, and card spending and one-off transfers continue at the past month's rate.</p>

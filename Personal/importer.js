@@ -258,6 +258,16 @@ function learnWords(before, n) {
     if (words) q.match = [q.match, words].filter(Boolean).join('|');
   }
 }
+/** Notes when each account was last updated (accounts[].updated): now when its balance or transactions changed, or it's in
+ *  sure (typed in or loaded again, even if nothing differed), else as before. at: when what was there before was saved. */
+export function stamp(before, n, now, at, sure = []) {
+  const out = structuredClone(n);
+  for (const a of out.accounts || []) {
+    const was = before?.accounts?.find(x => x.id === a.id), same = was && was.balance === a.balance && was.date === a.date && was.tx.length === a.tx.length;
+    a.updated = same && !sure.includes(a.id) ? was.updated || at : now;
+  }
+  return out;
+}
 /** New data with the balances typed in today, {account id: amount} (cards: negative when money is owed). */
 export function setBalances(d, balances, today) {
   const n = structuredClone(d);
