@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -25,9 +25,9 @@ function signIn(notice = '') {
   });
 }
 
-const cell = (v, t) => t === 'n' ? `<td class="n${v < 0 ? ' pf-low' : ''}">${gbp(v)}</td>` : t === 'm' ? `<td class="n">${gbp(v)}</td>` : t === 'd' ? `<td class="d">${esc(day(v))}</td>` : `<td>${esc(v)}</td>`;
+const cell = (v, t) => t === 'n' ? `<td class="n${v < 0 ? ' pf-low' : ''}">${gbp(v)}</td>` : t === 'm' ? `<td class="n">${gbp(v)}</td>` : t === 'r' ? `<td class="n">${esc(v)}</td>` : t === 'd' ? `<td class="d">${esc(day(v))}</td>` : `<td>${esc(v)}</td>`;
 function table(rows, cols, tall) {
-  return `<div class="pf-scroll${tall ? ' pf-tall' : ''}"><table class="pf-t"><thead><tr>${cols.map(([, h, t]) => `<th${t === 'n' || t === 'm' ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead>
+  return `<div class="pf-scroll${tall ? ' pf-tall' : ''}"><table class="pf-t"><thead><tr>${cols.map(([, h, t]) => `<th${'nmr'.includes(t || '-') ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => `<tr>${cols.map(([k, , t]) => cell(r[k], t)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -427,7 +427,7 @@ function aheadCard(d, rows) {
   if (!d) return `<div class="card"><h2>Payments ahead</h2>${table(rows, COLS, true)}</div>`;
   const gone = (d.changes || []).filter(c => c.skip && c.was?.date > d.accounts.find(a => a.kind === 'bank').date);
   return `<div class="card" id="ahead"><h2>Payments ahead</h2><div class="pf-row"><button id="addAhead">Add a payment</button></div><div id="aheadBox"></div>
-    <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr>${COLS.map(([, h, t]) => `<th${t === 'n' || t === 'm' ? ' class="n"' : ''}>${h}</th>`).join('')}<th></th></tr></thead>
+    <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr>${COLS.map(([, h, t]) => `<th${'nmr'.includes(t || '-') ? ' class="n"' : ''}>${h}</th>`).join('')}<th></th></tr></thead>
     <tbody>${rows.map((r, i) => `<tr>${COLS.map(([k, , t]) => cell(r[k], t)).join('')}<td class="d"><button class="pf-mini" data-aedit="${i}" aria-label="Edit ${esc(r.item)}, ${esc(day(r.date))}">Edit</button> <button class="pf-mini" data-adel="${i}" aria-label="Delete ${esc(r.item)}, ${esc(day(r.date))}">Delete</button></td></tr>`).join('')}</tbody></table></div>
     ${gone.length || d.noAllowance ? `<details><summary>Deleted (${gone.length + (d.noAllowance ? 1 : 0)})</summary>${gone.map(c => `<div class="pf-row"><span>${esc(c.was.item)}, ${esc(day(c.was.date))}: ${gbp(c.was.amount)}</span><button data-back="${esc(c.key)}">Put back</button></div>`).join('')}${d.noAllowance ? '<div class="pf-row"><span>One-off transfers, every week</span><button id="weekOn">Put back</button></div>' : ''}</details>` : ''}</div>`;
 }
@@ -461,22 +461,59 @@ function wireAhead(d, rows) {
   view.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => save(changeAhead(saved.data, b.dataset.back, null), 'Payment put back'); });
   view.querySelector('#weekOn')?.addEventListener('click', () => save(edited(n => { delete n.noAllowance; }), 'Payments put back'));
 }
-// ---- transactions: a tab for each account ----
-let txTab = null;      // the account shown, kept while the page is open
+// ---- transactions: a tab for each account, and for any person ----
+let txTab = null;      // the tab shown (an account's id, or person:<place on the list>), kept while the page is open
 const TX = [['date', 'Date', 'd'], ['text', 'Description'], ['amount', 'Amount', 'm']];
 const moved = (a, p) => `${p.tx.length} transaction${p.tx.length === 1 ? '' : 's'}: ${gbp(-p.outs)} ${owes(a) ? 'spent' : 'out'}, ${gbp(p.ins)} ${owes(a) ? 'paid off or refunded' : 'in'}`;
-function txCard(d) {
-  if (!d.accounts.some(a => a.id === txTab)) txTab = d.accounts[0].id;
-  return `<div class="card" id="txCard"><h2>Transactions</h2><div class="pf-tabs" role="tablist" aria-label="Accounts">
-    ${d.accounts.map(a => `<button role="tab" id="tab-${esc(a.id)}" data-tx="${esc(a.id)}" aria-controls="txPane"></button>`).join('')}</div><div id="txPane" role="tabpanel"></div></div>`;
+const txTabs = d => [...d.accounts.map(a => ({ id: a.id, name: a.name })), ...(d.people || []).map((p, i) => ({ id: `person:${i}`, name: p.name, person: p }))];
+/** What's in a person's tab. rows: the payments ahead, for when their next one is expected. */
+function personHtml(d, p, rows) {
+  const g = personOf(d, p), got = g.tx.filter(t => t.amount > 0), next = g.plan >= 0 ? rows.find(r => r.plan === g.plan) : null, bank = d.accounts.find(a => a.kind === 'bank');
+  const tile = (h, v, more = '') => `<div class="card"><div class="small muted">${h}</div><div class="pf-num">${v}</div><div class="small muted">${more}</div></div>`;
+  if (p.loan) {
+    const l = loanOf(d, p), WHAT = { borrowed: 'Borrowed', interest: 'Interest', paid: 'Payment', missed: 'Missed payment' }, last = l.rows.findLast(r => r.what === 'paid'), years = [...new Set(l.rows.map(r => r.date.slice(0, 4)))].reverse();
+    const list = y => table(l.rows.filter(r => r.date.startsWith(y)).reverse().map(r => ({ date: r.date, what: WHAT[r.what], add: r.what === 'borrowed' || r.what === 'interest' ? gbp(r.amount) : '', paid: r.what === 'paid' ? gbp(r.amount) : '', left: gbp(r.left) })), [['date', 'Date', 'd'], ['what', 'What'], ['add', 'Added', 'r'], ['paid', 'Paid', 'r'], ['left', 'Left to pay', 'r']], true);
+    const about = y => { const s = w => l.rows.filter(r => r.what === w && r.date.startsWith(y)).reduce((a, r) => a + r.amount, 0); return `${gbp(s('paid'))} paid, ${gbp(s('interest'))} interest${s('borrowed') ? `, ${gbp(s('borrowed'))} borrowed` : ''}`; };
+    return `<div class="pf-tiles">${tile('Left to pay', gbp(l.left), l.ends ? `Paid off around ${esc(fmt(`${l.ends}-01`, { month: 'long', year: 'numeric' }))}` : '')}${tile('Borrowed', gbp(l.borrowed))}${tile('Interest so far', gbp(l.interest), `${+(p.loan.rate * 100).toFixed(2)}% a year`)}${tile('Paid back', gbp(l.paid))}
+        ${last ? tile('Last payment', gbp(last.amount), esc(day(last.date))) : ''}${next ? tile('Next expected', gbp(next.amount), esc(day(next.date))) : ''}</div>
+      ${years.map((y, i) => `<details${i ? '' : ' open'}><summary>${y}<span class="muted small">${about(y)}</span></summary>${list(y)}</details>`).join('')}
+      <p class="muted small">A new payment is added here, with that month's interest, when a newer bank file loads. Bank up to date to ${esc(day(bank.date))}, by the words the bank uses: ${esc(p.match.split('|').join(', '))}. Money paid to them with those words counts as borrowed.</p>
+      <div class="pf-row"><button id="editPerson">Edit this tab</button></div><div id="personBox"></div>`;
+  }
+  return `<div class="pf-tiles">${tile('Received', gbp(g.ins), got.length ? `${got.length} payment${got.length === 1 ? '' : 's'} since ${esc(day(got.at(-1).date))}` : 'Nothing yet')}
+      ${got.length ? tile('Last payment', gbp(got[0].amount), esc(day(got[0].date))) : ''}${next ? tile('Next expected', gbp(next.amount), esc(day(next.date))) : ''}${g.outs ? tile('Paid out to them', gbp(-g.outs)) : ''}</div>
+    ${g.missed.length ? `<p class="small">Nothing came in ${esc(g.missed.map(m => fmt(`${m}-01`, { month: 'long', year: 'numeric' })).join(', '))}.</p>` : ''}
+    ${g.tx.length ? table(g.tx, [['date', 'Date', 'd'], ['text', 'Description'], ['account', 'Account'], ['amount', 'Amount', 'm']], true) : '<p class="muted">No transactions with these words yet.</p>'}
+    <p class="muted small">New payments appear here when you load a newer file. Up to date to ${esc(day(bank.date))}, by the words the bank uses: ${esc(p.match.split('|').join(', '))}.</p>
+    <div class="pf-row"><button id="editPerson">Edit this tab</button></div><div id="personBox"></div>`;
 }
-function wireTx(d) {
+function personForm(d, i, box) {
+  const p = i === null ? { name: '', match: '' } : d.people[i];
+  box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a tab for a person' : 'Edit this tab'}</h3><div class="pf-fields"><label>Name<input name="who" required maxlength="40" value="${esc(p.name)}"></label>
+    <label>Words the bank uses for them<input name="match" required maxlength="120" value="${esc(p.match)}"></label></div><p class="muted small">Copy a few words from a transaction's description. Put | between different wordings.</p>
+    <div class="pf-row"><button class="primary">Save</button><button type="button" id="hNo">Cancel</button>${i === null ? '' : '<button type="button" class="danger" id="hDel">Remove this tab</button>'}</div><div id="hMsg"></div></form>`;
+  const f = box.querySelector('form'), msg = box.querySelector('#hMsg'), put = (fn, done, tab) => { const n = structuredClone(saved.data); n.people ??= []; fn(n.people); if (!n.people.length) delete n.people;
+    const no = why(n); if (no) { msg.innerHTML = '<div class="msg bad">Type a name and at least three letters the bank uses.</div>'; return; } const was = txTab; txTab = tab; saveAndShow(n, msg, done).then(ok => { if (!ok) txTab = was; }); };
+  f.who.focus(); box.scrollIntoView({ block: 'nearest' });
+  box.querySelector('#hNo').onclick = () => { box.innerHTML = ''; };
+  box.querySelector('#hDel')?.addEventListener('click', e => { if (p.loan && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Remove it and its loan record?'; return; } put(l => l.splice(i, 1), 'Tab removed', null); });
+  f.onsubmit = (e) => { e.preventDefault(); const q = { ...p, name: f.who.value.trim(), match: f.match.value.trim() }; put(l => { if (i === null) l.push(q); else l[i] = q; }, 'Tab saved', `person:${i ?? (d.people || []).length}`); };
+}
+function txCard(d) {
+  const tabs = txTabs(d);
+  if (!tabs.some(t => t.id === txTab)) txTab = tabs[0].id;
+  return `<div class="card" id="txCard"><h2>Transactions</h2><div class="pf-tabs" role="tablist" aria-label="Accounts and people">
+    ${tabs.map(t => `<button role="tab" id="tab-${esc(t.id)}" data-tx="${esc(t.id)}" aria-controls="txPane">${esc(t.name)}</button>`).join('')}</div><div id="txPane" role="tabpanel"></div><div class="pf-row"><button id="addPerson">Add a tab for a person</button></div><div id="addPersonBox"></div></div>`;
+}
+function wireTx(d, rows) {
   const tabs = [...view.querySelectorAll('[data-tx]')], pane = view.querySelector('#txPane');
   const show = (id) => {
     txTab = id;
-    const a = d.accounts.find(x => x.id === id), g = byMonths(a.tx);
-    tabs.forEach(t => { const on = t.dataset.tx === id; t.textContent = d.accounts.find(x => x.id === t.dataset.tx).name; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+    tabs.forEach(t => { const on = t.dataset.tx === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
     pane.setAttribute('aria-labelledby', `tab-${id}`);
+    const person = txTabs(d).find(t => t.id === id).person;
+    if (person) { pane.innerHTML = personHtml(d, person, rows); pane.querySelector('#editPerson').onclick = () => personForm(d, d.people.indexOf(person), pane.querySelector('#personBox')); return; }
+    const a = d.accounts.find(x => x.id === id), g = byMonths(a.tx);
     pane.innerHTML = !g.from ? '<p class="muted">No transactions yet.</p>' : `<h3>Latest month: ${esc(day(g.from))} to ${esc(day(g.latest.tx[0].date))}</h3><p class="muted small">${moved(a, g.latest)}</p>${table(g.latest.tx, TX, true)}
       ${g.months.length ? `<h3>Older</h3>${g.months.map((m, i) => `<details data-month="${i}"><summary>${esc(fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }))}${m.to ? `, up to ${esc(fmt(m.to, { day: 'numeric', month: 'short' }))}` : ''}<span class="muted small">${moved(a, m)}</span></summary></details>`).join('')}` : ''}`;
     pane.querySelectorAll('[data-month]').forEach(el => el.addEventListener('toggle', () => { if (el.open && !el.querySelector('table')) el.insertAdjacentHTML('beforeend', table(g.months[+el.dataset.month].tx, TX, true)); }));
@@ -485,6 +522,7 @@ function wireTx(d) {
     t.onclick = () => show(t.dataset.tx);
     t.onkeydown = (e) => { const to = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key]; if (to === undefined) return; const n = tabs[(to + tabs.length) % tabs.length]; show(n.dataset.tx); n.focus(); };
   });
+  view.querySelector('#addPerson').onclick = () => personForm(d, null, view.querySelector('#addPersonBox'));
   show(txTab);
 }
 
@@ -550,7 +588,7 @@ function render() {
     ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;
   wireLoad();
-  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2); view.querySelector('#ahead .pf-tall').scrollTop = at; }
+  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); view.querySelector('#ahead .pf-tall').scrollTop = at; }
   redraw = () => chart(view.querySelector('.pf-chart'), c);
   redraw();
 }

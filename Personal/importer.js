@@ -202,7 +202,7 @@ function addCsvs(a, files, start, typed) {
 export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
   const used = list.filter(f => f.st.date >= start).sort((x, y) => x.st.date < y.st.date ? -1 : 1);
   let n = { version: 2, start, accounts: d.accounts.map(({ id, name, kind, cutDay, payDay, match, yearly }) => ({ id, name, kind, ...(kind === 'card' ? { cutDay, payDay, match, ...(yearly ? { yearly } : {}) } : {}), balance: 0, date: add(start, -1), tx: [], statements: [] })),
-    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}), ...(d.changes ? { changes: d.changes } : {}), ...(d.noAllowance ? { noAllowance: true } : {}) };
+    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}), ...(d.changes ? { changes: d.changes } : {}), ...(d.noAllowance ? { noAllowance: true } : {}), ...(d.people ? { people: d.people } : {}) };
   for (const f of used) n = addStatement(n, f.id, f.st, today);
   const ask = [];
   for (const a of n.accounts) {
@@ -432,6 +432,45 @@ export function byMonths(list) {
   for (const t of tx) if (t.date < from) { const m = t.date.slice(0, 7); if (!groups.has(m)) groups.set(m, []); groups.get(m).push(t); }
   return { from, latest: part(tx.filter(t => t.date >= from)), months: [...groups].map(([month, l]) => ({ month, ...(month === from.slice(0, 7) ? { to: add(from, -1) } : {}), ...part(l) })) };
 }
+/** Everything to and from one person, newest first, across the accounts: {tx: [{..., account}], ins, outs, plan, missed}. p: {name,
+ *  match}, from d.people. plan: the regular payment theirs is, or -1. missed: whole months with nothing from them, when it is one. */
+export function personOf(d, p) {
+  const words = String(p.match).split('|').map(key).filter(Boolean), b = bank(d);
+  const tx = d.accounts.flatMap(a => a.tx.filter(t => words.some(w => key(t.text).includes(w))).map(t => ({ ...t, account: a.name }))).sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : 0);
+  const got = tx.filter(t => t.amount > 0), last = got[0], plan = last ? d.plans.indexOf(owner(d, last)) : -1, missed = [];
+  if (plan >= 0) for (let m = got.at(-1).date.slice(0, 7); m < b.date.slice(0, 7); m = nextMonth(m)) if (!got.some(t => t.date.slice(0, 7) === m)) missed.push(m);
+  const sum = f => r2(tx.filter(f).reduce((a, t) => a + t.amount, 0));
+  return { tx, ins: sum(t => t.amount > 0), outs: sum(t => t.amount < 0), plan, missed };
+}
+/** A loan to a person (p.loan: {rate: a year, rows: [{date, what: 'borrowed' | 'interest' | 'paid' | 'missed', amount}]}, the record so
+ *  far, oldest first), carried on from the bank: each payment from them after the record's last day pays it down, money to them adds to it.
+ *  A month's interest (rate / 12 of what's left) goes on once, with that month's first payment; a month with none by the 7th of the next
+ *  is missed and still gets its interest, and a payment by the 7th counts for the month before if that had none.
+ *  Returns {rows: [{date, what, amount, left, auto?}], borrowed, interest, paid, left, ends: the month it's paid off at the last amount}. */
+export function loanOf(d, p) {
+  const rows = [], put = (date, what, amount, auto) => { left += what === 'paid' ? -amount : what === 'missed' ? 0 : amount; rows.push({ date, what, amount, left, ...(auto ? { auto } : {}) }); };
+  let left = 0; for (const r of p.loan.rows) put(r.date, r.what, r.amount);
+  const upTo = p.loan.rows.at(-1).date, end = bank(d).date, ym = s => s.slice(0, 7), month = new Map();
+  for (const t of personOf(d, p).tx.filter(t => t.date > upTo).reverse()) {
+    let m = ym(t.date); const before = nextMonth(m, -1);
+    if (t.amount > 0 && +t.date.slice(8) <= 7 && before > ym(upTo) && !month.get(before)?.some(x => x.amount > 0)) m = before;
+    month.set(m, [...(month.get(m) || []), t]);
+  }
+  const interest = date => { if (left > 0.005) put(date, 'interest', left * p.loan.rate / 12, true); };
+  for (let m = ym(upTo); m <= ym(end); m = nextMonth(m)) {
+    let done = m === ym(upTo);                                   // that month's interest is in the record already
+    for (const t of month.get(m) || []) {
+      if (t.amount < 0) { put(t.date, 'borrowed', -t.amount, true); continue; }
+      if (!done) { interest(t.date); done = true; }
+      put(t.date, 'paid', t.amount, true);
+    }
+    if (!done && end > `${nextMonth(m)}-07` && left > 0.005) { const e = monthDay(m, 31); interest(e); put(e, 'missed', 0, true); }
+  }
+  const sum = w => rows.reduce((a, r) => a + (r.what === w ? r.amount : 0), 0), each = rows.findLast(r => r.what === 'paid')?.amount;
+  let ends = null, rest = left, m = ym(rows.at(-1).date);
+  if (each > rest * p.loan.rate / 12) while (rest > 0.005) { m = nextMonth(m); rest += rest * p.loan.rate / 12 - each; ends = m; }
+  return { rows, borrowed: r2(sum('borrowed')), interest: r2(sum('interest')), paid: r2(sum('paid')), left: r2(left) || 0, ends };
+}
 /** Everything the page shows, in the shape cashflow.js takes. */
 export function figures(d) {
   const b = bank(d), asOf = b.date, until = monthDay(nextMonth(asOf.slice(0, 7), 3), 31), out = [];
@@ -481,6 +520,8 @@ export function wrong(d) {
     if (a.kind === 'card' && !(num(a.cutDay) && num(a.payDay) && a.match)) return 'A card has no statement or payment day.';
     if (!a.tx.every(t => day(t.date) && num(t.amount) && typeof t.text === 'string')) return 'A transaction has a wrong date or amount.';
   }
+  if (d.people && !(Array.isArray(d.people) && d.people.every(p => p.name && key(p.match).length >= 3))) return 'A person\'s tab is incomplete.';
+  if (d.people?.some(({ loan: l }) => l && !(l.rate >= 0 && l.rate < 1 && l.rows?.length && l.rows.every((r, i) => ['borrowed', 'interest', 'paid', 'missed'].includes(r.what) && r.amount >= 0 && /^\d{4}-\d\d-\d\d$/.test(r.date) && (!i || r.date >= l.rows[i - 1].date))))) return 'A loan\'s record is incomplete.';
   if (d.changes && !(Array.isArray(d.changes) && d.changes.every(c => typeof c.key === 'string' && (c.skip || (day(c.date) && num(c.amount) && c.amount))))) return 'A changed payment is incomplete.';
   if (!d.plans.every(p => p.name && num(p.amount) && p.amount && (p.every === 'month' ? num(p.day) && p.day >= 1 && p.day <= 31 : day(p.date)))) return 'A regular or planned payment is incomplete.';
   return '';
