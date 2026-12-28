@@ -5,7 +5,7 @@ import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, merge, whichAccount, expected, figures, suggestions, wrong, key } from './importer.js';
-import { canPick, savedFolder, pickFolder, forgetFolder, mayRead, filesIn, pickFile, fingerprint } from './folder.js';
+import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 
 const view = document.getElementById('view');
 const so = document.getElementById('so');
@@ -60,7 +60,7 @@ const loadCard = (first) => `<div class="card"><h2>${first ? 'No figures yet' : 
 
 function wireLoad() {
   view.querySelector('#copy')?.addEventListener('click', () => download(`cash-flow-${today()}.json`, JSON.stringify(saved.data), 'application/json'));
-  startInFolder(view.querySelector('#file'), '.json', 'application/json', async (file) => putBack(await file.text(), view.querySelector('#fileMsg')));
+  startInFolder(view.querySelector('#file'), () => shared || Object.values(folders).find(Boolean), '.json', 'application/json', async (file) => putBack(await file.text(), view.querySelector('#fileMsg')));
 }
 function putBack(text, box) {
   const msg = t => { box.innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
@@ -69,11 +69,12 @@ function putBack(text, box) {
   if (no) return msg(`That file can't be used. ${no}`);
   return saveAndShow(d, box, 'Figures updated');
 }
-/** A file button that opens in the default folder when there is one, else the browser's usual picker. */
-function startInFolder(input, ext, mime, use) {
+/** A file button that opens in where(), a remembered folder, when there is one, else the browser's usual picker. */
+function startInFolder(input, where, ext, mime, use) {
   let plain = false;
   input.onchange = () => { const f = input.files[0]; input.value = ''; if (f) use(f); };
   input.onclick = async (e) => {
+    const folder = where();
     if (plain || !folder || typeof window.showOpenFilePicker !== 'function') { plain = false; return; }
     e.preventDefault();
     const f = await pickFile(folder, ext, mime);
@@ -81,45 +82,40 @@ function startInFolder(input, ext, mime, use) {
   };
 }
 
-// ---- the default folder ----
-const folderCard = () => `<div class="card" id="folderCard"><h2>Default folder</h2>
-  ${!canPick() ? '<p class="muted">This browser can\'t remember a folder. Open this page in Chrome or Edge on your computer to set one.</p>'
-    : folder ? `<p>Saved on this browser: <b>${esc(folder.name)}</b></p>
-      <p class="muted">New files are looked for here, and choosing a file starts here. Only files directly in this folder are read, not its subfolders, and nothing in it is ever changed.</p>
-      <div class="pf-row"><button id="changeF">Change folder</button><button id="forgetF">Forget it</button></div>`
-    : `<p class="muted">Choose the folder where you save your downloads, for example <b>Accounts</b> in iCloud Drive. This browser remembers it, so you only do this once.</p>
-      <div class="pf-row"><button class="primary" id="changeF">Choose folder</button></div>`}<div id="folderMsg" aria-live="polite"></div></div>`;
-function wireFolder() {
-  const box = view.querySelector('#folderMsg');
-  view.querySelector('#changeF')?.addEventListener('click', async () => {
-    try { const h = await pickFolder(folder); if (!h) return; folder = h; skipped = []; render(); toast(`${h.name} saved as your folder`); if (saved.data.version === 2) checkFolder(true); else offerStart(); }
-    catch { box.innerHTML = '<div class="msg bad">The folder wasn\'t saved. Please try again.</div>'; }
-  });
-  view.querySelector('#forgetF')?.addEventListener('click', async () => { await forgetFolder(); folder = null; render(); });
-}
-/** Before the starting file is loaded: offers it if it's in the folder. */
-async function offerStart() {
-  const box = view.querySelector('#folderMsg');
-  try {
-    if (!folder || !box || !await mayRead(folder, false)) return;
-    const f = (await filesIn(folder, '.json')).files.reverse().find(x => { try { const d = JSON.parse(x.text); return d.version === 2 && !why(d); } catch { return false; } });
-    if (!f) return;
-    box.innerHTML = `<div class="msg warn"><b>${esc(f.name)}</b> is in this folder. Load it to replace the figures shown here.<div class="pf-row"><button class="primary" id="startF">Load it</button></div></div>`;
-    box.querySelector('#startF').onclick = () => putBack(f.text, box);
-  } catch { /* the buttons still work */ }
+// ---- a folder for each account ----
+let folders = {};      // account id -> its remembered folder
+let shared = null;     // the one folder from before, for accounts without their own
+const folderFor = id => folders[id] || shared;
+const folderCard = (d) => `<div class="card" id="folderCard"><h2>Folders</h2>
+  ${!canPick() ? '<p class="muted">This browser can\'t remember folders. Open this page in Chrome or Edge on your computer to set them.</p>'
+    : `<p class="muted">Choose the folder where you save each account's CSV downloads. This browser remembers them, so you only do this once.</p>
+      ${d.accounts.map(a => { const h = folders[a.id]; return `<div class="pf-folder"><b>${esc(a.name)}</b><span class="${h ? '' : 'muted'}">${h ? esc(h.name) : shared ? `${esc(shared.name)} (the folder you chose before)` : 'No folder yet'}</span>
+        <span class="pf-row"><button${h ? '' : ' class="primary"'} data-pick="${esc(a.id)}" aria-label="${h ? 'Change' : 'Choose'} the ${esc(a.name)} folder">${h ? 'Change' : 'Choose folder'}</button>${h ? `<button data-forget="${esc(a.id)}" aria-label="Forget the ${esc(a.name)} folder">Forget</button>` : ''}</span></div>`; }).join('')}
+      <p class="muted small">Only CSV files directly in a folder are read, not its subfolders, and nothing in it is ever changed.</p>`}<div id="folderMsg" aria-live="polite"></div></div>`;
+function wireFolder(d) {
+  view.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', async () => {
+    const id = b.dataset.pick, a = d.accounts.find(x => x.id === id);
+    try {
+      const h = await pickFolder(slot(id), folderFor(id) || Object.values(folders).find(Boolean));
+      if (!h) return;
+      folders[id] = h; skipped = []; render(); toast(`${h.name} saved for ${a.name}`); checkFolder(false);
+    } catch { view.querySelector('#folderMsg').innerHTML = '<div class="msg bad">The folder wasn\'t saved. Please try again.</div>'; }
+  }));
+  view.querySelectorAll('[data-forget]').forEach(b => b.addEventListener('click', async () => {
+    await forgetFolder(slot(b.dataset.forget)); folders[b.dataset.forget] = null; render(); checkFolder(false);
+  }));
 }
 
 // ---- loading transactions ----
 const owes = a => a.kind === 'card';
-let folder = null;     // the remembered downloads folder, null when none
 let skipped = [];      // files left for now, until the page is refreshed
 function importCard(d) {
   return `<div class="card" id="load"><h2>Load transactions</h2>
-    ${folder ? `<p class="muted">Save your HSBC and Amex CSV downloads in <b>${esc(folder.name)}</b>, then check for new files.</p>
+    ${d.accounts.some(a => folderFor(a.id)) ? `<p class="muted">Save each account's CSV download in its folder, then check for new files. <a href="#folderCard" id="toFolder">Change the folders</a></p>
       <div class="pf-row"><button class="primary" id="checkF">Check for new files</button></div>`
-      : canPick() ? '<p class="muted">Set your default folder <a href="#folderCard" id="toFolder">at the bottom of the page</a> and new files are found for you, or choose each file here.</p>'
+      : canPick() ? '<p class="muted">Set a folder for each account <a href="#folderCard" id="toFolder">at the bottom of the page</a> and new files are found for you, or choose each file here.</p>'
       : '<p class="muted">Choose the CSV file you downloaded for each account. It\'s fine if it overlaps with what\'s already here.</p>'}<div id="found" aria-live="polite"></div>
-    <details${folder ? '' : ' open'}><summary>Choose a file yourself</summary>
+    <details${d.accounts.some(a => folderFor(a.id)) ? '' : ' open'}><summary>Choose a file yourself</summary>
     <div class="pf-accts">${d.accounts.map(a => `<div><b>${esc(a.name)}</b><span class="muted small">Up to ${esc(day(a.date))}</span>
       <label class="btn">Choose CSV<input type="file" class="hidden" data-acct="${esc(a.id)}" accept=".csv,text/csv"></label></div>`).join('')}</div></details>
     <div id="loadBox"></div></div>`;
@@ -166,33 +162,45 @@ async function openImport(d, id, files, after = () => {}) {
   };
 }
 
-/** Lists the folder's CSV files that haven't been loaded, each with the account it looks like. */
+/** Lists the CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
 async function checkFolder(ask) {
-  const el = view.querySelector('#found');
-  if (!el || !folder) return;
-  try {
-    if (!await mayRead(folder, ask)) { if (ask) el.innerHTML = '<div class="msg warn">The browser needs your permission to read that folder. Click the button again and choose Allow.</div>'; return; }
-    const d = saved.data, seen = new Set([...(d.seen || []), ...skipped]), files = [];
-    const got = await filesIn(folder, '.csv');
-    for (const f of got.files) { const mark = await fingerprint(f.text); if (!seen.has(mark)) { seen.add(mark); files.push({ ...f, mark, id: whichAccount(d, f.name, f.text) }); } }
-    const missed = got.missed.length ? `<div class="msg warn">Couldn't read ${got.missed.map(esc).join(', ')}. If it's still in iCloud, open it once in Finder so it downloads, then check again.</div>` : '';
-    if (!files.length) { el.innerHTML = missed || (ask ? `<p class="muted">No new CSV files directly in ${esc(folder.name)}.</p>` : ''); return; }
-    el.innerHTML = `${missed}<h3>${files.length} new file${files.length > 1 ? 's' : ''}</h3>${files.map((f, i) => `<div class="pf-row"><span>${esc(f.name)}</span><select data-file="${i}" aria-label="Account for ${esc(f.name)}"><option value="">Leave it for now</option>${d.accounts.map(a => `<option value="${esc(a.id)}"${a.id === f.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`).join('')}
-      <div class="pf-row"><button class="primary" id="loadF">Load</button></div>`;
-    el.querySelector('#loadF').onclick = () => {
-      el.querySelectorAll('[data-file]').forEach(s => { files[+s.dataset.file].id = s.value; });
-      skipped.push(...files.filter(f => !f.id).map(f => f.mark));
-      const next = d.accounts.find(a => files.some(f => f.id === a.id));
-      if (!next) { el.innerHTML = ''; return; }
-      openImport(d, next.id, files.filter(f => f.id === next.id), () => checkFolder(false));   // then the next account's
-    };
-  } catch (e) {
-    el.innerHTML = `<div class="msg bad">${e.name === 'NotFoundError' ? 'That folder has been moved or deleted. Choose it again under Default folder.' : 'The folder couldn\'t be read. Try again, or choose it again under Default folder.'}</div>`;
+  const el = view.querySelector('#found'), d = saved.data;
+  if (!el) return;
+  const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)])));
+  if (!groups.length) return;
+  const names = g => g.ids.map(id => d.accounts.find(a => a.id === id).name).join(' and ');
+  const seen = new Set([...(d.seen || []), ...skipped]), files = [], notes = []; let pdfs = 0;
+  for (const g of groups) {                                      // a problem with one folder doesn't stop the others
+    try {
+      if (!await mayRead(g.h, ask)) { if (ask) notes.push(`The browser needs your permission to read <b>${esc(g.h.name)}</b> (${esc(names(g))}). Click the button again and choose Allow.`); continue; }
+      const got = await filesIn(g.h, '.csv');
+      pdfs += got.pdfs;
+      for (const f of got.files) {
+        const mark = await fingerprint(f.text);
+        if (seen.has(mark)) continue;
+        seen.add(mark);
+        const guess = whichAccount(d, f.name, f.text);           // its own folder decides; a shared one goes by the contents
+        files.push({ ...f, mark, id: g.ids.length === 1 ? g.ids[0] : g.ids.includes(guess) ? guess : '', odd: g.ids.length === 1 && guess && guess !== g.ids[0] ? guess : '' });
+      }
+      if (got.missed.length) notes.push(`Couldn't read ${got.missed.map(esc).join(', ')}. If it's still in iCloud, open it once in Finder so it downloads, then check again.`);
+    } catch (e) { notes.push(`${e.name === 'NotFoundError' ? `<b>${esc(g.h.name)}</b> has been moved or deleted.` : `<b>${esc(g.h.name)}</b> couldn't be read.`} Choose the ${esc(names(g))} folder again at the bottom of the page.`); }
   }
+  for (const f of files) if (f.odd) notes.push(`<b>${esc(f.name)}</b> looks like ${esc(d.accounts.find(a => a.id === f.odd).name)}, not ${esc(d.accounts.find(a => a.id === f.id).name)}. Check it before you load it.`);
+  const missed = notes.map(n => `<div class="msg warn">${n}</div>`).join('');
+  if (!files.length) { el.innerHTML = missed || (ask ? `<p class="muted">No new CSV files.${pdfs ? ' There are PDF statements, but the page reads only CSV downloads.' : ''}</p>` : ''); return; }
+  el.innerHTML = `${missed}<h3>${files.length} new file${files.length > 1 ? 's' : ''}</h3>${files.map((f, i) => `<div class="pf-row"><span>${esc(f.name)}</span><select data-file="${i}" aria-label="Account for ${esc(f.name)}"><option value="">Leave it for now</option>${d.accounts.map(a => `<option value="${esc(a.id)}"${a.id === f.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`).join('')}
+    <div class="pf-row"><button class="primary" id="loadF">Load</button></div>`;
+  el.querySelector('#loadF').onclick = () => {
+    el.querySelectorAll('[data-file]').forEach(s => { files[+s.dataset.file].id = s.value; });
+    skipped.push(...files.filter(f => !f.id).map(f => f.mark));
+    const next = d.accounts.find(a => files.some(f => f.id === a.id));
+    if (!next) { el.innerHTML = ''; return; }
+    openImport(d, next.id, files.filter(f => f.id === next.id), () => checkFolder(false));   // then the next account's
+  };
 }
 
 function wireImport(d) {
-  view.querySelectorAll('[data-acct]').forEach(inp => startInFolder(inp, '.csv', 'text/csv', async f => openImport(d, inp.dataset.acct, [{ name: f.name, text: await f.text() }])));
+  view.querySelectorAll('[data-acct]').forEach(inp => startInFolder(inp, () => folderFor(inp.dataset.acct), '.csv', 'text/csv', async f => openImport(d, inp.dataset.acct, [{ name: f.name, text: await f.text() }])));
   view.querySelector('#checkF')?.addEventListener('click', () => { skipped = []; checkFolder(true); });
   view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });
 }
@@ -302,11 +310,10 @@ function render() {
     ${d.checks.length ? `<div class="card"><h2>Worth checking</h2>${table(d.checks, [['item', 'Entry'], ['what', 'What was found'], ['effect', 'What it changes']])}</div>` : ''}
     ${d.excluded.length ? `<div class="card"><h2>Accounts left out</h2>${table(d.excluded, [['account', 'Account'], ['balance', 'Last balance', 'n'], ['as_of', 'Statement date', 'd'], ['why', 'Why']])}</div>` : ''}
     ${v2 ? txCard(v2) : ''}
-    ${folderCard()}
+    ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;
   wireLoad();
-  wireFolder();
-  if (v2) { wireImport(v2); wirePlans(v2); }
+  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); }
   redraw = () => chart(view.querySelector('.pf-chart'), c);
   redraw();
 }
@@ -316,9 +323,10 @@ async function load() {
   if (error) { view.innerHTML = '<div class="card msg bad">The page couldn\'t load. Please refresh to try again.</div>'; return; }
   saved = data;
   if (!data || why(data.data)) { redraw = null; view.innerHTML = loadCard(true); wireLoad(); return; }
-  if (canPick()) folder = await savedFolder();
+  const v2 = saved.data.version === 2;
+  if (v2 && canPick()) { shared = await savedFolder(DEFAULT); for (const a of saved.data.accounts) folders[a.id] = await savedFolder(slot(a.id)); }
   render();
-  if (saved.data.version === 2) checkFolder(false); else offerStart();      // straight away when the browser still allows it
+  if (v2) checkFolder(false);      // straight away when the browser still allows it
 }
 
 async function start() {
