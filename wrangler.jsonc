@@ -4,6 +4,6 @@
   "compatibility_date": "2026-12-08",
   "observability": { "enabled": true },
   // Only the app goes live. Cloudflare's build command fills _site:
-  // mkdir -p _site && cp -r index.html privacy.html terms.html _headers app admin shared referee _site/
+  // mkdir -p _site && cp -r index.html privacy.html terms.html _headers _redirects app admin shared referee Personal _site/
   "assets": { "directory": "_site" }
 }
