@@ -27,7 +27,7 @@ const keptContacts = club => allRows(o => sb.from('child_contacts').select('chil
 
 /** auto: opened by the Chrome extension (#register-auto, extension/) instead of the bookmark: no opener window, messages
  *  come through the extension's own script on this page, and each of the franchisee's locations is read in turn. */
-export function listenForDobs(onDone, { auto = false } = {}) {
+export function listenForDobs(onDone, { auto = false, again: rereadLast = false } = {}) {
   const report = [];
   let done = false, run = null, queue = Promise.resolve();
   const box = () => document.getElementById('view');
@@ -50,7 +50,7 @@ export function listenForDobs(onDone, { auto = false } = {}) {
       allRows(o => sb.from('recon_orders').select('order_id,status,email', o).eq('site', club).order('order_id')),
       keptContacts(club),
     ]);
-    const live = liveLines(lines, orders), days = auto ? autoDays(live, have) : contactDays(live, have, e.data.day);
+    const live = liveLines(lines, orders), days = auto ? autoDays(live, have, undefined, rereadLast) : contactDays(live, have, e.data.day);
     if (!auto && !contactDays(live, have).length && !again(club, e.data.day)) return upToDate(e, club, live);
     run = { club, label: e.data.location, live, filled: 0, contacts: new Set(), unsure: 0, i: 0, n: auto ? days.length : days.length + 1 };
     draw();

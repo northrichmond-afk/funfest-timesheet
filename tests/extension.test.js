@@ -33,6 +33,8 @@ test('automatic load: the next club day every time, then days with new children'
   assert.deepEqual(autoDays(lines, all, '2026-12-28'), ['2026-12-29']);
   assert.deepEqual(autoDays(lines, all.slice(0, 2), '2026-12-28'), ['2026-12-29', '2027-02-15']);
   assert.deepEqual(autoDays(lines, all, '2027-01-05'), [], 'no club day within a week');
+  assert.deepEqual(autoDays(lines, all, '2027-01-05', true), ['2026-12-30'], 'Load now: the last club day again');
+  assert.deepEqual(autoDays(lines, all, '2026-12-28', true), ['2026-12-29']);
 });
 
 test('Setup shows how the last automatic load went', () => {
