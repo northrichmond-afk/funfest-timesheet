@@ -274,6 +274,12 @@ async function boot() {
     listenForDobs();
     return;
   }
+  if (location.hash === '#register-auto') {             // opened by the Chrome extension for the automatic register load
+    if (state.limited) return void window.postMessage({ ffx: 'to-ext', m: { type: 'ff-noadmin' } }, location.origin);
+    const { listenForDobs } = await import('./dobimport.js');
+    return listenForDobs(null, { auto: true });
+  }
+  if (!state.limited) import('./registerauto.js').then(m => m.sendSchedule(sb)).catch(() => {});   // the extension, if there is one, follows the order schedule
   if (location.hash === '#payments-import') {          // opened by the "PonchoPay Sync" bookmark on PonchoPay
     return listenForPonchoPay(() => go('payments'));
   }
