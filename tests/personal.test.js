@@ -411,6 +411,14 @@ test('new shares for a home\'s tenants start from a month; the ones before keep 
   assert.deepEqual([splitWrong([40, 60]), splitWrong([33.3, 66.7])], ['', '']); assert.match(splitWrong([40, 50]), /90%/); assert.match(splitWrong([NaN, 100]), /number/);
 });
 
+test('a planned payment put on a card goes once the card has it', () => {
+  const d = book(), card = d.accounts.find(a => a.kind === 'card'), p = { name: 'Cover', every: 'once', date: '2030-03-04', group: 'Tax', match: 'COVER CO', amount: -500, card: card.id, bought: '2030-01-28' };
+  Object.assign(d, { plans: [p], homes: undefined }); d.accounts[0].date = '2030-02-01';
+  const has = () => figures(d).forecast.some(x => x.item === 'Cover');
+  assert.equal(has(), true);
+  card.tx.push({ date: '2030-01-29', text: 'COVER CO TOWN', amount: -500 }); assert.equal(has(), false);
+});
+
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
   const d = book(); d.start = '2030-01-01';
   Object.assign(d.accounts[0], { date: '2030-04-10', balance: 500, tx: [['2030-01-20', 100], ['2030-02-28', 40], ['2030-03-31', -30], ['2030-04-01', 10]].map(([date, amount]) => ({ date, text: 'X', amount })) });

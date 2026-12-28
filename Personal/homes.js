@@ -1,5 +1,5 @@
 // A let home's shared bills (d.homes): each month's energy and water, split between its tenants. Pure; tested. Names are data, never here.
-// home: {name, energy: {name, match}, water: {name, match}, tenants: [{name, pct, match?}],
+// home: {name, energy: {name, match}, water: {name, match}, tenants: [{name, pct, match?, own?: true when the owner pays it}],
 //        months: [{month: 'YYYY-MM', energy?, water?, parts?: [{name, pct}] when the split was different then}]}
 // A month's energy is the bill that comes near its end (typed or read from the bill) and is taken from the bank the month after;
 // its water is that month's own payment. What isn't in the record is taken from the bank when it's there.
@@ -35,7 +35,7 @@ export function homeMonths(d, home) {
       const amount = share(row.total, p.pct), match = home.tenants.find(t => t.name === p.name)?.match;
       const t = row.ready && match ? bank.tx.find(t => !used.has(t) && t.date >= `${ym}-20` && t.date < `${next(ym, 2)}-01` && Math.abs(pence(t.amount) - pence(amount)) <= 1 && has(t, match)) : null;
       if (t) used.add(t);
-      return { name: p.name, pct: p.pct, amount, tracked: !!match, paid: t?.date || null };
+      return { name: p.name, pct: p.pct, amount, own: !!home.tenants.find(t => t.name === p.name)?.own, tracked: !!match, paid: t?.date || null };
     });
     out.push(row);
   }
@@ -53,7 +53,7 @@ export function homeAhead(d, home, until) {
       const year = r?.energy == null ? rows.get(next(ym, -12))?.energy ?? null : null, e = r?.energy ?? year ?? energy, w = r?.water ?? water;
       const total = (pence(e || 0) + pence(w || 0)) / 100, split = r?.parts || home.tenants;
       r = { month: ym, energy: e, water: w, energyFrom: r?.energyFrom || (year !== null ? 'last year' : 'latest'), waterFrom: r?.waterFrom || 'expected', total, ready: false,
-        parts: split.map(p => ({ name: p.name, pct: p.pct, amount: share(total, p.pct), tracked: !!home.tenants.find(t => t.name === p.name)?.match, paid: null })) };
+        parts: split.map(p => ({ name: p.name, pct: p.pct, amount: share(total, p.pct), own: !!home.tenants.find(t => t.name === p.name)?.own, tracked: !!home.tenants.find(t => t.name === p.name)?.match, paid: null })) };
     }
     if (r.energy !== null) energy = r.energy;
     if (r.water !== null) water = r.water;

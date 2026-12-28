@@ -343,7 +343,8 @@ const owner = (d, t) => d.plans.filter(p => p.every === 'month' && fits(p, t)).r
 const bank = d => d.accounts.find(a => a.kind === 'bank');
 const cards = d => d.accounts.filter(a => a.kind === 'card');
 const isOnce = (p, t) => p.every !== 'month' && fits(p, t) && Math.abs(p.amount - t.amount) <= Math.abs(p.amount) * .02 && Math.abs(T(t.date) - T(p.date)) <= 10 * DAY;
-const paidBy = (d, p) => bank(d).tx.filter(t => p.every === 'month' ? owner(d, t) === p : isOnce(p, t));
+// a planned payment put on a card ({card: its id, bought: the day}; date is when that card's bill is paid) is part of the card's bill once it's there
+const paidBy = (d, p) => p.card && p.every !== 'month' ? d.accounts.find(a => a.id === p.card)?.tx.filter(t => isOnce({ ...p, date: p.bought || p.date }, t)) || [] : bank(d).tx.filter(t => p.every === 'month' ? owner(d, t) === p : isOnce(p, t));
 const cardBill = (d, t) => t.amount < 0 && cards(d).some(c => c.match.split('|').map(key).some(m => key(t.text).includes(m)));
 
 export const LARGE = 1000;   // a single payment this big isn't treated as everyday spending
