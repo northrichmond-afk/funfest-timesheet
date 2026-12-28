@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -157,6 +157,7 @@ test('PDF statements: HSBC current, HSBC card and Amex are read, and must add up
   assert.deepEqual([a.issuer, a.date, a.from, a.close, a.tx.map(t => [t.date, t.amount])], ['amex', '2030-01-24', '2029-12-25', -26, [['2029-12-24', -30], ['2030-01-06', 50], ['2030-01-08', 4]]]);
   const c = readStatement(hsbcCardPdf());
   assert.deepEqual([c.issuer, c.date, c.close, c.tx.map(t => [t.date, t.text, t.amount])], ['hsbc-card', '2030-01-08', -7, [['2030-01-03', 'CAFE', -7], ['2030-01-04', 'DIRECT DEBIT PAYMENT - THANK YOU', 10]]]);
+  assert.equal(readStatement(bankPdf().map(i => i.s === '£1,000.00' ? { ...i, s: '£1,00 0.0 0' } : i)).open, 1000);          // odd spaces inside a number
   assert.match(readStatement(bankPdf().filter(i => i.s !== '1.00')).error, /add up/);            // a line missed
   assert.match(readStatement(bankPdf('1,860.00')).error, /add up/);                              // a day's balance is wrong
   assert.match(readStatement(page([1, [1, 1, 'Dear customer']])).error, /doesn't look like/);
@@ -241,4 +242,26 @@ test('regular payments are found in the statements: names kept, new wording foll
   assert.deepEqual(r.data.plans.map(p => [p.name, p.amount]).sort(), [['Gas', -41], ['Pay', 900], ['WATER', -136], ['WATER', -56]]);
   assert.equal(r.data.plans.find(p => p.name === 'Gas').match, 'GAS CO|GAS HOLDINGS');
   assert.deepEqual(r.by_hand.map(p => p.name), ['Allowance']);
+});
+
+test('a card known only from its CSV: the starting balance comes from the payments, when they agree', () => {
+  const tx = [['2030-01-10', 'SHOP', -100], ['2030-01-23', 'SHOP', -20], ['2030-01-24', 'POSTED LATER', -7], ['2030-02-08', 'PAYMENT RECEIVED - THANK YOU', 170], ['2030-02-12', 'SHOP', -30], ['2030-03-08', 'PAYMENT RECEIVED - THANK YOU', 37],
+    ['2030-03-15', 'SHOP', -60], ['2030-04-08', 'PAYMENT RECEIVED - THANK YOU', 60], ['2030-04-20', 'SHOP', -45], ['2030-04-26', 'SHOP', -5]].map(([date, text, amount]) => ({ date, text, amount }));
+  const d = book(), card = d.accounts[1], file = { tx, from: tx[0].date, to: tx.at(-1).date };
+  assert.deepEqual(openingOf(card, tx), { open: -50, agree: ['2030-01', '2030-02', '2030-03'] });    // January too: its cut-off was a day early
+  assert.equal(openingOf(card, tx.slice(0, 4)), null);                                              // one payment alone isn't proof
+  const bankSt = { issuer: 'bank', date: '2030-04-10', from: '2030-01-01', to: '2030-04-10', open: 0, close: 5, tx: [{ date: '2030-01-05', posted: '2030-01-05', text: 'X', amount: 5 }] };
+  const r = fromStatements(d, [{ id: 'b', st: bankSt }], '2030-01-01', '2030-04-28', [{ id: 'c', file }]), c = r.data.accounts[1], t = trail(c, '2030-01-01', '2030-04-28');
+  assert.deepEqual([r.missing, r.ask, wrong(r.data), c.balance, c.date, t.ok, t.months.every(m => m.csv)], [[], [], '', -50, '2030-04-26', true, true]);
+  const short = { ...file, tx: tx.slice(0, 4), to: '2030-02-08' };
+  assert.deepEqual(fromStatements(d, [{ id: 'b', st: bankSt }], '2030-01-01', '2030-04-28', [{ id: 'c', file: short }]).ask, ['c']);
+  const typed = fromStatements(d, [{ id: 'b', st: bankSt }], '2030-01-01', '2030-04-28', [{ id: 'c', file: short }], { c: -12 });
+  assert.deepEqual([typed.ask, typed.data.accounts[1].balance, typed.data.accounts[1].csv.open], [[], -12, -55]);
+  const later = fromStatements(d, [{ id: 'b', st: bankSt }], '2030-01-01', '2030-04-28', [{ id: 'b', file: { tx: [{ date: '2030-01-05', text: 'X CR', amount: 5 }, { date: '2030-04-12', text: 'Y', amount: -2 }], from: '2030-01-05', to: '2030-04-12' } }, { id: 'c', file }]).data.accounts[0];
+  assert.deepEqual([later.balance, later.date, later.tx.length], [3, '2030-04-12', 2]);              // a CSV carries on from the last statement
+});
+
+test('a card statement made since the bank was updated is billed at its own amount', () => {
+  const c = { cutDay: 24, payDay: 8, date: '2030-02-27', balance: -100, statement: { amount: 80, date: '2030-02-24' }, tx: [{ date: '2030-02-10', text: 'SHOP', amount: -80 }, { date: '2030-02-26', text: 'SHOP', amount: -20 }] };
+  assert.deepEqual(cardPlan(c, '2030-02-10', '2030-03-20').bills.map(b => [b.date, b.amount]), [['2030-03-08', -80]]);
 });

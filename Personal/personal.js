@@ -258,7 +258,7 @@ async function lookForFiles(ask) {
 const START = '2026-01-01';
 const monthName = (m, o = { month: 'short' }) => fmt(`${m}-01`, o);
 function statementsCard(d) {
-  if (!d.start) return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Build everything on this page from your PDF statements alone, starting on ${esc(day(START))}. You see the result before it's saved.</p>
+  if (!d.start) return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Build everything on this page from your statements alone (PDFs, or a CSV download), starting on ${esc(day(START))}. You see the result before it's saved.</p>
     <div class="pf-row"><button class="primary" id="rebuild">Build from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
   const rows = d.accounts.map(a => ({ a, t: trail(a, d.start, today()) })), months = rows.find(r => r.t)?.t.months || [];
   return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Balances come from these statements, starting on ${esc(day(d.start))}. Save a missing one in its folder and it's added when you next open this page.</p>
@@ -266,21 +266,27 @@ function statementsCard(d) {
     <div class="pf-row"><button id="rebuild">Build again from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
 }
 const trailTable = (rows, months) => `<div class="pf-scroll"><table class="pf-t"><thead><tr><th>Statement</th>${rows.map(({ a }) => `<th class="n">${esc(a.name)}</th>`).join('')}</tr></thead>
-  <tbody>${months.map((m, i) => `<tr><td>${esc(monthName(m.month, { month: 'long', year: 'numeric' }))}</td>${rows.map(({ t }) => { const x = t?.months[i]; return `<td class="n${x?.due ? ' pf-low' : ''}">${x?.st ? gbp(x.st.close) : x?.due ? 'Missing' : 'Not out yet'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  <tbody>${months.map((m, i) => `<tr><td>${esc(monthName(m.month, { month: 'long', year: 'numeric' }))}</td>${rows.map(({ t }) => { const x = t?.months[i]; return `<td class="n${x?.due ? ' pf-low' : ''}">${x?.st ? gbp(x.st.close) : x?.csv ? 'In CSV' : x?.due ? 'Missing' : 'Not out yet'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 function trailText({ a, t }) {
   if (!t) return `<p class="small"><b>${esc(a.name)}:</b> no statements yet.</p>`;
+  if (t.csv) return `<p class="small"><b>${esc(a.name)}</b> (from its CSV): ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${!t.ok ? 'That\'s not quite what the transactions add up to; the balance typed in is the one used.' : t.agree ? `The starting balance was worked out from the payments that cleared your ${esc(t.agree.map(m => monthName(m, { month: 'long' })).join(', ').replace(/, ([^,]*)$/, ' and $1'))} statements, which all agree.` : 'The starting balance was worked back from the balance you typed.'}</p>`;
   const gap = t.gaps.filter(g => g.change !== null);
   return `<p class="small"><b>${esc(a.name)}:</b> ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out${gap.length ? `, and ${gbp(t.change)} over the days with no statement (${gap.map(g => `${esc(day(g.from))} to ${esc(day(g.to))}`).join(', ')})` : ''}, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${t.ok ? 'That matches the statement.' : '<span class="pf-low">That doesn\'t match the statement.</span>'}</p>`;
 }
-/** Every statement in the accounts' folders since the start day: {list: [{id, st, mark}], notes: [html]}. */
+/** Every statement in the accounts' folders and CSV file since the start day: {list: [{id, st, mark}], csvs: [{id, file, mark}], notes: [html]}. */
 async function allStatements(d) {
   await lookInside(d, true);
-  const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)]))), list = [], notes = [], got = new Set();
+  const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)]))), list = [], csvs = [], notes = [], got = new Set();
   if (!groups.length) notes.push('Choose your main folder at the bottom of the page first.');
   for (const g of groups) try {
     if (!await mayRead(g.h, true)) { notes.push(`The browser needs your permission to read <b>${esc(g.h.name)}</b>. Click the button again and choose Allow.`); continue; }
     const { files, missed } = await filesIn(g.h, Date.parse(START));
     if (missed.length) notes.push(`Couldn't read ${missed.map(esc).join(', ')}. If it's still in iCloud, open it once in Finder so it downloads, then try again.`);
+    for (const f of files.filter(x => !x.bytes)) {
+      const id = g.ids.length === 1 ? g.ids[0] : whichAccount(d, f.name, f.text), a = d.accounts.find(x => x.id === id), file = a ? readFor(a, f.text) : { error: 'It isn\'t clear which account it\'s for.' };
+      if (file.error) notes.push(`<b>${esc(f.name)}</b> in ${esc(g.h.name)} was left out. ${esc(file.error)}`);
+      else if (file.to >= START) csvs.push({ id, file, mark: await fingerprint(f.text) });
+    }
     for (const f of files.filter(x => x.bytes)) {
       const st = await readPdf(f.bytes), id = accountOf(d, st.issuer);
       if (st.date && st.date < START) continue;
@@ -289,20 +295,27 @@ async function allStatements(d) {
       got.add(`${id}|${st.date}`); list.push({ id, st, mark: await fingerprint(f.bytes) });
     }
   } catch { notes.push(`<b>${esc(g.h.name)}</b> couldn't be read. Choose it again at the bottom of the page.`); }
-  return { list, notes };
+  return { list, csvs, notes };
 }
-async function rebuild(d) {
+async function rebuild(d, typed = {}) {
   const box = view.querySelector('#stBox'), btn = view.querySelector('#rebuild');
   btn.disabled = true; box.innerHTML = '<p class="muted">Reading your statements…</p>';
-  const { list, notes } = await allStatements(d);
+  const { list, csvs, notes } = await allStatements(d);
   btn.disabled = false;
   const warn = notes.map(n => `<div class="msg warn">${n}</div>`).join('');
-  if (!list.length) { box.innerHTML = `${warn}<div class="msg warn">No statements since ${esc(day(START))} were found.</div>`; return; }
-  const r = fromStatements(d, list, START, today());
-  if (r.missing.length) { box.innerHTML = `${warn}<div class="msg bad">There's no statement for ${esc(r.missing.join(' or '))}. Add at least the latest one, then try again.</div>`; return; }
+  if (!list.length && !csvs.length) { box.innerHTML = `${warn}<div class="msg warn">No statements since ${esc(day(START))} were found.</div>`; return; }
+  const r = fromStatements(d, list, START, today(), csvs, typed);
+  if (r.missing.length) { box.innerHTML = `${warn}<div class="msg bad">There's no statement for ${esc(r.missing.join(' or '))}. Add at least the latest one, or a CSV, then try again.</div>`; return; }
+  if (r.ask.length) {                                             // a CSV on its own, with nothing to work the balance out from
+    const who = r.ask.map(id => d.accounts.find(a => a.id === id));
+    box.innerHTML = `${warn}<form class="pf-form"><p>A CSV file has no balance in it, so type what the bank shows now.</p><div class="pf-fields">${who.map(a => `<label>${owes(a) ? `Owed on ${esc(a.name)} (£)` : `${esc(a.name)} balance (£)`}<input name="${esc(a.id)}" type="number" step="0.01" required></label>`).join('')}</div><div class="pf-row"><button class="primary">Continue</button></div></form>`;
+    const f = box.querySelector('form');
+    f.onsubmit = (e) => { e.preventDefault(); rebuild(d, Object.fromEntries(who.map(a => [a.id, owes(a) ? -f.elements[a.id].value : +f.elements[a.id].value]))); };
+    return;
+  }
   const rows = r.data.accounts.map(a => ({ a, t: trail(a, START, today()) })), when = p => p.every === 'month' ? `${nth(p.day)} of the month` : day(p.date);
   const tick = (p, i, k, on, more) => `<label class="pf-tick"><input type="checkbox" name="${k}" value="${i}"${on ? ' checked' : ''}><span>${esc(p.name)}, ${esc(when(p))}${more}</span><span>${gbp(p.amount)}</span></label>`;
-  box.innerHTML = `${warn}<form class="pf-form"><h3>${list.length} statements, ${r.data.accounts.reduce((n, a) => n + a.tx.length, 0)} transactions</h3>
+  box.innerHTML = `${warn}<form class="pf-form"><h3>${list.length} statement${list.length === 1 ? '' : 's'}${csvs.length ? ` and ${csvs.length} CSV file${csvs.length > 1 ? 's' : ''}` : ''}, ${r.data.accounts.reduce((n, a) => n + a.tx.length, 0)} transactions</h3>
     ${trailTable(rows, rows[0].t.months)}${rows.map(trailText).join('')}
     <h3>Regular payments found in them</h3><p class="muted small">Untick any that have stopped.</p>${r.regular.map((p, i) => tick(p, i, 'reg', !p.late, p.late ? ` (last on ${esc(day(p.last))})` : '')).join('')}
     ${r.by_hand.length ? `<h3>Not in any statement</h3><p class="muted small">These are still to come, so only you know about them. Untick any you don't want in the forecast.</p>${r.by_hand.map((p, i) => tick(p, i, 'hand', true, '')).join('')}` : ''}
@@ -314,7 +327,7 @@ async function rebuild(d) {
     e.preventDefault();
     const on = k => [...box.querySelectorAll(`[name=${k}]:checked`)].map(x => +x.value), n = structuredClone(r.data);
     n.plans = [...on('reg').map(i => r.data.plans[i]), ...on('hand').map(i => r.by_hand[i])];
-    n.seen = [...new Set(list.map(f => f.mark))].slice(-200);
+    n.seen = [...new Set([...list, ...csvs].map(f => f.mark))].slice(-200);
     const no = why(n), msg = box.querySelector('#stMsg');
     if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; }
     justLoaded = []; skipped = [];

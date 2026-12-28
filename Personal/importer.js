@@ -160,27 +160,76 @@ export function regulars(d, statements) {
   for (const l of lanes.values()) for (const x of l) take(x);
   return out.sort((x, y) => x.day - y.day);
 }
-/** New data made only from statements, from the start day on. list: [{id, st}]. Balances, transactions and regular payments
- *  all come from them. by_hand: payments on the list now that no statement can show. missing: accounts with none. */
-export function fromStatements(d, list, start, today) {
+/** What was owed on a card the day before its CSV starts. The card company takes each statement's whole balance some days
+ *  after making it, so every payment gives an answer; only one that two or more months agree on to the penny is used.
+ *  {open, agree: [month]} (open negative when owed), or null. */
+export function openingOf(card, tx) {
+  const votes = new Map(), pays = tx.filter(t => t.amount > 0 && isPayment(t));
+  for (let m = tx[0].date.slice(0, 7); m <= tx.at(-1).date.slice(0, 7); m = nextMonth(m)) for (let e = -2; e <= 2; e++) {
+    const cut = add(monthDay(m, card.cutDay), e);
+    if (cut < tx[0].date) continue;
+    const net = r2(tx.filter(t => t.date <= cut).reduce((a, t) => a + t.amount, 0));
+    for (const p of pays) if (p.date >= add(cut, 5) && p.date <= add(cut, 22)) { const o = r2(-p.amount - net); if (!votes.has(o)) votes.set(o, new Set()); votes.get(o).add(m); }
+  }
+  const best = [...votes].sort((a, b) => b[1].size - a[1].size);
+  return best[0]?.[1].size >= 2 && best[0][1].size > (best[1]?.[1].size || 0) ? { open: best[0][0], agree: [...best[0][1]] } : null;
+}
+/** The account with its CSV files added after its statements: transactions, and the balance they make. typed: what the
+ *  bank shows now, when there's no other way to know. False when it's needed. */
+function addCsvs(a, files, start, typed) {
+  const last = a.statements.at(-1);
+  for (const f of [...files].sort((x, y) => x.to < y.to ? -1 : 1)) {
+    const tx = f.tx.filter(t => t.date >= start);
+    if (tx.length) a.tx = mergeInto(a, { ...f, tx, from: tx[0].date });
+  }
+  const own = a.tx.filter(t => !t.st), to = own.at(-1)?.date;
+  if (!own.length) return true;
+  a.csv = { from: own[0].date, to };
+  const sum = l => l.reduce((x, t) => x + t.amount, 0);
+  if (last) {                                                    // on from the last statement, when no days are missing in between
+    const after = own.filter(t => t.date > (a.kind === 'card' ? add(last.date, -5) : last.date));   // a purchase can be processed later
+    const joined = files.some(f => f.from <= add(last.date, 4) && f.to > last.date);
+    if (to > last.date && typed !== undefined) { a.balance = r2(typed); a.date = to; } else if (to > last.date && joined) { a.balance = r2(last.close + sum(after)); a.date = to; }
+    return true;
+  }
+  const o = typed !== undefined ? { open: r2(typed - sum(own)) } : a.kind === 'card' ? openingOf(a, own) : null;
+  if (!o) return false;
+  Object.assign(a.csv, o); a.balance = r2(o.open + sum(own)); a.date = to;
+  return true;
+}
+/** New data made only from statements, from the start day on. list: [{id, st}], csvs: [{id, file}], typed: {id: balance}. Balances, transactions and regular payments
+ *  all come from them. by_hand: payments on the list now that no statement can show. missing: accounts with none. ask: accounts whose balance must be typed. */
+export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
   const used = list.filter(f => f.st.date >= start).sort((x, y) => x.st.date < y.st.date ? -1 : 1);
   let n = { version: 2, start, accounts: d.accounts.map(({ id, name, kind, cutDay, payDay, match, yearly }) => ({ id, name, kind, ...(kind === 'card' ? { cutDay, payDay, match, ...(yearly ? { yearly } : {}) } : {}), balance: 0, date: add(start, -1), tx: [], statements: [] })),
     plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}) };
   for (const f of used) n = addStatement(n, f.id, f.st, today);
+  const ask = [];
+  for (const a of n.accounts) {
+    const files = csvs.filter(c => c.id === a.id).map(c => c.file);
+    if (files.length && !addCsvs(a, files, start, typed[a.id])) ask.push(a.id);
+    const was = d.accounts.find(x => x.id === a.id).statement;                                    // its last statement's amount, already known
+    if (a.kind === 'card' && !a.statement && was && was.date >= start && was.date <= a.date) a.statement = was;
+  }
   const reg = regulars({ ...n, plans: d.plans }, used.map(f => f.st)), names = new Set(reg.map(p => p.name));
   n.plans = reg.map(({ last, late, ...p }) => p);
-  return { data: n, regular: reg, by_hand: d.plans.filter(p => !names.has(p.name) && (p.fixed || (p.every !== 'month' && p.date > today))), missing: n.accounts.filter(a => !a.statements.length).map(a => a.name) };
+  return { data: n, regular: reg, by_hand: d.plans.filter(p => !names.has(p.name) && (p.fixed || (p.every !== 'month' && p.date > today))), missing: n.accounts.filter(a => !a.statements.length && !a.csv).map(a => a.name), ask };
 }
 /** How an account's balance comes from its statements: {open, from, ins, outs, close, to, ok, gaps: [{from, to}], months: [{month, st}]}. */
 export function trail(a, start, today) {
-  const l = a.statements || [], gaps = [], months = [];
-  if (!l.length) return null;
+  const l = a.statements || [], gaps = [], months = [], inCsv = m => !!a.csv && m >= a.csv.from.slice(0, 7) && m <= (l.length ? a.csv.to : a.date).slice(0, 7);
+  if (!l.length) {
+    if (a.csv?.open === undefined) return null;
+    for (let m = start.slice(0, 7); m <= today.slice(0, 7); m = nextMonth(m)) months.push({ month: m, csv: inCsv(m), due: m < a.csv.from.slice(0, 7) });
+    const s = f => r2(a.tx.filter(f).reduce((x, t) => x + t.amount, 0)), ins = s(t => t.amount > 0), outs = s(t => t.amount < 0);
+    return { csv: true, agree: a.csv.agree, open: a.csv.open, from: a.csv.from, ins, outs, change: 0, close: a.balance, to: a.date, ok: r2(a.csv.open + ins + outs) === a.balance, gaps, months };
+  }
   l.forEach((s, i) => { if (i && l[i - 1].close !== s.open) gaps.push({ from: add(l[i - 1].date, 1), to: add(s.from, -1), change: r2(s.open - l[i - 1].close) }); });
   if (l[0].from > add(start, 20)) gaps.unshift({ from: start, to: add(l[0].from, -1), change: null });
   const cut = +l.at(-1).date.slice(8);
   for (let m = start.slice(0, 7); m <= today.slice(0, 7); m = nextMonth(m)) {
     const st = l.find(s => s.date.slice(0, 7) === m);
-    months.push({ month: m, st, due: !st && add(monthDay(m, cut), 5) < today });
+    months.push({ month: m, st, csv: !st && inCsv(m), due: !st && !inCsv(m) && add(monthDay(m, cut), 5) < today });
   }
   const tx = a.tx.filter(t => t.st), sum = f => r2(tx.filter(f).reduce((x, t) => x + t.amount, 0)), ins = sum(t => t.amount > 0), outs = sum(t => t.amount < 0);
   const change = r2(gaps.reduce((x, g) => x + (g.change || 0), 0));
@@ -313,7 +362,7 @@ export function cardPlan(c, asOf, until) {
   const cut = ym => monthDay(ym, c.cutDay), pays = ym => working(monthDay(c.payDay > c.cutDay ? ym : nextMonth(ym), c.payDay));
   let ym = ref.slice(0, 7); if (cut(ym) > ref) ym = nextMonth(ym, -1);             // the last statement made
   const end = cut(ym), start = cut(nextMonth(ym, -1)), first = c.tx[0]?.date || end;
-  const typed = c.statement && Math.abs(T(c.statement.date) - T(end)) <= 12 * DAY ? c.statement.amount : null;
+  const known = d => c.statement && Math.abs(T(c.statement.date) - T(d)) <= 12 * DAY ? c.statement.amount : null, typed = known(end);
   const yearly = (c.yearly || []).map(key), once = t => yearly.some(y => key(t.text).includes(y));
   const cycle = c.tx.filter(t => t.date > start && t.date <= end && !isPayment(t)), from = first > add(start, 1) ? add(first, -1) : start;
   const sum = l => -l.reduce((a, t) => a + t.amount, 0);
@@ -322,9 +371,14 @@ export function cardPlan(c, asOf, until) {
   const owed0 = -c.balance, bills = [];
   const billed = typed ?? Math.max(0, owed0 - sum(c.tx.filter(t => t.date > end)));  // what was owed when the statement was made
   let left = owed0, at = c.date > ref ? c.date : ref;                              // the card can also be newer than the bank
-  const since = c.tx.filter(t => t.date > ref && isPayment(t)).reduce((a, t) => a + t.amount, 0);   // paid, but not yet seen in the bank
+  const since = c.tx.some(t => t.date > ref && isPayment(t) && t.amount >= billed * .95) ? billed : 0;   // paid, but not yet seen in the bank
   if (pays(ym) > ref && billed > 0) { bills.push({ date: pays(ym), amount: -r2(billed), basis: 'Last statement' }); left -= Math.max(0, billed - since); }
   for (let m = nextMonth(ym); pays(m) <= until; m = nextMonth(m)) {
+    if (cut(m) <= c.date) {                                                         // made since the bank was last updated, so it's already known
+      const made = known(cut(m)) ?? Math.max(0, owed0 - sum(c.tx.filter(t => t.date > cut(m))));
+      if (made > 0) bills.push({ date: pays(m), amount: -r2(made), basis: 'Last statement' });
+      left = owed0 - made; continue;
+    }
     const owed = left + rate * Math.max(0, T(cut(m)) - T(at)) / DAY; at = cut(m) > at ? cut(m) : at;
     if (owed > 0) { bills.push({ date: pays(m), amount: -r2(owed), basis: 'Last statement\'s spending rate' }); left = 0; } else left = owed;
   }
