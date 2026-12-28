@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -279,4 +279,24 @@ test('a CSV loads by itself when no days are missing before it', () => {
   const late = addCsv(m, 'b', file([['2030-02-01', 'GAS CO', -41], ['2030-02-01', 'CAFE', -2], ['2030-02-01', 'LATE', -10]]));   // the same day, more payments
   assert.equal(late.accounts[0].balance, 1806);
   assert.equal(addCsv(setBalances(m, { b: 1500 }, '2030-02-03'), 'b', file([['2030-02-01', 'LATE', -10], ['2030-02-04', 'CAFE', -1]])).accounts[0].balance, 1499);   // a typed balance is kept, and carried on from
+});
+
+test('payments ahead: one can be changed, moved, removed and put back without touching the rest', () => {
+  const d = book(); d.accounts[0].date = '2030-01-10'; d.plans[1].match = 'GAS CO';
+  const gas = x => figures(x).forecast.filter(r => r.item === 'Gas').map(r => [r.date, r.amount]), all = gas(d), feb = figures(d).forecast.find(r => r.item === 'Gas');
+  assert.deepEqual([all.length, feb.key, feb.kind, d.plans[feb.plan].name], [3, 'Gas|2030-02-01', 'month', 'Gas']);
+  const moved = changeAhead(d, feb.key, { date: '2030-02-20', amount: -55 });
+  assert.deepEqual(gas(moved).sort(), [['2030-02-20', -55], ...all.slice(1)].sort());
+  assert.equal(figures(moved).forecast.find(r => r.date === '2030-02-20' && r.item === 'Gas').key, feb.key);      // so it can be changed again or undone
+  moved.accounts[0].date = '2030-02-10';                                                                          // past its usual day, not yet its new one
+  assert.ok(gas(moved).some(r => r[0] === '2030-02-20' && r[1] === -55));
+  const gone = changeAhead(d, feb.key, { skip: true, was: { item: 'Gas', date: feb.date, amount: feb.amount } });
+  assert.deepEqual([gas(gone), wrong(gone)], [all.slice(1), '']);
+  assert.deepEqual(changeAhead(gone, feb.key, null), d);
+  assert.ok(wrong(changeAhead(d, feb.key, { date: 'soon', amount: 1 })));
+  const card = figures({ ...d, accounts: [d.accounts[0], { ...d.accounts[1], tx: [{ date: '2030-01-02', text: 'SHOP', amount: -200 }] }] }).forecast.find(r => r.kind === 'bill');
+  assert.match(card.key, /^Card bill\|2030-0\d-\d\d$/);
+  const spent = structuredClone(d); spent.accounts[0].tx.push({ date: '2030-01-08', text: 'CAFE', amount: -30 });
+  assert.ok(figures(spent).forecast.some(r => r.kind === 'week'));
+  assert.ok(!figures({ ...spent, noAllowance: true }).forecast.some(r => r.kind === 'week'));
 });

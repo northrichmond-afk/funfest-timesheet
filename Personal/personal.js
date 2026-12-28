@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -381,39 +381,82 @@ function plansCard(d) {
     <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr><th>Payment</th><th>When</th><th class="n">Amount</th><th></th></tr></thead><tbody>
     ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div></div>`;
 }
-function wirePlans(d) {
-  const box = view.querySelector('#planBox'), sug = suggestions(d);
-  const open = (p, i) => {
-    const m = p.every === 'month', opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
-    box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a payment' : 'Edit payment'}</h3><div class="pf-fields">
-      <label>Name<input name="name" required maxlength="80" value="${esc(p.name || '')}"></label>
-      <label>Money<select name="dir">${opt('-', 'Out', !(p.amount > 0))}${opt('+', 'In', p.amount > 0)}</select></label>
-      <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"></label>
-      <label>How often<select name="every">${opt('month', 'Every month', m)}${opt('once', 'Once', !m)}</select></label>
-      <label data-for="month">Day of the month<input name="day" type="number" min="1" max="31" value="${p.day || ''}"></label>
-      <label data-for="once">Date<input name="date" type="date" value="${esc(p.date || '')}"></label>
-      <label>Type<select name="group">${[...new Set([...GROUPS, ...(p.group ? [p.group] : [])])].map(g => opt(g, g, g === p.group)).join('')}</select></label>
-      <label>Words the bank uses for it<input name="match" maxlength="120" value="${esc(p.match || '')}"></label></div>
-      <p class="muted small">Copy a few words from the bank's description, so the page can tell when it's been paid.</p>
-      <div class="pf-row"><button class="primary">Save</button><button type="button" id="pNo">Cancel</button>${i === null ? '' : '<button type="button" class="danger" id="pDel">Remove</button>'}</div><div id="pMsg"></div></form>`;
-    const f = box.querySelector('form'), msg = box.querySelector('#pMsg');
-    const swap = () => box.querySelectorAll('[data-for]').forEach(l => { const on = l.dataset.for === f.every.value; l.classList.toggle('hidden', !on); l.querySelector('input').required = on; });
-    f.every.onchange = swap; swap(); f.name.focus();
-    box.scrollIntoView({ block: 'nearest' });
-    const put = (fn, done) => { const n = structuredClone(saved.data); fn(n); const no = why(n); if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, msg, done); };
-    box.querySelector('#pNo').onclick = () => { box.innerHTML = ''; };
-    box.querySelector('#pDel')?.addEventListener('click', () => put(n => n.plans.splice(i, 1), 'Payment removed'));
-    f.onsubmit = ev => {
-      ev.preventDefault();
-      const month = f.every.value === 'month', q = { ...p, name: f.elements.name.value.trim(), group: f.group.value, every: f.every.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100, match: f.match.value.trim() };
-      if (month) { q.day = +f.day.value; delete q.date; } else { q.date = f.date.value; delete q.day; delete q.from; delete q.until; }
-      put(n => { if (i === null) n.plans.push(q); else n.plans[i] = q; }, 'Payment saved');
-    };
+/** The form for a payment on the list, drawn in box. i: its place on the list, null for a new one. */
+function planForm(d, p, i, box) {
+  const tomorrow = dayAfter(d.accounts.find(a => a.kind === 'bank').date);
+  const m = p.every === 'month', opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
+  box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a payment' : 'Edit payment'}</h3><div class="pf-fields">
+    <label>Name<input name="name" required maxlength="80" value="${esc(p.name || '')}"></label>
+    <label>Money<select name="dir">${opt('-', 'Out', !(p.amount > 0))}${opt('+', 'In', p.amount > 0)}</select></label>
+    <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"></label>
+    <label>How often<select name="every">${opt('month', 'Every month', m)}${opt('once', 'Once', !m)}</select></label>
+    <label data-for="month">Day of the month<input name="day" type="number" min="1" max="31" value="${p.day || ''}"></label>
+    <label data-for="once">Date<input name="date" type="date" min="${esc(tomorrow)}" value="${esc(p.date || '')}"></label>
+    <label>Type<select name="group">${[...new Set([...GROUPS, ...(p.group ? [p.group] : [])])].map(g => opt(g, g, g === p.group)).join('')}</select></label>
+    <label>Words the bank uses for it<input name="match" maxlength="120" value="${esc(p.match || '')}"></label></div>
+    <p class="muted small">Copy a few words from the bank's description, so the page can tell when it's been paid.</p>
+    <div class="pf-row"><button class="primary">Save</button><button type="button" id="pNo">Cancel</button>${i === null ? '' : '<button type="button" class="danger" id="pDel">Remove</button>'}</div><div id="pMsg"></div></form>`;
+  const f = box.querySelector('form'), msg = box.querySelector('#pMsg');
+  const swap = () => box.querySelectorAll('[data-for]').forEach(l => { const on = l.dataset.for === f.every.value; l.classList.toggle('hidden', !on); l.querySelector('input').required = on; l.querySelector('input').disabled = !on; });
+  f.every.onchange = swap; swap(); f.name.focus();
+  box.scrollIntoView({ block: 'nearest' });
+  const put = (fn, done) => { const n = structuredClone(saved.data); fn(n); const no = why(n); if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, msg, done); };
+  box.querySelector('#pNo').onclick = () => { box.innerHTML = ''; };
+  box.querySelector('#pDel')?.addEventListener('click', () => put(n => n.plans.splice(i, 1), 'Payment removed'));
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const month = f.every.value === 'month', q = { ...p, name: f.elements.name.value.trim(), group: f.group.value, every: f.every.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100, match: f.match.value.trim() };
+    if (month) { q.day = +f.day.value; delete q.date; } else { q.date = f.date.value; delete q.day; delete q.from; delete q.until; }
+    put(n => { if (i === null) n.plans.push({ ...q, mine: true }); else n.plans[i] = q; }, 'Payment saved');
   };
+}
+function wirePlans(d) {
+  const box = view.querySelector('#planBox'), sug = suggestions(d), open = (p, i) => planForm(d, p, i, box);
   view.querySelector('#newPlan').onclick = () => open({ every: 'month' }, null);
   view.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => open(d.plans[+b.dataset.edit], +b.dataset.edit); });
   view.querySelectorAll('[data-sug]').forEach(b => { b.onclick = () => { const s = sug[+b.dataset.sug]; open({ every: 'month', name: s.text, amount: s.amount, day: s.day, match: s.text, group: s.amount > 0 ? 'Other regular income' : GROUPS[0] }, null); }; });
   view.querySelectorAll('[data-ign]').forEach(b => { b.onclick = () => { const n = structuredClone(saved.data); n.ignored = [...(n.ignored || []), key(sug[+b.dataset.ign].text)]; saveAndShow(n, box, 'Ignored'); }; });
+}
+// ---- payments ahead: each one can be changed or removed by itself ----
+const dayAfter = s => new Date(Date.parse(s) + 864e5).toISOString().slice(0, 10);
+const COLS = [['date', 'Date', 'd'], ['item', 'Item'], ['amount', 'Amount', 'm'], ['balance', 'Balance', 'n'], ['basis', 'Based on']];
+function aheadCard(d, rows) {
+  if (!d) return `<div class="card"><h2>Payments ahead</h2>${table(rows, COLS, true)}</div>`;
+  const gone = (d.changes || []).filter(c => c.skip && c.was?.date > d.accounts.find(a => a.kind === 'bank').date);
+  return `<div class="card" id="ahead"><h2>Payments ahead</h2><div class="pf-row"><button id="addAhead">Add a payment</button></div><div id="aheadBox"></div>
+    <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr>${COLS.map(([, h, t]) => `<th${t === 'n' || t === 'm' ? ' class="n"' : ''}>${h}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${rows.map((r, i) => `<tr>${COLS.map(([k, , t]) => cell(r[k], t)).join('')}<td class="d"><button class="pf-mini" data-aedit="${i}" aria-label="Edit ${esc(r.item)}, ${esc(day(r.date))}">Edit</button> <button class="pf-mini" data-adel="${i}" aria-label="Delete ${esc(r.item)}, ${esc(day(r.date))}">Delete</button></td></tr>`).join('')}</tbody></table></div>
+    ${gone.length || d.noAllowance ? `<details><summary>Deleted (${gone.length + (d.noAllowance ? 1 : 0)})</summary>${gone.map(c => `<div class="pf-row"><span>${esc(c.was.item)}, ${esc(day(c.was.date))}: ${gbp(c.was.amount)}</span><button data-back="${esc(c.key)}">Put back</button></div>`).join('')}${d.noAllowance ? '<div class="pf-row"><span>One-off transfers, every week</span><button id="weekOn">Put back</button></div>' : ''}</details>` : ''}</div>`;
+}
+function wireAhead(d, rows) {
+  const box = view.querySelector('#aheadBox'), clear = () => { box.innerHTML = ''; };
+  const save = (n, done) => { const no = why(n), el = box.querySelector('#aMsg') || box; if (no) { el.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; } saveAndShow(n, el, done); };
+  const edited = fn => { const n = structuredClone(saved.data); fn(n); return n; };
+  const show = html => { box.innerHTML = html; box.querySelector('#aNo').onclick = clear; box.scrollIntoView({ block: 'nearest' }); };
+  view.querySelector('#addAhead').onclick = () => planForm(d, { every: 'once' }, null, box);
+  view.querySelectorAll('[data-aedit]').forEach(b => { b.onclick = () => {
+    const r = rows[+b.dataset.aedit];
+    if (r.kind === 'once') return planForm(d, d.plans[r.plan], r.plan, box);
+    show(`<form class="pf-form"><h3>${esc(r.item)}, ${esc(day(r.date))}</h3><div class="pf-fields">
+      <label>Money<select name="dir"><option value="-"${r.amount < 0 ? ' selected' : ''}>Out</option><option value="+"${r.amount > 0 ? ' selected' : ''}>In</option></select></label>
+      <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${Math.abs(r.amount)}"></label>
+      <label>Date<input name="date" type="date" required min="${esc(dayAfter(d.accounts.find(a => a.kind === 'bank').date))}" value="${esc(r.date)}"></label></div>
+      <p class="muted small">This changes only this one.</p>
+      <div class="pf-row"><button class="primary">Save</button>${r.kind === 'month' ? '<button type="button" id="aAll">Change every month instead</button>' : ''}${r.changed ? '<button type="button" id="aUndo">Undo my change</button>' : ''}<button type="button" id="aNo">Cancel</button></div><div id="aMsg"></div></form>`);
+    const f = box.querySelector('form'); f.amount.focus();
+    box.querySelector('#aAll')?.addEventListener('click', () => planForm(d, d.plans[r.plan], r.plan, box));
+    box.querySelector('#aUndo')?.addEventListener('click', () => save(changeAhead(saved.data, r.key, null), 'Change undone'));
+    f.onsubmit = (e) => { e.preventDefault(); save(changeAhead(saved.data, r.key, { date: f.date.value, amount: Math.round((f.dir.value === '-' ? -1 : 1) * f.amount.value * 100) / 100 }), 'Payment changed'); };
+  }; });
+  view.querySelectorAll('[data-adel]').forEach(b => { b.onclick = () => {
+    const r = rows[+b.dataset.adel], many = { month: 'Delete every month', week: 'Delete every week' }[r.kind];
+    show(`<div class="pf-form"><h3>Delete ${esc(r.item)}, ${esc(day(r.date))}?</h3><p class="muted small">It only leaves this forecast. The payment itself isn't cancelled.</p>
+      <div class="pf-row"><button class="danger" id="aOne">${many ? 'Delete only this one' : 'Delete'}</button>${many ? `<button class="danger" id="aMany">${many}</button>` : ''}<button id="aNo">Cancel</button></div><div id="aMsg"></div></div>`);
+    box.querySelector('#aOne').onclick = () => save(r.kind === 'once' ? edited(n => n.plans.splice(r.plan, 1)) : changeAhead(saved.data, r.key, { skip: true, was: { item: r.item, date: r.date, amount: r.amount } }), 'Payment deleted');
+    box.querySelector('#aMany')?.addEventListener('click', () => save(edited(n => { if (r.kind === 'week') n.noAllowance = true; else n.plans.splice(r.plan, 1); }), 'Payments deleted'));
+  }; });
+  view.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => save(changeAhead(saved.data, b.dataset.back, null), 'Payment put back'); });
+  view.querySelector('#weekOn')?.addEventListener('click', () => save(edited(n => { delete n.noAllowance; }), 'Payments put back'));
 }
 const txCard = d => `<div class="card"><h2>Transactions</h2>${d.accounts.map(a => `<details><summary>${esc(a.name)} (${a.tx.length})</summary>${table([...a.tx].reverse().slice(0, 150), [['date', 'Date', 'd'], ['text', 'Description'], ['amount', 'Amount', 'm']], true)}${a.tx.length > 150 ? '<p class="muted small">The newest 150 are shown.</p>' : ''}</details>`).join('')}</div>`;
 
@@ -456,6 +499,7 @@ function render() {
   const row = saved, v2 = row.data.version === 2 ? row.data : null, d = v2 ? figures(v2) : row.data, c = cashflow(d), top = c.spending[0]?.spent || 1;
   const newest = d.balances.map(b => b.as_of).sort().at(-1), old = d.balances.filter(b => Date.parse(newest) - Date.parse(b.as_of) > 7 * 864e5);
   const months = c.months.map(m => ({ ...m, month: fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }) }));
+  const at = view.querySelector('#ahead .pf-tall')?.scrollTop || 0;      // where the list was scrolled to
   view.innerHTML = `<div class="pf-head"><h1>Cash flow</h1>
     <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} was last updated on ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
     <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div></div>
@@ -468,7 +512,7 @@ function render() {
     <div class="pf-two"><div class="card"><h2>Month by month</h2><p class="muted small">The first month covers only the days after ${day(c.position.asOf)}.</p>
       ${table(months, [['month', 'Month'], ['moneyIn', 'In', 'm'], ['moneyOut', 'Out', 'm'], ['bank', 'Bank at end', 'n'], ['net', 'After cards', 'n']])}</div>
       <div class="card"><h2>Where the past month's money went</h2>${c.spending.map(s => `<div class="pf-bar"><span>${esc(s.group)}</span><span>${gbp(s.spent)}</span><div style="max-width:${(100 * s.spent / top).toFixed(1)}%"></div></div>`).join('')}</div></div>
-    <div class="card"><h2>Payments ahead</h2>${table(c.upcoming, [['date', 'Date', 'd'], ['item', 'Item'], ['amount', 'Amount', 'm'], ['balance', 'Balance', 'n'], ['basis', 'Based on']], true)}</div>
+    ${aheadCard(v2, c.upcoming)}
     ${v2 ? plansCard(v2) : ''}
     ${d.checks.length ? `<div class="card"><h2>Worth checking</h2>${table(d.checks, [['item', 'Entry'], ['what', 'What was found'], ['effect', 'What it changes']])}</div>` : ''}
     ${d.excluded.length ? `<div class="card"><h2>Accounts left out</h2>${table(d.excluded, [['account', 'Account'], ['balance', 'Last balance', 'n'], ['as_of', 'Statement date', 'd'], ['why', 'Why']])}</div>` : ''}
@@ -477,7 +521,7 @@ function render() {
     ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;
   wireLoad();
-  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); }
+  if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); view.querySelector('#ahead .pf-tall').scrollTop = at; }
   redraw = () => chart(view.querySelector('.pf-chart'), c);
   redraw();
 }
