@@ -584,6 +584,10 @@ async function tabRota() {
   const { data: roomRows } = await sb.from('venue_rooms').select('day,classrooms').eq('site_id', rotaSite).gte('day', week[0]).lte('day', week[6]);
   const roomsOf = d => { const r = (roomRows || []).find(x => x.day === d); return r ? +r.classrooms : 1; };
   const locked = d => (locks || []).some(l => d >= l.period_start && d <= l.period_end);
+  // each age group's key person per day (migration 100), for clubs that use the Register
+  const keysOn = !!club && feat('children');
+  const { data: keyRows } = keysOn ? await sb.from('key_people_plan').select('day,age_group,staff_id,staff_name').eq('club', club).gte('day', week[0]).lte('day', week[6]) : { data: [] };
+  const keyOf = (d, g) => (keyRows || []).find(r => r.day === d && r.age_group === g);
   // children booked per day in the two age groups, and the staff they need at the ratios in Setup › Staff rules
   setAgeGroups(org.details?.ageGroups, { '3-4': state.settings.ratio_3_4, '5-7': state.settings.ratio_5_7, '8-12': state.settings.ratio_8_12 });
   const kids = club ? childrenByGroup(await liveLines(sb, club, days).catch(() => [])) : {};
@@ -637,6 +641,8 @@ async function tabRota() {
                 ${dis ? '' : `<button type="button" class="small daybtn"></button>`}</div></td>`;
             }).join('')}</tr>`;
         }).join('')}
+        ${keysOn ? AGE_GROUPS.map(g => `<tr class="rota-keys"><td title="The key person for children aged ${esc(g)}: shown on the Register and in the staff app (Ofsted). Change it for one child on the Register › 👤 Key people.">👤 Key person ${esc(g)}<br><button type="button" class="small keyall" data-g="${esc(g)}" title="Use the first one chosen on the other days they're working">Copy across</button></td>
+          ${days.map(d => `<td><select class="keyp" data-day="${d}" data-g="${esc(g)}" aria-label="Key person ${esc(g)}, ${esc(dayLabel(d))}" ${locked(d) ? 'disabled' : ''}>${keyOf(d, g) ? `<option value="${esc(keyOf(d, g).staff_id || 'gone')}" selected>${esc(keyOf(d, g).staff_name)}</option>` : ''}</select></td>`).join('')}</tr>`).join('') : ''}
         <tr class="rota-rooms"><td title="Classrooms used at ${esc(siteName(rotaSite))} that day (for the P&amp;L rent: classrooms × rent per day). 1 unless changed.">🏫 Classrooms</td>
           ${days.map(d => `<td><input type="number" class="rooms" data-day="${d}" min="0" max="50" step="0.5" value="${roomsOf(d)}" ${locked(d) ? 'disabled' : ''} style="width:4.5rem"></td>`).join('')}</tr>
       </table></div>
@@ -659,7 +665,18 @@ async function tabRota() {
   const byId = new Map(people.map(p => [p.id, p]));
   const rowHasTimes = tr => [...tr.querySelectorAll('.cell input')].some(i => i.value);
   // staff on the rota for each session, from the times in the grid (updates as they're typed)
-  const updateCover = () => view.querySelectorAll('[data-cover]').forEach(td => {
+  // 👤 Key people: the staff with times that day, plus the one chosen (marked when they're no longer working that day)
+  const keySels = d => [...view.querySelectorAll(`.keyp[data-day="${d}"]`)];
+  const setKey = (sel, id, name) => { if (id && ![...sel.options].some(o => o.value === id)) sel.add(new Option(name || byId.get(id)?.name || '', id)); sel.value = id || ''; };
+  const updateKeys = () => { if (!keysOn) return; days.forEach(d => {
+    const on = gridShifts(d).map(x => byId.get(x.staff_id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+    keySels(d).forEach(sel => {
+      const v = sel.value, name = (sel.selectedOptions[0]?.text || '').replace(/ \(not on this day\)$/, ''), off = !!v && !on.some(p => p.id === v);
+      sel.replaceChildren(new Option('–', ''), ...on.map(p => new Option(p.name, p.id)), ...(off ? [new Option(`${name} (not on this day)`, v)] : []));
+      sel.value = v; sel.classList.toggle('bad', off && !sel.disabled);
+    });
+  }); };
+  const updateCover = () => { updateKeys(); view.querySelectorAll('[data-cover]').forEach(td => {
     const [d, sess] = td.dataset.cover.split('|');
     const n = [...view.querySelectorAll(`tr[data-staff]:not([hidden]) .cell[data-day="${d}"]`)].filter(c => {
       const st = c.querySelector('.s').value, en = c.querySelector('.e').value;
@@ -668,7 +685,7 @@ async function tabRota() {
     td.textContent = n;
     td.classList.toggle('bad', n < +td.dataset.need);
     td.classList.toggle('ok', n >= +td.dataset.need && +td.dataset.need > 0);
-  });
+  }); };
   // ✕ on a day takes the person off that day only; ＋ puts the day back with the default hours (Setup › Staff rules)
   const dayState = c => {
     const on = !!(c.querySelector('.s').value || c.querySelector('.e').value);
@@ -733,14 +750,24 @@ async function tabRota() {
   $('clear').onclick = () => { view.querySelectorAll('tr[data-staff]:not([hidden]) .cell input:not(:disabled)').forEach(i => i.value = ''); updateCover(); allDayStates(); };
   // ── Copy a rota day into one or more days of this week (this venue) ──
   // Days in this week are read from the grid (so unsaved changes count); other days from the saved rota.
-  const gridShifts = d => [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {
+  function gridShifts(d) { return [...view.querySelectorAll(`.cell[data-day="${d}"]`)].map(c => {
     const s = c.querySelector('.s').value, e = c.querySelector('.e').value;
     return s && e ? { staff_id: c.closest('tr').dataset.staff, expected_start: s, expected_end: e,
       unpaid_break_mins: +c.closest('tr').querySelector('.brk').value || 0 } : null;
-  }).filter(Boolean);
+  }).filter(Boolean); }
+  // a day's key people [{ age_group, staff_id, staff_name }]: from the grid for days on screen, else as saved
+  const gridKeys = d => keySels(d).filter(x => x.value && x.value !== 'gone' && !x.classList.contains('bad')).map(x => ({ age_group: x.dataset.g, staff_id: x.value, staff_name: x.selectedOptions[0].text }));
+  const keysFor = async d => { if (!keysOn) return []; if (days.includes(d)) return gridKeys(d);
+    const { data } = await sb.from('key_people_plan').select('age_group,staff_id,staff_name').eq('club', club).eq('day', d); return (data || []).filter(k => k.staff_id && AGE_GROUPS.includes(k.age_group)); };
+  view.querySelectorAll('.keyall').forEach(b => b.onclick = () => {
+    const sels = [...view.querySelectorAll('.keyp')].filter(x => x.dataset.g === b.dataset.g), from = sels.find(x => x.value && x.value !== 'gone' && !x.classList.contains('bad'));
+    if (!from) return toast('Choose the key person for one day first.');
+    let n = 0; sels.forEach(x => { if (!x.disabled && !x.value && [...x.options].some(o => o.value === from.value)) { x.value = from.value; n++; } });
+    toast(n ? `Copied to ${n} more day${n === 1 ? '' : 's'}. Press Save rota.` : 'No other empty days they’re working.');
+  });
   const openTargets = days.filter(d => !locked(d));
   // Copy shifts straight into the saved rota for a day that isn't on screen (replaces this venue's shifts that day)
-  const copyIntoSaved = async (t, shifts) => {
+  const copyIntoSaved = async (t, shifts, keys = []) => {
     if (locked(t)) return { error: 'that day is in a locked pay period' };
     const { data: existing, error } = await sb.from('planned_shifts').select('id,staff_id,site_id').eq('shift_date', t);
     if (error) return { error: error.message };
@@ -757,6 +784,8 @@ async function tabRota() {
     const del = here.filter(p => !keep.has(p.staff_id)).map(p => p.id);
     if (rows.length) { const { error: e } = await sb.from('planned_shifts').upsert(rows, { onConflict: 'staff_id,shift_date' }); if (e) return { error: e.message }; }
     if (del.length) { const { error: e } = await sb.from('planned_shifts').delete().in('id', del); if (e) return { error: e.message }; }
+    const kp = keys.filter(k => keep.has(k.staff_id)).map(k => ({ ...k, club, day: t }));
+    if (kp.length) { const { error: e } = await sb.from('key_people_plan').upsert(kp, { onConflict: 'org_id,club,day,age_group' }); if (e) return { error: e.message }; }
     return { copied: rows.length, missing: missingHere.length };
   };
   const copyDialog = async (preset) => {
@@ -828,13 +857,13 @@ async function tabRota() {
           if (e2) return toast(e2.message);
           shifts = data || [];
         }
-        plan.push({ t, from, shifts });
+        plan.push({ t, from, shifts, keys: await keysFor(from) });
       }
       let copied = 0, missing = 0, none = 0, savedDays = 0;
-      for (const { t, from, shifts } of plan) {
+      for (const { t, from, shifts, keys } of plan) {
         if (!from) { none++; continue; }
         if (!week.includes(t)) {           // another week: save straight to the rota
-          const r = await copyIntoSaved(t, shifts);
+          const r = await copyIntoSaved(t, shifts, keys);
           if (r.error) return toast(`Couldn't save ${dayLabel(t)}: ${r.error}`);
           copied += r.copied; missing += r.missing; savedDays++;
           continue;
@@ -848,6 +877,7 @@ async function tabRota() {
           c.closest('tr').querySelector('.brk').value = p.unpaid_break_mins;
           copied++;
         }
+        for (const k of keys || []) { const sel = keySels(t).find(x => x.dataset.g === k.age_group && !x.disabled); if (sel && gridShifts(t).some(x => x.staff_id === k.staff_id)) setKey(sel, k.staff_id, k.staff_name); }
       }
       const done = plan.length - none, onScreen = done - savedDays;
       toast(`Copied ${copied} shift${copied === 1 ? '' : 's'} into ${done} day${done === 1 ? '' : 's'}`
@@ -884,7 +914,17 @@ async function tabRota() {
       const rooms = [...view.querySelectorAll('.rooms:not(:disabled)')].map(i => ({ site_id: rotaSite, day: i.dataset.day, classrooms: Math.max(0, +i.value || 0) }))
         .filter(r => r.classrooms !== 1 || (roomRows || []).some(x => x.day === r.day));
       if (rooms.length) { const { error: re } = await sb.from('venue_rooms').upsert(rooms, { onConflict: 'org_id,site_id,day' }); if (re && !/venue_rooms|schema cache/i.test(re.message)) check(re); }
-      toast(`Rota saved (${upserts.length} shifts)`);
+      // key people: a day's choice is saved, changed or taken off; someone no longer working that day isn't kept
+      let keysOff = 0; const keySave = [], keyDel = [];
+      view.querySelectorAll('.keyp:not(:disabled)').forEach(x => {
+        const d = x.dataset.day, g = x.dataset.g, was = keyOf(d, g), off = x.classList.contains('bad');
+        if (off) keysOff++;
+        if (x.value && !off) { if (was?.staff_id !== x.value || was.staff_name !== x.selectedOptions[0].text) keySave.push({ club, day: d, age_group: g, staff_id: x.value, staff_name: x.selectedOptions[0].text, updated_at: new Date().toISOString() }); }
+        else if (was) keyDel.push([d, g]);
+      });
+      if (keySave.length) check((await sb.from('key_people_plan').upsert(keySave, { onConflict: 'org_id,club,day,age_group' })).error);
+      for (const [d, g] of keyDel) check((await sb.from('key_people_plan').delete().eq('club', club).eq('day', d).eq('age_group', g)).error);
+      toast(`Rota saved (${upserts.length} shifts)${keysOff ? `. ${keysOff} key ${keysOff === 1 ? 'person' : 'people'} taken off: not working that day` : ''}`, keysOff ? 6000 : undefined);
       tabRota();
     } catch { ev.target.disabled = false; }
   };

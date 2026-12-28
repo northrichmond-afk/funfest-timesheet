@@ -61,6 +61,9 @@ export function callPatch(r = {}, { who, outcome, note, absent, by, at = new Dat
   return patch;
 }
 
+/** A child's key person: their own on the register, else the rota's for their age group (migration 100; planned: { id, name }). */
+export const keyPersonOf = (r, planned) => (r?.key_person ? { id: r.key_person_id || '', name: r.key_person } : planned ? { ...planned, rota: true } : null);
+
 /** Key people to start with: the one saved, else the child's last one when they're at the club that day.
  *  last: [{ child_key, key_person_id }] newest day first; staff: [{ id, name }] at the club. → Map(key → { id, name, suggested }) */
 export function keyPeople(kids = [], att = {}, last = [], staff = []) {
@@ -90,13 +93,13 @@ const first = s => String(s || '').trim().split(/\n/)[0].slice(0, 120);
 /**
  * The register's rows for the PDF, by surname. blank: the paper backup (contacts, empty boxes), else what was recorded.
  * details: Map(key → child_details); contacts: Map(key → child_contacts row); outs(r): the trips out as text;
- * sendNote(k): the child's SEND need.
+ * sendNote(k): the child's SEND need; planned(k): the rota's key person for their age group.
  */
-export function registerRows(kids = [], att = {}, { blank = false, details = new Map(), contacts = new Map(), outs = () => [], sendNote = () => '' } = {}) {
+export function registerRows(kids = [], att = {}, { blank = false, details = new Map(), contacts = new Map(), outs = () => [], sendNote = () => '', planned = () => null } = {}) {
   return [...kids].sort((a, b) => surname(a.name).localeCompare(surname(b.name))).map((k, i) => {
     const r = att[k.key] || {}, d = details.get(k.key) || {};
     const needs = [first(d.medical_notes) && `Medical: ${first(d.medical_notes)}`, (first(d.send_notes) || first(sendNote(k))) && `SEND: ${first(d.send_notes) || first(sendNote(k))}`].filter(Boolean);
-    const base = [String(i + 1), [k.name, ...(blank ? needs : [])].join('\n'), [k.ageGroup, SESSION[k.session] || ''].filter(Boolean).join('\n'), r.key_person || (blank ? '' : 'Not recorded')];
+    const base = [String(i + 1), [k.name, ...(blank ? needs : [])].join('\n'), [k.ageGroup, SESSION[k.session] || ''].filter(Boolean).join('\n'), keyPersonOf(r, planned(k))?.name || (blank ? '' : 'Not recorded')];
     if (blank) {
       const c = arr(contacts.get(k.key)?.contacts), list = c.length ? c : [{ name: k.parent?.name, phone: k.parent?.phone }];
       return [...base, list.map(x => [x.name, x.relationship && `(${x.relationship})`, x.phone].filter(Boolean).join(' ')).filter(Boolean).join('\n'), '', '', '', ''];

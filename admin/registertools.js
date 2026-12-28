@@ -2,7 +2,7 @@
 // who hasn't arrived, 👤 Key people, 🖨 Print register, and putting a wrong arrival / leaving time right.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { CALL_OUTCOMES, ABSENT_OUTCOMES, callText, callPatch, keyPeople, registerRows, registerPdf } from '../shared/register.js';
+import { CALL_OUTCOMES, ABSENT_OUTCOMES, callText, callPatch, keyPeople, keyPersonOf, registerRows, registerPdf } from '../shared/register.js';
 import { outsText } from '../shared/checkin.js';
 import { CLUBS, loadJsPDF } from './invoice.js';
 
@@ -63,7 +63,7 @@ async function staffChoices(club, onDay) {
 }
 
 /** 👤 Key people: a member of staff for each child booked that day, by age group or one by one. */
-export async function keyPeopleDialog(ctx, { club, day, kids, att, onDay }, done) {
+export async function keyPeopleDialog(ctx, { club, day, kids, att, onDay, planned = () => null }, done) {
   const dlg = ctx.dlg;
   dlg.innerHTML = '<p class="muted">Loading…</p>'; dlg.showModal();
   let choices, last = [];
@@ -74,7 +74,8 @@ export async function keyPeopleDialog(ctx, { club, day, kids, att, onDay }, done
     choices = c; last = l.data || [];
   } catch (e) { dlg.innerHTML = `<div class="msg bad">${esc(e.message)}</div><form method="dialog"><button>Close</button></form>`; return; }
   const now = keyPeople(kids, att, last, choices.here), names = new Map([...choices.here, ...choices.others].map(s => [s.id, s.name]));
-  const opts = sel => `<option value="">Not chosen</option>${sel && !names.has(sel.id) ? `<option value="keep" selected>${esc(sel.name)}</option>` : ''}
+  for (const k of kids) if (planned(k) && !att[k.key]?.key_person) now.set(k.key, null);   // the rota's comes before the last visit's
+  const opts = (sel, rota) => `<option value="">${rota ? `From the rota: ${esc(rota.name)}` : 'Not chosen'}</option>${sel && !names.has(sel.id) ? `<option value="keep" selected>${esc(sel.name)}</option>` : ''}
     ${choices.here.length ? `<optgroup label="At the club that day">${choices.here.map(s => `<option value="${s.id}" ${sel?.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>` : ''}
     ${choices.others.length ? `<optgroup label="Other staff">${choices.others.map(s => `<option value="${s.id}" ${sel?.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>` : ''}`;
   const groups = [...new Set(kids.map(k => k.ageGroup || 'No age group'))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
@@ -82,11 +83,11 @@ export async function keyPeopleDialog(ctx, { club, day, kids, att, onDay }, done
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
   dlg.innerHTML = `<form class="stack" id="keyForm" style="min-width:min(560px,100%)">
     <h2>👤 Key people: ${esc(longDay(day))}</h2>
-    <p class="small muted" style="margin:0">Ofsted asks for each child’s key person on the daily register. Pick one for a whole age group, then change any child who has someone else.${choices.here.length ? '' : ' Nobody is on the rota for this day yet, so all active staff are listed.'}</p>
+    <p class="small muted" style="margin:0">Ofsted asks for each child’s key person on the daily register. Pick one for a whole age group, then change any child who has someone else. You can also choose them ahead of time on the Rota.${choices.here.length ? '' : ' Nobody is on the rota for this day yet, so all active staff are listed.'}</p>
     ${suggested ? `<p class="msg info small" style="margin:0">${suggested} filled in from the child’s last visit. Check them, then Save.</p>` : ''}
     ${groups.map((g, i) => { const list = kids.filter(k => (k.ageGroup || 'No age group') === g).sort((a, b) => a.name.localeCompare(b.name)); return `<div class="card" style="padding:.7rem .9rem">
       <label><b>${esc(g)}</b> (${list.length})<select data-kpg="${i}"><option value="">Set everyone in this group to…</option>${opts(null).replace('<option value="">Not chosen</option>', '')}</select></label>
-      <table class="small" style="margin-top:.4rem">${list.map(k => `<tr><td>${esc(k.name)}</td><td style="width:55%"><select data-kp="${esc(k.key)}" data-in="${i}" aria-label="Key person for ${esc(k.name)}">${opts(now.get(k.key))}</select></td></tr>`).join('')}</table></div>`; }).join('')}
+      <table class="small" style="margin-top:.4rem">${list.map(k => `<tr><td>${esc(k.name)}</td><td style="width:55%"><select data-kp="${esc(k.key)}" data-in="${i}" aria-label="Key person for ${esc(k.name)}">${opts(now.get(k.key), planned(k))}</select></td></tr>`).join('')}</table></div>`; }).join('')}
     <div class="msgs"></div>
     <div class="row" style="position:sticky;bottom:0;background:#fff;padding:.6rem 0"><button class="primary">Save</button><button type="button" id="keyX">Cancel</button></div></form>`;
   dlg.querySelector('#keyX').onclick = () => dlg.close();
@@ -106,8 +107,8 @@ export async function keyPeopleDialog(ctx, { club, day, kids, att, onDay }, done
 }
 
 /** 🖨 Print register: filled in (e.g. for an inspector) or blank, the paper backup with contacts. */
-export function printDialog(ctx, { club, day, kids, att, details, sendNote, onDay }) {
-  const dlg = ctx.dlg, none = kids.filter(k => !att[k.key]?.key_person).length;
+export function printDialog(ctx, { club, day, kids, att, details, sendNote, onDay, planned = () => null }) {
+  const dlg = ctx.dlg, none = kids.filter(k => !keyPersonOf(att[k.key], planned(k))).length;
   dlg.innerHTML = `<div class="stack" style="min-width:min(480px,100%)">
     <h2>🖨 Print register: ${esc(longDay(day))}</h2>
     ${none ? `<p class="msg warn small">${none} of ${kids.length} children have no key person yet: choose them first with 👤 Key people.</p>` : ''}
@@ -125,7 +126,7 @@ export function printDialog(ctx, { club, day, kids, att, details, sendNote, onDa
         blank ? sb.from('child_contacts').select('child_key,contacts').eq('club', club).in('child_key', kids.map(k => k.key)) : { data: [] }]);
       if (cc.error) throw new Error(cc.error.message);
       const c = CLUBS[club] || {};
-      const rows = registerRows(kids, att, { blank, details, sendNote, outs: outsText, contacts: new Map((cc.data || []).map(x => [x.child_key, x])) });
+      const rows = registerRows(kids, att, { blank, details, sendNote, planned, outs: outsText, contacts: new Map((cc.data || []).map(x => [x.child_key, x])) });
       const doc = registerPdf(JsPDF, rows, { blank, club: c.name || club, ofsted: c.ofsted, company: c.company, day: longDay(day), staff: staff.map(s => s.name),
         printed: new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) });
       doc.save(`${blank ? 'Paper register' : 'Register'} ${String(c.name || club).replace(/[^\p{L}\d ._-]/gu, ' ')} ${day}.pdf`);

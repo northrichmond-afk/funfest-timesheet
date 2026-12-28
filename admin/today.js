@@ -7,14 +7,14 @@ import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
-import { childrenOnDay } from '../shared/bookings.js';
+import { childrenOnDay, ageGroup } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
 import { CLUBS, loadJsPDF, imageData } from './invoice.js';
 import { loadSendRequests, sendNameLink, bindSendButtons, forChild } from './send.js';
 import { scanDialog, codeDialog, emailCodes } from './checkin.js';
 import { familyDialog } from '../shared/familydialog.js';
 import { notArrivedBySession, attendanceGroups, outPatch, backPatch, outsText, bookingSiblings, COMMENT_DEFAULT, addComment, commentsBlock } from '../shared/checkin.js';
-import { alertTimes, followUps, nextAlertIn, callText, fixText } from '../shared/register.js';
+import { alertTimes, followUps, nextAlertIn, callText, fixText, keyPersonOf } from '../shared/register.js';
 import { callDialog, keyPeopleDialog, printDialog, fixTimeForm } from './registertools.js';
 import { outDialog } from '../shared/outdialog.js';
 import { medicineInBlock, wireMedicineIn, readMedicineIn, medicineDue, medicineOutBlock, medicineOutOk, hasMedical, medicineKids } from '../shared/medicine.js';
@@ -496,12 +496,14 @@ export async function attendancePane(box, ctx, force = false) {
   const body = box.querySelector('#rgBody');
   let kids, att;
   try {
-    let cds;
-    [kids, { data: att }, { data: cds }] = await Promise.all([
+    let cds, plan;
+    [kids, { data: att }, { data: cds }, { data: plan }] = await Promise.all([
       bookedChildren(reg.club, reg.day, force),
       sb.from('attendance').select('*').eq('club', reg.club).eq('day', reg.day),
       sb.from('child_details').select('child_key,child_name,date_of_birth,medical_notes,send_notes,medical_source,send_source').eq('club', reg.club),
+      sb.from('key_people_plan').select('age_group,staff_id,staff_name').eq('club', reg.club).eq('day', reg.day),
     ]);
+    reg.keyPlan = new Map((plan || []).map(p => [p.age_group, { id: p.staff_id || '', name: p.staff_name }]));   // chosen on the rota (migration 100)
     reg.details = new Map((cds || []).map(c => [c.child_key, c]));   // children's DOB / medical / SEND notes (migration 074)
   } catch (e) { body.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; return; }
   // opening on a day with no bookings: show the next day that has some
@@ -532,7 +534,8 @@ export async function attendancePane(box, ctx, force = false) {
   const sessions = `<span class="small" style="font-weight:normal"> · Morning (AM): <b>${inAM}</b> · Afternoon (PM): <b>${inPM}</b></span>`;
   // Not arrived by the alert time, or absent with no reason known (migration 099, shared/register.js)
   const times = alertTimes(org.details), chase = followUps(kids, A, reg.day, times), chaseKeys = new Set([...chase.late, ...chase.noReason].map(k => k.key));
-  const noKey = kids.filter(k => !A[k.key]?.key_person).length;
+  const planned = k => reg.keyPlan?.get(ageGroup(k.ageGroup)) || null;
+  const noKey = kids.filter(k => !keyPersonOf(A[k.key], planned(k))).length;
   const chaseRow = (k, why) => { const calls = A[k.key]?.absence_calls || []; return `<li><b>${esc(k.name)}</b> <span class="small">${esc(why)}${calls.length ? ` · ${esc(callText(calls[calls.length - 1]))}` : ''}</span> <button type="button" class="small" data-call="${esc(k.key)}">📞 Follow up</button></li>`; };
   const chaseBox = chaseKeys.size ? `<div class="msg warn chase"><b>⏰ Follow up: ${chaseKeys.size} ${chaseKeys.size === 1 ? 'child' : 'children'}</b>
     <ul>${chase.late.map(k => chaseRow(k, reg.day < isoDay() ? 'never marked arrived or absent' : `not arrived (due by ${k.session === 'PM' ? times.pm : times.am})`)).join('')}${chase.noReason.map(k => chaseRow(k, 'absent, no reason yet')).join('')}</ul></div>` : '';
@@ -562,7 +565,7 @@ export async function attendancePane(box, ctx, force = false) {
       <div class="table-wrap"><table>
         <tr><th>Child</th><th>Age group</th><th>Activities</th><th>Arrived</th><th>Checkout</th><th></th></tr>
         ${list.map(k => { const r = A[k.key] || {}, sr = sendFor(k), med = hasMedical(reg.details, k); return `<tr data-name="${esc(k.name.toLowerCase())}"${sr ? ' class="needs"' : med ? ' class="medical"' : ''}>
-          <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}${r.key_person ? `<div class="small muted">👤 ${esc(r.key_person)}</div>` : ''}</td>
+          <td>${sendNameLink(sr, k.name)}${healthPills(reg.details?.get(k.key), k.key)}${k.socialWorker ? ' <span class="pill warn">social worker</span>' : ''}${g !== 'PM' && sessionOf[k.session] ? ` <span class="pill${k.session === 'All day' ? ' info' : ''}">${sessionOf[k.session]}</span>` : ''}${keyPersonOf(r, planned(k)) ? `<div class="small muted">👤 ${esc(keyPersonOf(r, planned(k)).name)}</div>` : ''}</td>
           <td class="small">${esc(k.ageGroup)}</td>
           <td class="small">${k.activities.map(esc).join('<br>')}</td>
           <td>${r.arrived_at ? `<button class="small" data-unarr="${esc(k.key)}">✅ ${hm(r.arrived_at)}${r.arrival_signature ? ' ✍️' : ''}${r.dropped_off_by ? `<div class="muted">${esc(r.dropped_off_by)}</div>` : ''}</button>${fixText(r, 'arrived') ? `<div class="small muted">✏ ${esc(fixText(r, 'arrived'))}</div>` : ''}${outsText(r).filter((_, i, a) => !r.out_at || i < a.length - 1).map(t => `<div class="small muted">↔ ${esc(t)}</div>`).join('')}${r.medicine_in_at ? `<div class="small">${r.medicine_returned_at ? `<span class="muted">💊 ${esc(r.medicine)} · given back</span>` : `<span class="pill med" title="Handed in at drop-off: give it back at collection">💊 ${esc(r.medicine)}</span>`}</div>` : ''}`
@@ -600,8 +603,8 @@ export async function attendancePane(box, ctx, force = false) {
   body.querySelectorAll('[data-abs]').forEach(b => b.onclick = () => follow(b.dataset.abs, true));
   body.querySelectorAll('[data-call]').forEach(b => b.onclick = () => follow(b.dataset.call, false));
   const onDay = () => staffOnDay(reg.club, reg.day, ctx);
-  body.querySelector('#attKeys')?.addEventListener('click', () => keyPeopleDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, onDay }, () => attendancePane(box, ctx)));
-  body.querySelector('#attPrint')?.addEventListener('click', () => printDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, details: reg.details, onDay,
+  body.querySelector('#attKeys')?.addEventListener('click', () => keyPeopleDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, onDay, planned }, () => attendancePane(box, ctx)));
+  body.querySelector('#attPrint')?.addEventListener('click', () => printDialog(ctx, { club: reg.club, day: reg.day, kids, att: A, details: reg.details, onDay, planned,
     sendNote: k => { const sr = sendFor(k); return sr ? String(sr.details || '').trim() || 'details not received yet' : ''; } }));
   body.querySelectorAll('[data-unarr]').forEach(b => b.onclick = () => recordDialog(ctx, kid(b.dataset.unarr), A[b.dataset.unarr], 'arrive',
     () => save(kid(b.dataset.unarr), { arrived_at: null, dropped_off_by: null, arrival_signature: null, departed_at: null, collected_by: null, departure_signature: null, out_at: null, out_by: null, out_reason: null, out_signature: null, outs: [], medicine: null, medicine_in_at: null, medicine_in_by: null, medicine_returned_at: null, medicine_returned_to: null }), () => attendancePane(box, ctx)));
