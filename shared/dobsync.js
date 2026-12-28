@@ -76,7 +76,7 @@ export const HO_READER = `const X=e=>(e?.textContent||'').trim().replace(/\\s+/g
     + `const loc=()=>X(document.querySelector('ion-select')?.shadowRoot?.querySelector('.select-text,[part=text]'));`
     + `const title=()=>Q('ion-title,.title,ion-toolbar').map(X).find(t=>/Registers/.test(t))||'';`
     + `const day=()=>{const m=title().match(/(\\d+)[a-z]*\\s+([A-Za-z]{3})[a-z]*\\s+(\\d{4})/);return m?m[3]+'-'+String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[2])/3+1).padStart(2,'0')+'-'+m[1].padStart(2,'0'):''};`
-    + `const shut=async m=>{if(m){m.animated=false;await m.dismiss?.();await until(()=>!m.isConnected,3000)}},shutAll=async()=>{for(const m of Q('ion-modal').reverse())await shut(m)};`
+    + `const shut=async m=>{if(m){m.animated=false;await Promise.race([m.dismiss?.(),S(4000)]);await until(()=>!m.isConnected,3000)}},shutAll=async()=>{for(const m of Q('ion-modal').reverse())await shut(m)};`
     // one child's Contact Info pop-up: only the labels named here are read
     + `const info=async(card,name)=>{const b=Q('ion-label',card).find(e=>X(e)==='Contact Info')?.closest('ion-button');if(!b)return null;const was=new Set(Q('ion-modal'));b.click();let m;`
     + `const ok=await until(()=>{m=Q('ion-modal').find(x=>!was.has(x));return m&&X(m.querySelector('ion-title')).toLowerCase().endsWith(name.toLowerCase())&&Q('ion-label',m).some(e=>X(e)==='Parent / Guardian')},8000);`

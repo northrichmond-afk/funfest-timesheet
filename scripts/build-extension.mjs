@@ -17,7 +17,7 @@ export const hoMain = () => `// Made by scripts/build-extension.mjs from shared/
   });
   // Chrome slows timers and stops drawing in a window nobody can see (screen off or locked), which is when this runs:
   // pauses are timed by the extension instead, and the page is told to draw anyway
-  const S = ms => new Promise(r => { const id = ++n; pending.set(id, r); tell({ type: 'sleep', id, ms }); });
+  const S = ms => new Promise(r => { const id = ++n; pending.set(id, r); tell({ type: 'sleep', id, ms }); setTimeout(() => { if (pending.delete(id)) r(); }, ms + 15000); });   // (carries on if the answer is lost)
   const raf = window.requestAnimationFrame.bind(window), frames = new Map();
   const frame = id => { const f = frames.get(id); frames.delete(id); f?.(performance.now()); };
   window.requestAnimationFrame = f => { const id = ++n; frames.set(id, f); if (document.hidden) S(16).then(() => frame(id)); else raf(() => frame(id)); return id; };
