@@ -5,7 +5,7 @@
 import { remember } from '../shared/keep.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars, witnessToAsk } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars, witnessToAsk, witnessChanges } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay, ageGroup } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -54,9 +54,9 @@ export async function accidentsPane(box, ctx) {
     <td class="small">${esc(ctx.staffName(a.reported_by))}</td>
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>` : ''}
     <td><div class="actions">
-      ${signedList ? '' : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button>`}
+      ${signedList ? '' : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button>${canLink(a) ? `<button data-psend="${a.id}" title="The parent reads and signs it online, from a private link">📧 ${a.parent_link_at ? 'Email parent again' : 'Email parent to sign'}</button>` : ''}`}
       ${a.staff_signature ? '' : `<button data-ask="${a.id}" title="The staff / witness signature is missing: ask them to sign it in the staff app">✍️ ${a.witness_asked_at ? 'Remind' : 'Ask'} staff to sign</button>`}
-    </div>${a.staff_signature ? '' : `<div class="small muted">${askedText(a, ctx) || 'No staff / witness signature yet'}</div>`}</td></tr>`;
+    </div>${linkText(a) && !signedList ? `<div class="small muted">${linkText(a)}</div>` : ''}${a.staff_signature ? '' : `<div class="small muted">${askedText(a, ctx) || 'No staff / witness signature yet'}</div>`}</td></tr>`;
   box.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
@@ -79,6 +79,7 @@ export async function accidentsPane(box, ctx) {
   box.querySelector('#accAdd').onclick = () => editAccident(ctx, null, again);
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
   const all = [...(unsigned || []), ...(signed || [])];
+  box.querySelectorAll('[data-psend]').forEach(b => b.onclick = () => emailParentToSign(ctx, all.find(a => a.id === b.dataset.psend), again));
   box.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => askWitness(ctx, all.find(a => a.id === b.dataset.ask), again));
   box.querySelectorAll('tr.acc-row').forEach(tr => tr.ondblclick = (e) => {
     if (e.target.closest('button, a, input, select')) return;
@@ -89,6 +90,9 @@ export async function accidentsPane(box, ctx) {
 
 // Whose staff signature it is: the person who signed in the staff app, else the names on the form
 const signedBy = (a, ctx) => (a.staff_signed_by ? ctx.staffName(a.staff_signed_by) : a.witnesses);
+// The parent's private link (migration 102): children's forms the parent hasn't signed
+const canLink = a => !a.signed_at && (a.involved || 'Child') === 'Child';
+const linkText = a => (a.parent_link_at ? `Emailed to ${esc(a.parent_link_email || 'the parent')} to sign on ${esc(fmtWhen(a.parent_link_at))}${new Date(a.parent_link_expires) < new Date() ? ' (the link has expired)' : ''}` : '');
 const askedText = (a, ctx) => (a.witness_asked_at && !a.staff_signature ? `Asked ${esc(ctx.staffName(a.witness_asked_id))} to sign on ${esc(fmtWhen(a.witness_asked_at))}` : '');
 
 // ✍️ Ask staff to sign (migration 101): one person gets the form in the staff app (from anywhere, no shift needed) until
@@ -104,7 +108,7 @@ function askWitness(ctx, a, done) {
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
   dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
     <h2>✍️ Ask staff to sign: ${esc(a.child_name || '')}</h2>
-    <p class="small muted">They can read and sign this one form in the staff app, from anywhere, until it’s signed. They don’t see the parent’s or the manager’s part.${a.witnesses ? ` Staff / witness on the form: <b>${esc(a.witnesses)}</b>.` : ''}</p>
+    <p class="small muted">They can read, correct and sign this one form in the staff app, from anywhere, until it’s signed. They can’t change the name or date of birth, and don’t see the parent’s or the manager’s part.${a.signed_at ? ' <b>The parent has already signed:</b> anything staff change is shown on the form as edited after that.' : ''}${a.witnesses ? ` Staff / witness on the form: <b>${esc(a.witnesses)}</b>.` : ''}</p>
     ${askedText(a, ctx) ? `<div class="msg info small">${askedText(a, ctx)}. Picking somebody else takes the form away from them.</div>` : ''}
     <label>Who should sign<select name="who" required><option value="">Choose…</option>${people.map(s => `<option value="${s.id}" ${s.id === pick ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
     <label>Email to<input name="to" type="email" required></label>
@@ -340,14 +344,17 @@ function viewAccident(ctx, a, done) {
     ${accidentViewHTML(a)}
     ${sig('Staff / witness', signedBy(a, ctx), a.staff_signature, a.staff_signed_at)}
     ${askedText(a, ctx) ? `<p class="small muted">${askedText(a, ctx)}.</p>` : ''}
-    ${signed ? `${a.parent_comments ? `<p class="small"><b>Parent’s comments:</b> ${esc(a.parent_comments)}</p>` : ''}${sig('Parent', a.parent_name, a.parent_signature, a.signed_at)}` : ''}
+    ${witnessChanges(a).map(c => `<details class="small"><summary>${esc(ctx.staffName(c.by))} changed ${c.items.length} answer${c.items.length === 1 ? '' : 's'} when signing (${esc(fmtWhen(c.at))})</summary>
+      <table class="small">${c.items.map(([q, v]) => `<tr><th style="width:34%;font-weight:600">${esc(q)}</th><td style="white-space:pre-wrap">Before: ${esc(v)}</td></tr>`).join('')}</table></details>`).join('')}
+    ${!signed && linkText(a) ? `<p class="small muted">${linkText(a)}.</p>` : ''}
+    ${signed ? `${a.parent_comments ? `<p class="small"><b>Parent’s comments:</b> ${esc(a.parent_comments)}</p>` : ''}${sig('Parent', a.parent_name, a.parent_signature, a.signed_at)}${a.parent_signed_online ? '<p class="small muted">Signed online, from the link emailed to them.</p>' : ''}` : ''}
     ${office.length || a.manager_name || a.manager_signature ? `<h3 style="margin:.4rem 0 0">Manager and office use</h3>
       ${office.length ? `<table class="small">${office.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join('')}</table>` : ''}
       ${sig('Manager', a.manager_name, a.manager_signature, a.manager_signed_at)}` : ''}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-      ${signed ? '<button type="button" id="avSEdit">Edit</button><button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
+      ${signed ? '<button type="button" id="avSEdit">Edit</button><button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button>' + (canLink(a) ? `<button type="button" id="avLink">📧 ${a.parent_link_at ? 'Email parent again' : 'Email parent to sign'}</button>` : '') + '<button type="button" id="avEdit">Edit</button>'}
       ${a.staff_signature ? '' : `<button type="button" id="avAsk">✍️ ${a.witness_asked_at ? 'Remind' : 'Ask'} staff to sign</button>`}
-      <button type="button" id="avPdf">🖨 PDF</button><button type="button" id="avMail" title="Email this form to the parent, with the PDF attached">📧 Email parent</button><button value="close">Close</button></div>
+      <button type="button" id="avPdf">🖨 PDF</button><button type="button" id="avMail" title="Email this form to the parent, with the PDF attached">📧 Email PDF</button><button value="close">Close</button></div>
   </form>`;
   dlg.style.maxWidth = '760px';
   dlg.addEventListener('close', () => { dlg.style.maxWidth = ''; }, { once: true });
@@ -356,6 +363,7 @@ function viewAccident(ctx, a, done) {
   dlg.querySelector('#avEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avOffice')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avSEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done, { full: true }); });
+  dlg.querySelector('#avLink')?.addEventListener('click', () => { dlg.close(); emailParentToSign(ctx, a, done); });
   dlg.querySelector('#avAsk')?.addEventListener('click', () => { dlg.close(); askWitness(ctx, a, done); });
   dlg.querySelector('#avMail').onclick = () => { dlg.close(); emailAccident(ctx, a); };
   dlg.querySelector('#avPdf').onclick = async () => { const doc = await accidentPdf(a, ctx); window.open(doc.output('bloburl'), '_blank'); };
@@ -465,6 +473,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
   if (a.parent_comments) { const c = doc.splitTextToSize(`Parent’s comments: ${a.parent_comments}`, R - L); room(c.length * 5 + 2); doc.text(c, L, y); y += c.length * 5 + 2; }
   signature('Parent', a.parent_name, a.parent_signature, a.signed_at);
   if (a.witnessed_by) { room(8); doc.setFontSize(9.5); doc.setTextColor(...GREY); doc.text(`Signed in the presence of ${ctx.staffName(a.witnessed_by)}`, L, y); y += 8; }
+  if (a.parent_signed_online) { room(8); doc.setFontSize(9.5); doc.setTextColor(...GREY); doc.text('Signed online, from the private link emailed to the parent', L, y); y += 8; }
   if (a.edited_after_signing_at) { room(8); doc.setFontSize(9.5); doc.setTextColor(...PINK); doc.text(`Edited after the parent signed, by ${ctx.staffName(a.edited_after_signing_by)} on ${fmtWhen(a.edited_after_signing_at)}`, L, y); y += 8; }
   heading('Manager and office use');
   table(officeRows(a).filter(([k]) => k !== 'Manager'));
@@ -765,16 +774,58 @@ export function needsNote(sr) {
 // (closing time, £ per minute) and the club's bank details (Setup › Business and clubs › Edit club); checked before sending
 // 📧 Email an accident form to the parent: the PDF attached, the 'accident' template, from the club's sender.
 // The parent's email comes from the child's booking that day (register key, else name).
+// (none found: {}, and the address is typed)
+async function parentOf(a) {
+  try {
+    const kids = await bookedChildren(a.club, isoDay(new Date(a.occurred_at)));
+    return (kids.find(x => a.child_key && x.key === a.child_key) || findChild(kids, a.child_name))?.parent || {};
+  } catch { return {}; }
+}
+
+// 📧 Email parent to sign (migration 102): a private link to app/parent/, where the parent reads this form, can comment, and
+// signs. The link is made when it's sent, so the message shows LINK in its place until then.
+async function emailParentToSign(ctx, a, done) {
+  const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === a.club) || {}, LINK = '[private link]';
+  const from = (CLUBS[a.club]?.sendFrom || '').trim() || defaultSender();
+  const parent = await parentOf(a), v = accidentEmailVars(a, parent.name);
+  const until = new Date(Date.now() + 13 * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const { subject, text } = renderTemplate('accident_sign', { ...v, sign_link: LINK, until }, a.club);
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
+    <h2>📧 Email parent to sign: ${esc(a.child_name || '')}</h2>
+    <p class="small muted">They open the form from a private link, without logging in. They can’t change it: only add comments, type their name and sign. The link works for 14 days, or until it’s signed. From ${esc(from)}.</p>
+    ${a.staff_signature ? '' : '<div class="msg warn small">Staff haven’t signed this form yet and can still correct it. It’s best to ask the parent once they have.</div>'}
+    ${linkText(a) ? `<div class="msg info small">${linkText(a)}. Sending again makes a new link; the old one stops working.</div>` : ''}
+    <label>To<input name="to" type="email" value="${esc(parent.email || a.parent_link_email || '')}" required placeholder="the parent’s email"></label>
+    <label>Subject<input name="subject" value="${esc(subject)}" required></label>
+    <label>Message<textarea name="text" rows="13" style="font-family:inherit">${esc(text)}</textarea></label>
+    <p class="small muted">${LINK} is replaced by the parent’s own link when you send it.</p><div class="msgs"></div>
+    <div class="row"><button class="primary">✉ Send</button><button type="button" id="psX">Cancel</button></div></form>`;
+  dlg.showModal();
+  dlg.querySelector('#psX').onclick = () => dlg.close();
+  const form = dlg.querySelector('form'), bad = t => { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(form)), btn = form.querySelector('button.primary');
+    if (!isEmail(f.to)) return bad('Enter the parent’s email address.');
+    if (!f.text.includes(LINK)) return bad(`Please keep ${LINK} in the message: it’s where the parent’s link goes.`);
+    btn.disabled = true;
+    try {
+      const { token } = await gmailToken(from);
+      const { data: t, error } = await sb.rpc('admin_accident_parent_link', { p_form: a.id, p_email: f.to.trim() });
+      if (error) throw new Error(error.message);
+      const link = `${new URL('../app/parent/', location.href).href.split(/[?#]/)[0]}#${t}`;
+      await sendGmail({ token, from, fromName: c.name || brand(), to: f.to.trim(), subject: f.subject, text: f.text.replaceAll(LINK, link) });
+      dlg.close(); toast(`Emailed to ${f.to.trim()} to sign`, 5000); done();
+    } catch (e) { btn.disabled = false; bad(`Not sent: ${e.message}`); }
+  };
+}
+
 async function emailAccident(ctx, a) {
   if (!a) return;
   const dlg = ctx.dlg, c = clubsLoaded.find(x => x.slug === a.club) || {};
   const from = (CLUBS[a.club]?.sendFrom || '').trim() || defaultSender();
-  let parent = {};
-  try {
-    const kids = await bookedChildren(a.club, isoDay(new Date(a.occurred_at)));
-    const k = kids.find(x => a.child_key && x.key === a.child_key) || findChild(kids, a.child_name);
-    parent = k?.parent || {};
-  } catch { /* type the address */ }
+  const parent = await parentOf(a);
   const { subject, text } = renderTemplate('accident', accidentEmailVars(a, parent.name), a.club);
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
   dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
