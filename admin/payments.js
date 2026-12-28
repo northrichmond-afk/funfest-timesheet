@@ -298,7 +298,7 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
   ]);
   const data = { orders: { length: orders }, payments: { length: payments }, payouts: { length: payouts }, bank: { length: bank }, wpSaved };
   const res = { bankTo: last };
-  const c = conn();
+  const c = conn(), wp = CLUBS[defaultClub(Object.keys(CLUBS))]?.base;   // the WordPress admin of the club picked at the top
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000, sub = html => (html ? `<tr class="ds-subrow"><td colspan="3">${html}</td></tr>` : '');
   return `
     <div class="card" id="dataSources">
@@ -310,15 +310,13 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
             ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved in this browser:' : 'Add it below.'}</div>`}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
-          <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
+          <td><div class="actions">${wp ? `<a class="btn" href="${esc(wp)}/wp-admin/" target="_blank" rel="noopener">Open WordPress</a>` : ''}
+            ${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         ${sub(extra.wordpress)}
-        <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.
-            To update: open <a href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">PonchoPay</a> (signed in), then click the <b>PonchoPay Sync</b> bookmark.
-            Add it once by dragging <b>⭐ PonchoPay Sync</b> (next to Open PonchoPay) to your bookmarks bar.</div></td>
+        <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.</div></td>
           <td class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
-          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
-            <a class="btn" id="pmBm" href="#" title="Drag this onto your bookmarks bar">⭐ PonchoPay Sync</a></div></td></tr>
+          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a></div></td></tr>
         ${sub(extra.ponchopay)}
         ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
           <td class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
@@ -337,9 +335,6 @@ export function bindDataSources(redraw) {
   const c = conn();
   const settings = sourcesSettings;
   const again = redraw;
-  $('pmBm').href = bookmarklet();
-  $('pmBm').onclick = (e) => { e.preventDefault(); toast('Drag this button onto your bookmarks bar, then click it while PonchoPay is open.', 6000); };
-
   $('pmWp')?.addEventListener('click', async () => {
     const { error } = await sb.rpc('recon_set_wp_login', { p_user: c.user, p_pass: c.pass });
     if (error) toast(error.message); else { toast('Saved: orders will be fetched every morning ✓'); again(); }

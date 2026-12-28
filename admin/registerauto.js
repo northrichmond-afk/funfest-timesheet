@@ -24,24 +24,29 @@ const when = t => (t ? new Date(t).toLocaleString('en-GB', { weekday: 'short', d
 export function autoStatusHtml(s) {
   const last = s.running ? 'Loading now…' : s.last ? `${s.last.ok ? '✅' : '⚠️'} ${when(s.last.at)}: ${s.last.text}` : 'Not run yet.';
   return `<div class="msg ${s.last && !s.last.ok && !s.running ? 'warn' : 'info'} small" style="margin:.6rem 0"><b>Automatic loading is on</b> in this browser. Next: ${esc(when(s.next))}, half an hour after the orders load.
-    <div>${esc(last)}</div><button type="button" class="small" id="hoAutoRun" ${s.running ? 'disabled' : ''} style="margin-top:.4rem">Load now</button></div>`;
+    <div>${esc(last)}</div></div>`;
 }
-/** Draws the row and keeps it up to date while it's on the page: every few seconds during a load, else every half minute. */
-export async function bindAuto(box, { busy = 3000, idle = 30000 } = {}) {
-  if (!box) return;
+const NO_EXTENSION = `<div class="msg info small" style="margin:.6rem 0">To load the registers, use Chrome on the computer that has the <b>Fun Fest Hub Register Sync</b> extension: <b>Load now</b> shows there.</div>`;
+/** Draws the status and shows the Load now button (btn, next to Open Registers), and keeps both up to date while they're on
+ *  the page: every few seconds during a load, else every half minute. */
+export async function bindAuto(box, btn, { busy = 3000, idle = 30000 } = {}) {
+  if (!box || !btn) return;
   let shown = '', timer = null, first = true;
   async function draw() {
     clearTimeout(timer);
     const s = await askExtension({ type: 'status' });
-    if (!box.isConnected || (!s && first)) return;   // left the page, or no extension in this browser
+    if (!box.isConnected) return;   // left the page
+    if (!s && first) { box.innerHTML = NO_EXTENSION; return; }
     first = false; clearTimeout(timer);
     timer = setTimeout(draw, s?.running ? busy : idle);
-    const html = s ? autoStatusHtml(s) : shown;
-    if (html === shown) return;
-    box.innerHTML = shown = html;
-    box.querySelector('#hoAutoRun').onclick = async () => {
-      await askExtension({ type: 'run' }); toast('Loading the registers in a small window. It closes by itself.', 6000); setTimeout(draw, 1500);
-    };
+    if (!s) return;
+    btn.hidden = false; btn.disabled = !!s.running;
+    const html = autoStatusHtml(s);
+    if (html !== shown) box.innerHTML = shown = html;
   }
+  btn.onclick = async () => {
+    btn.disabled = true;
+    await askExtension({ type: 'run' }); toast('Loading the registers in a small window. It closes by itself.', 6000); setTimeout(draw, 1500);
+  };
   await draw();
 }

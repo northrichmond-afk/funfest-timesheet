@@ -8,7 +8,7 @@ import { allRows } from '../shared/allrows.js';
 import { CONTACTS_FROM, liveLines, contactDays, autoDays, contactRows } from '../shared/childcontacts.js';
 import { featureOn } from '../shared/features.js';
 import { bindAuto } from './registerauto.js';
-import { HO_ORIGIN, HO_REGISTERS, HO_BY, registerDay, clubForLocation, mergeChildDetails, dobBookmarklet } from '../shared/dobsync.js';
+import { HO_ORIGIN, HO_REGISTERS, HO_BY, registerDay, clubForLocation, mergeChildDetails } from '../shared/dobsync.js';
 
 const clubList = () => clubsLoaded.flatMap(c => [[c.slug, c.name], [c.slug, c.label]]).filter(([, n]) => n);
 
@@ -100,7 +100,7 @@ export function listenForDobs(onDone, { auto = false, again: rereadLast = false 
     say({ type: 'ff-done', saved: n }, e);
     box().innerHTML = `<div class="card"><h2>Dates of birth from head office</h2>
       <p>${esc(e.data.location || club)}${d ? `, ${esc(d)}` : ''}: read ${list.length} children; <b>${n}</b> records filled in.</p>
-      <p class="msg warn">This is the old bookmark: it doesn't read contacts or collection passwords. Delete it and drag the new one from Setup › Connections › Registers.</p></div>`;
+      <p class="msg warn">This is the old bookmark: it doesn't read contacts or collection passwords. Delete it: Setup › Connections › Registers › <b>Load now</b> reads them.</p></div>`;
   }
 
   window.addEventListener('message', ev => {
@@ -128,7 +128,7 @@ export function listenForDobs(onDone, { auto = false, again: rereadLast = false 
   ping();
 }
 
-/** Setup › Connections › Registers: the row's text, when it was last read, its buttons, and how to use the bookmark (folded under it). */
+/** Setup › Connections › Registers: the row's text, when it was last read, its buttons, and how the last load went (under it). */
 export async function registersRow() {
   const [{ count }, { count: cc }, { data: last }] = await Promise.all([
     sb.from('child_details').select('*', { count: 'exact', head: true }).eq('updated_by', HO_BY),
@@ -137,32 +137,10 @@ export async function registersRow() {
   ]);
   return {
     last: last?.[0]?.read_at || null,
-    text: `${cc || 0} children's contacts and collection passwords, ${count || 0} dates of birth and notes.
-      To update: open Registers (signed in), pick the <b>location</b>, then click the <b>Register Sync</b> bookmark. Add it once by dragging <b>⭐ Register Sync</b> (next to Open Registers) to your bookmarks bar.`,
+    text: `${cc || 0} children's contacts and collection passwords, ${count || 0} dates of birth and notes.`,
     buttons: `<a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open Registers</a>
-      <a class="btn" id="hoBm" href="#" title="Drag this onto your bookmarks bar">⭐ Register Sync</a>`,
-    help: `<div id="hoAuto"></div><details class="ds-sub" id="hoDob">
-    <summary><b>How the Registers bookmark works</b> <span class="small muted">what it reads, step by step</span></summary>
-    <div class="stack" style="max-width:720px;margin-top:.8rem">
-      <p class="small muted">Head office's management site has no way for the app to read it, so a bookmark does it for you. From the registers it reads each child's
-        <b>name</b>, <b>date of birth</b>, <b>medical notes</b>, <b>SEND notes</b>, <b>parent / guardian</b>, <b>emergency contacts</b> and <b>security word</b> (the collection password); not home addresses or schools.
-        Contacts and passwords show on Dashboard › Register › <b>👪 Parents</b>, for admins only, and are always replaced by head office's latest. Dates of birth and notes only fill in what's empty.</p>
-      <ol class="small">
-        <li>Add the bookmark once: drag <b>⭐ Register Sync</b> above to your bookmarks bar (delete the one you had before if it's old: it doesn't read contacts).</li>
-        <li>Press <b>Open Registers</b> (signed in) and pick the <b>location</b> top left.</li>
-        <li>Click the bookmark. It reads the day shown, then the other days it needs for every child booked since 1 January 2026 who has no contacts here yet.
-          The first time takes a while (it shows how far it has got); after that only new children are read. Keep both windows open and showing until it says done.</li>
-        <li>Do the same for each club. Click it again whenever new bookings come in: it reads only what's new, or says <b>All up to date</b>.
-          If details changed at head office, show that day and click it twice within 10 minutes to read the day again.</li>
-      </ol>
-      <p class="small muted" style="margin-bottom:0">Use the browser you're <b>signed in to Fun Fest Hub</b> in, and allow pop-ups for the head office site.</p>
-    </div></details>`,
+      <button type="button" id="hoAutoRun" hidden>Load now</button>`,
+    help: '<div id="hoAuto"></div>',
   };
 }
-export function bindRegisters(root) {
-  bindAuto(root.querySelector('#hoAuto'));
-  const a = root.querySelector('#hoBm');
-  if (!a) return;
-  a.href = dobBookmarklet(`${location.origin}${location.pathname}#dob-import`, location.origin);
-  a.onclick = e => { e.preventDefault(); toast('Drag this button onto your bookmarks bar, then click it on the Registers page.', 6000); };
-}
+export function bindRegisters(root) { bindAuto(root.querySelector('#hoAuto'), root.querySelector('#hoAutoRun')); }
