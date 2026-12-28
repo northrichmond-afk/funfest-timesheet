@@ -419,6 +419,15 @@ test('a planned payment put on a card goes once the card has it', () => {
   card.tx.push({ date: '2030-01-29', text: 'COVER CO TOWN', amount: -500 }); assert.equal(has(), false);
 });
 
+test('where the money went: each figure comes with the transactions that make it up', () => {
+  const d = book(); Object.assign(d, { plans: [{ name: 'Gas', match: 'GAS CO', day: 3, amount: -40, every: 'month', group: 'Bills' }], homes: undefined, changes: undefined });
+  Object.assign(d.accounts[0], { date: '2030-03-31', tx: [['2030-02-20', 'GAS CO', -99], ['2030-03-04', 'GAS CO', -40], ['2030-03-20', 'GAS CO', -10], ['2030-03-22', 'SHOP', -30], ['2030-03-25', 'A FRIEND', 5]].map(([date, text, amount]) => ({ date, text, amount })) });
+  const all = cashflow(figures(d)).spending, s = all.find(x => x.group === 'Bills'), other = all.find(x => x.group === 'One-off transfers');
+  assert.deepEqual([other.spent, other.rows.map(r => r.amount)], [25, [5, -30]]);                      // less what came in
+  assert.deepEqual([s.spent, s.rows.map(r => r.amount)], [50, [-10, -40]]);                          // newest first; February's isn't in the past month
+  for (const x of all) assert.equal(Math.round(x.rows.reduce((a, r) => a + r.amount, 0) * -100), Math.round(x.spent * 100));
+});
+
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
   const d = book(); d.start = '2030-01-01';
   Object.assign(d.accounts[0], { date: '2030-04-10', balance: 500, tx: [['2030-01-20', 100], ['2030-02-28', 40], ['2030-03-31', -30], ['2030-04-01', 10]].map(([date, amount]) => ({ date, text: 'X', amount })) });
