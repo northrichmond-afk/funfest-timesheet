@@ -59,12 +59,13 @@ test('Setup stops saying Loading now… by itself when the load finishes', async
   }, 1);
   Object.defineProperty(globalThis, 'window', { value: w, configurable: true, writable: true });
   Object.defineProperty(globalThis, 'location', { value: { origin: 'x' }, configurable: true, writable: true });
-  const box = { isConnected: true, innerHTML: '', querySelector: () => null }, btn = { hidden: true }, pause = ms => new Promise(r => setTimeout(r, ms));
+  const box = { isConnected: true, innerHTML: '', querySelector: () => null }, btn = { hidden: true }, at = { dataset: { at: '2026-12-28T10:20:00Z' }, textContent: 'old', classList: { remove() {} } }, pause = ms => new Promise(r => setTimeout(r, ms));
   try {
-    await bindAuto(box, btn, { busy: 20, idle: 20 });
+    await bindAuto(box, btn, { at, busy: 20, idle: 20 });
     assert.match(box.innerHTML, /Loading now/); assert.equal(btn.hidden, false); assert.equal(btn.disabled, true);
     status = { running: false, next, last: { at: next, ok: true, text: 'Club: nothing new' } }; await pause(500);
     assert.doesNotMatch(box.innerHTML, /Loading now/); assert.match(box.innerHTML, /Club: nothing new/); assert.equal(btn.disabled, false);
+    assert.equal(at.dataset.at, '2026-12-28T11:30:00.000Z', 'Last updated follows a load that found nothing new'); assert.doesNotMatch(box.innerHTML, /✅ Mon/, 'the time is in one place');
     status = { running: true, next }; await pause(500);
     assert.match(box.innerHTML, /Loading now/, 'a load that starts by itself shows too');
   } finally {

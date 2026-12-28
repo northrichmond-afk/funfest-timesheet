@@ -22,19 +22,22 @@ export async function sendSchedule(sb, pp = false) {
   const { data } = await sb.from('recon_settings').select('*').maybeSingle();
   await askExtension({ type: 'config', every: data?.woo_every_hours ?? DEFAULT_SCHEDULE.every, start: data?.woo_start_hour ?? DEFAULT_SCHEDULE.start, pp });
 }
+const short = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });   // as the Last updated column
 const when = t => (t ? new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : '');
+/** The time of a good load isn't repeated here: it's in the row's Last updated column. */
 export function autoStatusHtml(s, job = 'ho') {
-  const busy = s.running || s.waiting, last = s.running ? 'Loading now…' : s.waiting ? 'Starts when the other load has finished…' : s.last ? `${s.last.ok ? '✅' : '⚠️'} ${when(s.last.at)}: ${s.last.text}` : 'Not run yet.';
+  const busy = s.running || s.waiting, last = s.running ? 'Loading now…' : s.waiting ? 'Starts when the other load has finished…' : s.last ? s.last.ok ? `✅ ${s.last.text}` : `⚠️ ${when(s.last.at)}: ${s.last.text}` : 'Not run yet.';
   return `<div class="msg ${s.last && !s.last.ok && !busy ? 'warn' : 'info'} small" style="margin:.6rem 0"><b>Automatic loading is on</b> in this browser. Next: ${esc(when(s.next))}, ${job === 'pp' ? '35 minutes' : 'half an hour'} after the orders load.
     <div>${esc(last)}</div></div>`;
 }
 const note = html => `<div class="msg info small" style="margin:.6rem 0">${html}</div>`;
 const WHAT = { ho: 'the registers', pp: 'PonchoPay' };
 /** Draws the status and shows the Load now button (btn), and keeps both up to date while they're on the page: every few
- *  seconds during a load, else every half minute. at: the row's Last updated cell, filled in when a load finishes. */
+ *  seconds during a load, else every half minute. at: the row's Last updated cell (data-at: the time it
+ *  shows, from the database): shows the last good load when that's later, also one that found nothing new. */
 export async function bindAuto(box, btn, { job = 'ho', at = null, busy = 3000, idle = 30000 } = {}) {
   if (!box || !btn) return;
-  let shown = '', timer = null, first = true, was = null;
+  let shown = '', timer = null, first = true;
   const put = html => { if (html !== shown) box.innerHTML = shown = html; };
   async function draw() {
     clearTimeout(timer);
@@ -48,8 +51,7 @@ export async function bindAuto(box, btn, { job = 'ho', at = null, busy = 3000, i
     if (!s) return;
     btn.hidden = !on; btn.disabled = !!now;
     put(on ? autoStatusHtml(s, job) : '');
-    if (at && was !== null && s.last?.ok && s.last.at !== was) { at.textContent = when(s.last.at); at.classList.remove('bad'); }
-    was = s.last?.at || 0;
+    if (at && s.last?.ok && s.last.at > (Date.parse(at.dataset.at) || 0)) { at.dataset.at = new Date(s.last.at).toISOString(); at.textContent = short(s.last.at); at.classList.remove('bad'); }
   }
   btn.onclick = async () => {
     btn.disabled = true;
