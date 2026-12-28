@@ -22,3 +22,13 @@
 .pf-low { color: var(--bad); }
 .pf-bar { display: grid; grid-template-columns: 1fr auto; gap: .2rem 1rem; font-size: .9rem; margin-top: .6rem; font-variant-numeric: tabular-nums; }
 .pf-bar div { height: 8px; border-radius: 2px; background: var(--purple); grid-column: 1 / -1; width: 100%; }
+.pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.pf-accts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; }
+.pf-accts > div { display: grid; gap: .35rem; justify-items: start; }
+.pf-form { border-top: 1px solid var(--line); margin: 1rem 0; padding-top: 1rem; }
+.pf-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .75rem; align-items: end; }
+.pf-fields label { display: grid; gap: .25rem; font-size: .9rem; }
+.pf-fields input, .pf-fields select { width: 100%; }
+.pf-mini { padding: .15rem .6rem; font-size: .85rem; }
+.pf-chart + * { margin-top: .5rem; }
+details summary { cursor: pointer; padding: .4rem 0; }
