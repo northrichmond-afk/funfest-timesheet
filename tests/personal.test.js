@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, personOf, loanOf, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, monthEnds, personOf, loanOf, accountOf } from '../Personal/importer.js';
 import { homeMonths, setMonth, billMessage, homesWrong } from '../Personal/homes.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
@@ -378,4 +378,13 @@ test('a let home: bills from the record or the bank, each tenant\'s share, and w
   assert.equal(homesWrong([home]), ''); assert.equal(homesWrong(undefined), '');
   assert.ok(homesWrong([{ ...home, tenants: [{ name: 'Front', pct: 90 }] }])); assert.ok(homesWrong([{ ...home, months: [{ month: '2030-13' }] }]));
   assert.deepEqual(fromStatements({ ...d, homes: [home] }, [{ id: 'b', st: readStatement(bankPdf()) }], '2030-01-01', '2030-02-10').data.homes, [home]);
+});
+
+test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
+  const d = book(); d.start = '2030-01-01';
+  Object.assign(d.accounts[0], { date: '2030-04-10', balance: 500, tx: [['2030-01-20', 100], ['2030-02-28', 40], ['2030-03-31', -30], ['2030-04-01', 10]].map(([date, amount]) => ({ date, text: 'X', amount })) });
+  Object.assign(d.accounts[1], { date: '2030-04-05', balance: -70, tx: [['2030-02-10', -20], ['2030-04-02', -50]].map(([date, amount]) => ({ date, text: 'Y', amount })) });
+  assert.deepEqual(monthEnds(d), [{ month: '2030-01', bank: 480, net: 480 }, { month: '2030-02', bank: 520, net: 500 }, { month: '2030-03', bank: 490, net: 470 }]);
+  d.accounts[0].date = '2030-04-30';
+  assert.deepEqual(monthEnds(d, 9).map(m => m.month), ['2030-01', '2030-02', '2030-03', '2030-04']);                 // the last day counts
 });

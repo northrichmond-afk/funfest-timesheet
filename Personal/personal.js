@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, monthEnds, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, contents, fingerprint, slot, DEFAULT } from './folder.js';
 import { homeMonths, setMonth, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
@@ -641,6 +641,12 @@ function wirePages() {
   show(tabs.find(t => `#${t.dataset.page}` === location.hash)?.dataset.page || 'cashflow');
 }
 
+/** The balance at each month's end, moving on with the months: the last ones as they were, then the forecast. */
+function endsCard(past, ahead, name) {
+  const all = [...past, ...ahead.filter(m => !past.length || m.month > past.at(-1).month).map(m => ({ ...m, guess: true }))];
+  return `<div class="card"><h2>Balance at each month end</h2><p class="muted small">${esc(name)} at the end of each month, and what's left after the cards. Dashed ones are forecast.</p>
+    <ol class="pf-ends">${all.map(m => `<li${m.guess ? ' class="guess"' : ''}><div class="small">${esc(fmt(`${m.month}-01`, { month: 'short', year: 'numeric' }))}${m.guess ? ' <span class="muted">forecast</span>' : ''}</div><b class="${m.bank < 0 ? 'pf-low' : ''}">${gbp(m.bank)}</b><div class="small muted">After cards<br><span class="${m.net < 0 ? 'pf-low' : ''}">${gbp(m.net)}</span></div></li>`).join('')}</ol></div>`;
+}
 /** Where an account's bank signs in, for the links on the balances (only links: this page never reads the banks' sites). */
 const bankSite = name => /amex|american express/i.test(name) ? ['Amex', 'https://www.americanexpress.com/en-gb/account/login'] : /hsbc/i.test(name) ? ['HSBC', 'https://www.hsbc.co.uk/ways-to-bank/online-banking/'] : null;
 
@@ -654,7 +660,9 @@ function render() {
     <div id="cashflow"${v2 ? ' role="tabpanel" aria-labelledby="page-cashflow"' : ''}><div class="pf-head"><h1>Cash flow</h1>
     <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} only goes up to ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
     <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div>${v2 ? `<div class="small muted">Updated ${esc(when(v2.accounts.map(updated).sort().at(-1)))}</div>` : ''}</div>
-      ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date, site = bankSite(b.account), tag = site ? 'a' : 'div'; return `<${tag} class="card${site ? ' pf-bank' : ''}"${site ? ` href="${site[1]}" target="_blank" rel="noopener noreferrer"` : ''}><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}${site ? `<div class="small pf-open">Open ${site[0]} ↗<span class="sr"> (new tab)</span></div>` : ''}</${tag}>`; }).join('')}</div>
+      ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date, site = bankSite(b.account), tag = site ? 'a' : 'div'; return `<${tag} class="card${site ? ' pf-bank' : ''}"${site ? ` href="${site[1]}" target="_blank" rel="noopener noreferrer"` : ''}><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}${site ? `<div class="small pf-open">Open ${site[0]} ↗<span class="sr"> (new tab)</span></div>` : ''}</${tag}>`; }).join('')}
+      <div class="card"><div class="small muted">Lowest ${esc(d.balances.find(b => b.kind === 'bank').account)} balance ahead</div><div class="pf-num${c.lowest.bank < 0 ? ' pf-low' : ''}">${gbp(c.lowest.bank)}</div><div class="small muted">Predicted for ${esc(day(c.lowest.date))}<br>Forecast to ${esc(day(d.until))}</div></div></div>
+    ${endsCard(v2 ? monthEnds(v2) : [], c.months, d.balances.find(b => b.kind === 'bank').account)}
     ${v2 ? importCard(v2) : ''}
     <div class="card"><h2>Past month and forecast to ${day(d.until)}</h2>
       <p class="muted small">Regular items repeat. Each card's payment stays at its last statement's balance until a new statement comes, and one-off transfers continue at the past month's rate.</p>

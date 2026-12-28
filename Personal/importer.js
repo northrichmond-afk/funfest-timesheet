@@ -434,6 +434,15 @@ export function byMonths(list) {
   for (const t of tx) if (t.date < from) { const m = t.date.slice(0, 7); if (!groups.has(m)) groups.set(m, []); groups.get(m).push(t); }
   return { from, latest: part(tx.filter(t => t.date >= from)), months: [...groups].map(([month, l]) => ({ month, ...(month === from.slice(0, 7) ? { to: add(from, -1) } : {}), ...part(l) })) };
 }
+/** The balances at the last n month ends the bank has reached, oldest first: [{month, bank, net: after what was owed on the cards then}].
+ *  Worked back from today's balances; a month the transactions don't go back to is left out. */
+export function monthEnds(d, n = 3) {
+  const b = bank(d), first = d.start || d.accounts.map(a => a.tx[0]?.date || a.date).sort().at(-1), out = [];
+  const at = (a, day) => a.balance - a.tx.reduce((x, t) => x + (t.date > day ? t.amount : 0), 0);
+  let m = b.date.slice(0, 7); if (monthDay(m, 31) > b.date) m = nextMonth(m, -1);
+  for (; out.length < n && monthDay(m, 31) >= first; m = nextMonth(m, -1)) { const e = monthDay(m, 31), v = at(b, e); out.unshift({ month: m, bank: r2(v), net: r2(v + cards(d).reduce((x, c) => x + at(c, e), 0)) }); }
+  return out;
+}
 /** Everything to and from one person, newest first, across the accounts: {tx: [{..., account}], ins, outs, plan, missed}. p: {name,
  *  match}, from d.people. plan: the regular payment theirs is, or -1. missed: whole months with nothing from them, when it is one. */
 export function personOf(d, p) {
