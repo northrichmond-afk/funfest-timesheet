@@ -102,7 +102,7 @@ test('forecast: regular payments once each, late ones flagged, one-offs until pa
   assert.deepEqual(figures(late).forecast.filter(r => r.item === 'Pay')[0].date, '2030-02-08');
 });
 
-test('cards: the statement, then spending at the same rate; yearly fees not repeated', () => {
+test('cards: the statement, then the same each month until a new one; yearly fees not repeated', () => {
   const c = book().accounts[1]; c.date = '2030-01-27'; c.balance = -360;
   c.tx = [{ date: '2029-12-28', text: 'SHOP', amount: -210 }, { date: '2030-01-10', text: 'YEARLY FEE', amount: -100 }, { date: '2030-01-26', text: 'SHOP', amount: -50 }];
   c.tx.unshift({ date: '2029-12-01', text: 'SHOP', amount: -1 });
@@ -110,9 +110,18 @@ test('cards: the statement, then spending at the same rate; yearly fees not repe
   assert.deepEqual(p.bills[0], { date: '2030-02-08', amount: -310, basis: 'Last statement' });
   assert.equal(Math.round(p.rate * 31), 210);
   assert.equal(p.bills[1].date, '2030-03-08');
-  assert.equal(p.bills[1].amount, -Math.round((50 + p.rate * 28) * 100) / 100);
+  assert.deepEqual([p.bills[1].amount, p.bills[1].basis], [-210, 'Same as the last statement']);
   c.statement = { amount: 300, date: '2030-01-24' };
-  assert.equal(cardPlan(c, '2030-01-27', '2030-03-31').bills[0].amount, -300);
+  const bills = (until = '2030-04-30') => cardPlan(c, '2030-01-27', until).bills.map(b => [b.date, b.amount, b.basis]);
+  assert.deepEqual(bills(), [['2030-02-08', -300, 'Last statement'], ['2030-03-08', -200, 'Same as the last statement'], ['2030-04-08', -200, 'Same as the last statement']]);
+  c.tx.push({ date: '2030-01-27', text: 'SHOP', amount: -400 }); c.balance = -750;                                // more than usual already
+  assert.deepEqual(bills().slice(1).map(b => b.slice(1)), [[-450, 'Spent since the last statement'], [-200, 'Same as the last statement']]);
+  c.tx.at(-1).amount = 120; c.tx.at(-1).text = 'PAYMENT RECEIVED - THANK YOU'; c.balance = -230;                  // part of it paid early
+  assert.deepEqual(bills().map(b => b.slice(1)), [[-300, 'Last statement'], [-80, 'Same as the last statement, less £120.00 already paid'], [-200, 'Same as the last statement']]);
+  c.tx.at(-1).amount = 300; c.balance = -50; c.date = '2030-02-09';                                               // the statement's own payment
+  assert.deepEqual(cardPlan(c, '2030-02-09', '2030-03-31').bills.map(b => b.amount), [-200]);
+  c.date = '2030-02-24'; c.statement = { amount: 90, date: '2030-02-24' }; c.balance = -90;                       // a new statement takes its place
+  assert.deepEqual(cardPlan(c, '2030-02-24', '2030-04-30').bills.map(b => [b.date, b.amount]), [['2030-03-08', -90], ['2030-04-08', -90]]);
 });
 
 test('payments that look regular are suggested; card bills and listed ones are not', () => {
