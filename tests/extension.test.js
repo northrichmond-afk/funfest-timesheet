@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { hoMain, woosched } from '../scripts/build-extension.mjs';
+import { lastDue, nextDue } from '../extension/schedule.js';
+import { autoDays } from '../shared/childcontacts.js';
+import { autoStatusHtml } from '../admin/registerauto.js';
+
+const file = n => readFileSync(new URL(`../extension/${n}`, import.meta.url), 'utf8');
+const iso = t => new Date(t).toISOString();
+
+test('extension: the made files are up to date (npm run build:extension) and read what the bookmark reads, never addresses', () => {
+  assert.equal(file('ho-main.js'), hoMain()); assert.equal(file('woosched.js'), woosched());
+  assert.doesNotThrow(() => new Function(hoMain()));
+  assert.match(hoMain(), /Security Word/); assert.doesNotMatch(hoMain(), /Address|School|Postcode/i);
+  const m = JSON.parse(file('manifest.json'));
+  assert.deepEqual(m.permissions, ['alarms', 'storage', 'notifications']);
+  assert.ok(m.host_permissions.every(h => /fun-fest\.co\.uk|funfesthub\.co\.uk/.test(h)), 'only head office and the Hub');
+});
+
+test('extension: due half an hour after each order load, UK time, summer and winter', () => {
+  const now = Date.parse('2026-12-28T09:00:00Z');
+  assert.equal(iso(lastDue(12, 5, now)), '2026-12-28T05:30:00.000Z'); assert.equal(iso(nextDue(12, 5, now)), '2026-12-28T17:30:00.000Z');
+  assert.equal(iso(lastDue(12, 5, Date.parse('2026-12-28T05:29:00Z'))), '2026-12-27T17:30:00.000Z');
+  assert.equal(iso(nextDue(24, 5, now)), '2026-12-29T05:30:00.000Z');
+  assert.equal(iso(nextDue(24, 5, Date.parse('2026-07-01T00:00:00Z'))), '2026-07-01T04:30:00.000Z');
+  assert.equal(iso(nextDue(24, 5, Date.parse('2027-03-27T12:00:00Z'))), '2027-03-28T04:30:00.000Z', 'the day the clocks change');
+});
+
+test('automatic load: the next club day every time, then days with new children', () => {
+  const l = (day, k) => ({ day, child: k, child_id: k, email: `${k}@example.com` });
+  const lines = [l('2026-12-22', 'a'), l('2026-12-29', 'a'), l('2026-12-29', 'b'), l('2026-12-30', 'a'), l('2027-02-15', 'c')], all = ['a', 'b', 'c'].map(child_key => ({ child_key, read_at: 'x' }));
+  assert.deepEqual(autoDays(lines, all, '2026-12-28'), ['2026-12-29']);
+  assert.deepEqual(autoDays(lines, all.slice(0, 2), '2026-12-28'), ['2026-12-29', '2027-02-15']);
+  assert.deepEqual(autoDays(lines, all, '2027-01-05'), [], 'no club day within a week');
+});
+
+test('Setup shows how the last automatic load went', () => {
+  const h = autoStatusHtml({ next: Date.parse('2026-12-28T17:30:00Z'), last: { at: Date.parse('2026-12-28T05:32:00Z'), ok: false, text: '<Sign in>' } });
+  assert.match(h, /17:30/); assert.match(h, /⚠️/); assert.match(h, /&lt;Sign in/);
+});

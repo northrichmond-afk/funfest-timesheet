@@ -5,7 +5,9 @@ import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
 import { clubsLoaded } from '../shared/clubs.js';
 import { allRows } from '../shared/allrows.js';
-import { CONTACTS_FROM, liveLines, contactDays, contactRows } from '../shared/childcontacts.js';
+import { CONTACTS_FROM, liveLines, contactDays, autoDays, contactRows } from '../shared/childcontacts.js';
+import { featureOn } from '../shared/features.js';
+import { bindAuto } from './registerauto.js';
 import { HO_ORIGIN, HO_REGISTERS, HO_BY, registerDay, clubForLocation, mergeChildDetails, dobBookmarklet } from '../shared/dobsync.js';
 
 const clubList = () => clubsLoaded.flatMap(c => [[c.slug, c.name], [c.slug, c.label]]).filter(([, n]) => n);
@@ -23,10 +25,13 @@ async function saveDetails(list, dayLines, club) {
 }
 const keptContacts = club => allRows(o => sb.from('child_contacts').select('child_key,read_at,tries', o).eq('club', club).order('child_key'));
 
-export function listenForDobs(onDone) {
+/** auto: opened by the Chrome extension (#register-auto, extension/) instead of the bookmark: no opener window, messages
+ *  come through the extension's own script on this page, and each of the franchisee's locations is read in turn. */
+export function listenForDobs(onDone, { auto = false } = {}) {
+  const report = [];
   let done = false, run = null, queue = Promise.resolve();
   const box = () => document.getElementById('view');
-  const say = (m, e) => e.source?.postMessage(m, HO_ORIGIN);
+  const say = (m, e) => (auto ? window.postMessage({ ffx: 'to-ext', m }, location.origin) : e.source?.postMessage(m, HO_ORIGIN));
   const clubOf = loc => {
     const club = clubForLocation(loc, clubList());
     if (!club) throw new Error(`No club here matches head office's location “${loc || '?'}”. Pick that club's business in Fun Fest Hub first`);
@@ -35,15 +40,19 @@ export function listenForDobs(onDone) {
 
   // The bookmark is ready: tell it which other days to read, so every child booked since CONTACTS_FROM is covered
   async function start(e) {
+    if (auto) {   // a location that isn't one of this business's clubs, or a club without the Register, is passed over
+      const slug = clubForLocation(e.data.location, clubList());
+      if (!slug || !featureOn('children', clubsLoaded.find(c => c.slug === slug), clubsLoaded)) { run = null; return say({ type: 'ff-days', days: [] }, e); }
+    }
     const club = clubOf(e.data.location);
     const [lines, orders, have] = await Promise.all([
       allRows(o => sb.from('booking_lines').select('line_id,order_id,day,child,child_id,refunded', o).eq('site', club).gte('day', CONTACTS_FROM).order('line_id')),
       allRows(o => sb.from('recon_orders').select('order_id,status,email', o).eq('site', club).order('order_id')),
       keptContacts(club),
     ]);
-    const live = liveLines(lines, orders), days = contactDays(live, have, e.data.day);
-    if (!contactDays(live, have).length && !again(club, e.data.day)) return upToDate(e, club, live);
-    run = { club, label: e.data.location, live, filled: 0, contacts: new Set(), unsure: 0, i: 0, n: days.length + 1 };
+    const live = liveLines(lines, orders), days = auto ? autoDays(live, have) : contactDays(live, have, e.data.day);
+    if (!auto && !contactDays(live, have).length && !again(club, e.data.day)) return upToDate(e, club, live);
+    run = { club, label: e.data.location, live, filled: 0, contacts: new Set(), unsure: 0, i: 0, n: auto ? days.length : days.length + 1 };
     draw();
     say({ type: 'ff-days', days }, e);
   }
@@ -77,7 +86,7 @@ export function listenForDobs(onDone) {
   }
   function draw(end) {
     box().innerHTML = `<div class="card"><h2>${end ? 'Registers: done ✓' : `Reading head office: ${esc(run.label)}`}</h2>
-      ${end ? '' : `<p><progress max="${run.n}" value="${run.i}" style="width:100%"></progress><br>Day ${Math.min(run.i + 1, run.n)} of ${run.n}. Keep this window and the head office page open and showing. If you have to stop, what's been read is saved: click the bookmark again to carry on.</p>`}
+      ${end ? '' : `<p><progress max="${run.n}" value="${run.i}" style="width:100%"></progress><br>Day ${Math.min(run.i + 1, run.n)} of ${run.n}${auto ? '. This is the automatic load: the window closes by itself when it’s done.' : ". Keep this window and the head office page open and showing. If you have to stop, what's been read is saved: click the bookmark again to carry on."}</p>`}
       <p><b>${run.contacts.size}</b> children's contacts and collection passwords saved; <b>${run.filled}</b> records filled in (date of birth, medical and SEND notes that weren't known yet).</p>
       ${run.unsure ? `<p class="small muted">${run.unsure} left out: two families' children share the name that day.</p>` : ''}
       ${end ? '<p class="small muted">See them on Dashboard › Register › 👪 Parents. You can close this window.</p>' : ''}</div>`;
@@ -94,18 +103,19 @@ export function listenForDobs(onDone) {
       <p class="msg warn">This is the old bookmark: it doesn't read contacts or collection passwords. Delete it and drag the new one from Setup › Connections › Registers.</p></div>`;
   }
 
-  window.addEventListener('message', e => {
-    if (e.origin !== HO_ORIGIN || e.source !== window.opener) return;
-    const t = e.data?.type;
-    if (!['ff-dob', 'ff-start', 'ff-day', 'ff-end', 'ff-stop'].includes(t)) return;
-    if (t === 'ff-dob' || t === 'ff-start') { if (done) return; done = true; }
+  window.addEventListener('message', ev => {
+    if (auto ? ev.source !== window || ev.data?.ffx !== 'to-page' : ev.origin !== HO_ORIGIN || ev.source !== window.opener) return;
+    const e = auto ? { data: ev.data.m } : ev, t = e.data?.type;
+    if (!['ff-dob', 'ff-start', 'ff-day', 'ff-end', 'ff-stop', ...(auto ? ['ff-finished'] : [])].includes(t)) return;
+    if (t === 'ff-dob' || t === 'ff-start') { if (done && !auto) return; done = true; }
     queue = queue.then(async () => {   // one at a time, in order
       if (run?.failed || run?.upToDate) return;
+      if (t === 'ff-finished') return say({ type: 'ff-saved', text: report.length ? report.join('. ') : 'No club here matches head office’s locations', ok: report.length > 0 }, e);
       if (t === 'ff-dob') { await oldBookmark(e); onDone?.(); }
       else if (t === 'ff-start') await start(e);
       else if (!run) return;
       else if (t === 'ff-day') await day(e);
-      else if (t === 'ff-end') { draw(true); toast('Head office details saved ✓', 6000); onDone?.(); }
+      else if (t === 'ff-end') { report.push(`${run.label}: ${run.n ? `${run.contacts.size} children’s contacts loaded` : 'nothing new'}`); draw(true); toast('Head office details saved ✓', 6000); onDone?.(); }
       else box().insertAdjacentHTML('beforeend', `<div class="card msg warn">Stopped: ${esc(e.data.message)}. What was read is saved.</div>`);
     }).catch(err => {
       run = { ...(run || {}), failed: true };
@@ -114,7 +124,7 @@ export function listenForDobs(onDone) {
       box().insertAdjacentHTML('beforeend', `<div class="card msg bad">Registers: ${esc(msg)}</div>`);
     });
   });
-  const ping = () => { if (done) return; try { window.opener?.postMessage('ff-ready', HO_ORIGIN); } catch { /* opener gone */ } setTimeout(ping, 1500); };
+  const ping = () => { if (done) return; try { if (auto) say({ type: 'ff-ready' }); else window.opener?.postMessage('ff-ready', HO_ORIGIN); } catch { /* opener gone */ } setTimeout(ping, 1500); };
   ping();
 }
 
@@ -131,7 +141,7 @@ export async function registersRow() {
       To update: open Registers (signed in), pick the <b>location</b>, then click the <b>Register Sync</b> bookmark. Add it once by dragging <b>⭐ Register Sync</b> (next to Open Registers) to your bookmarks bar.`,
     buttons: `<a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open Registers</a>
       <a class="btn" id="hoBm" href="#" title="Drag this onto your bookmarks bar">⭐ Register Sync</a>`,
-    help: `<details class="ds-sub" id="hoDob">
+    help: `<div id="hoAuto"></div><details class="ds-sub" id="hoDob">
     <summary><b>How the Registers bookmark works</b> <span class="small muted">what it reads, step by step</span></summary>
     <div class="stack" style="max-width:720px;margin-top:.8rem">
       <p class="small muted">Head office's management site has no way for the app to read it, so a bookmark does it for you. From the registers it reads each child's
@@ -150,6 +160,7 @@ export async function registersRow() {
   };
 }
 export function bindRegisters(root) {
+  bindAuto(root.querySelector('#hoAuto'));
   const a = root.querySelector('#hoBm');
   if (!a) return;
   a.href = dobBookmarklet(`${location.origin}${location.pathname}#dob-import`, location.origin);

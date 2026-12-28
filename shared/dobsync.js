@@ -67,23 +67,15 @@ export function mergeChildDetails(list, kids, club, existing = new Map(), at = n
   }
   return [...out.values()];
 }
-/** The bookmark (runs on head office's Registers page): see the top of this file for what it reads. Written as plain
- *  source so it can be read (a child already read on an earlier day isn't opened again); it only ever talks to the Fun Fest Hub window it opened (origin checked both ways). */
-export function dobBookmarklet(target, adminOrigin) {
-  const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(adminOrigin)};`
-    + `if(location.origin!=='${HO_ORIGIN}'){alert('Open the head office Registers page first');return}`
-    + `if(window.ffBusy){alert('Already reading: look at the Fun Fest Hub window');return}`
-    + `const S=ms=>new Promise(r=>setTimeout(r,ms)),X=e=>(e?.textContent||'').trim().replace(/\\s+/g,' '),L=(e,t)=>e.children.length===0&&X(e)===t,Q=(q,r=document)=>[...r.querySelectorAll(q)];`
+/** Reading head office's Registers page, as source text: used by the bookmark below and by the Chrome extension
+ *  (extension/ho-main.js, made from it by scripts/build-extension.mjs), so both read exactly the same things. Whoever
+ *  uses it defines S(ms), a pause, and bad(), true when the run has to stop. */
+export const HO_READER = `const X=e=>(e?.textContent||'').trim().replace(/\\s+/g,' '),L=(e,t)=>e.children.length===0&&X(e)===t,Q=(q,r=document)=>[...r.querySelectorAll(q)];`
+    + `const until=async(f,ms)=>{for(const t=Date.now();Date.now()-t<ms;){if(f())return true;if(bad())return false;await S(100)}return !!f()};`
     + `const eyes=()=>Q('ion-icon[name="eye-outline"]').filter(e=>!e.closest('ion-modal'));`
     + `const loc=()=>X(document.querySelector('ion-select')?.shadowRoot?.querySelector('.select-text,[part=text]'));`
     + `const title=()=>Q('ion-title,.title,ion-toolbar').map(X).find(t=>/Registers/.test(t))||'';`
     + `const day=()=>{const m=title().match(/(\\d+)[a-z]*\\s+([A-Za-z]{3})[a-z]*\\s+(\\d{4})/);return m?m[3]+'-'+String('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[2])/3+1).padStart(2,'0')+'-'+m[1].padStart(2,'0'):''};`
-    + `if(!loc()||/^select/i.test(loc())){alert('Pick the location first (top left), then click the bookmark again');return}`
-    + `const w=window.open(A,'ffdob'+Date.now(),'popup,width=560,height=700');`
-    + `if(!w){alert('Your browser blocked Fun Fest Hub from opening. Allow pop-ups for this site, then click the bookmark again.');return}`
-    + `window.ffBusy=true;const place=loc();let ready=false,days=null,stop='';const T0=document.title;`
-    + `const onMsg=e=>{if(e.origin!==O||e.source!==w)return;if(e.data==='ff-ready')ready=true;if(e.data?.type==='ff-days')days=e.data.days||[];if(e.data?.type==='ff-error')stop=e.data.message||'error'};addEventListener('message',onMsg);`
-    + `const post=m=>w.postMessage(m,O),until=async(f,ms)=>{for(const t=Date.now();Date.now()-t<ms;){if(f())return true;if(w.closed||stop)return false;await S(100)}return !!f()};`
     + `const shut=async m=>{if(m){m.animated=false;await m.dismiss?.();await until(()=>!m.isConnected,3000)}},shutAll=async()=>{for(const m of Q('ion-modal').reverse())await shut(m)};`
     // one child's Contact Info pop-up: only the labels named here are read
     + `const info=async(card,name)=>{const b=Q('ion-label',card).find(e=>X(e)==='Contact Info')?.closest('ion-button');if(!b)return null;const was=new Set(Q('ion-modal'));b.click();let m;`
@@ -96,12 +88,26 @@ export function dobBookmarklet(target, adminOrigin) {
     + `while(b&&!b.matches('ion-modal')&&Q('ion-col',b).filter(e=>L(e,'D.O.B.')).length!==1)b=b.parentElement;if(!b||b.matches('ion-modal'))continue;`
     + `const V=t=>X(Q('ion-col',b).find(e=>L(e,t))?.nextElementSibling);const R=t=>(Q('ion-col',b).find(e=>L(e,t))?.nextElementSibling?.textContent||'').trim();`
     + `const n=X(l.nextElementSibling);if(n)o.push({b,name:n,dob:V('D.O.B.'),medical:R('Medical Notes'),send:R('SEND Notes'),word:V('Security Word')})}return o};`
-    + `const known=new Map(),read=async(i,n)=>{const all=new Map(),E=eyes().length;for(let k=0;k<E;k++){if(w.closed||stop)return null;document.title='Fun Fest Hub: day '+i+' of '+n+', register '+(k+1)+' of '+E;`
+    + `const known=new Map(),read=async(i,n)=>{const all=new Map(),E=eyes().length;for(let k=0;k<E;k++){if(bad())return null;document.title='Fun Fest Hub: day '+i+' of '+n+', register '+(k+1)+' of '+E;`
     + `const eye=eyes()[k];(eye.closest('ion-item')||eye).click();await until(()=>cards().length,5000);await S(300);`
     + `for(const c of cards()){const id=c.name.toLowerCase(),kid=all.get(id)||{name:c.name,dob:c.dob,medical:c.medical,send:c.send};all.set(id,kid);`
-    + `const kk=id+'|'+c.dob;if(!kid.contacts&&!w.closed){const x=known.get(kk)||await info(c.b,c.name);if(x){known.set(kk,x);kid.contacts=x.contacts;kid.word=x.word||c.word}}}await shutAll()}return[...all.values()]};`
+    + `const kk=id+'|'+c.dob;if(!kid.contacts&&!bad()){const x=known.get(kk)||await info(c.b,c.name);if(x){known.set(kk,x);kid.contacts=x.contacts;kid.word=x.word||c.word}}}await shutAll()}return[...all.values()]};`
     + `const go=async d=>{const i=document.querySelector('input[type=date]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,d);for(const t of['input','change','blur'])i.dispatchEvent(new Event(t,{bubbles:true}));`
-    + `await S(300);document.querySelector('ion-icon[name=refresh-outline]')?.closest('ion-button,button')?.click();if(!await until(()=>day()===d,10000))return false;await S(1500);await until(()=>eyes().length,6000);return true};`
+    + `await S(300);document.querySelector('ion-icon[name=refresh-outline]')?.closest('ion-button,button')?.click();if(!await until(()=>day()===d,10000))return false;await S(1500);await until(()=>eyes().length,6000);return true};`;
+/** The bookmark (runs on head office's Registers page): see the top of this file for what it reads. Written as plain
+ *  source so it can be read (a child already read on an earlier day isn't opened again); it only ever talks to the Fun Fest Hub window it opened (origin checked both ways). */
+export function dobBookmarklet(target, adminOrigin) {
+  const code = `(async()=>{const A=${JSON.stringify(target)},O=${JSON.stringify(adminOrigin)};`
+    + `if(location.origin!=='${HO_ORIGIN}'){alert('Open the head office Registers page first');return}`
+    + `if(window.ffBusy){alert('Already reading: look at the Fun Fest Hub window');return}`
+    + `let w,stop='';const S=ms=>new Promise(r=>setTimeout(r,ms)),bad=()=>w.closed||stop;`
+    + HO_READER
+    + `if(!loc()||/^select/i.test(loc())){alert('Pick the location first (top left), then click the bookmark again');return}`
+    + `w=window.open(A,'ffdob'+Date.now(),'popup,width=560,height=700');`
+    + `if(!w){alert('Your browser blocked Fun Fest Hub from opening. Allow pop-ups for this site, then click the bookmark again.');return}`
+    + `window.ffBusy=true;const place=loc();let ready=false,days=null;const T0=document.title;`
+    + `const onMsg=e=>{if(e.origin!==O||e.source!==w)return;if(e.data==='ff-ready')ready=true;if(e.data?.type==='ff-days')days=e.data.days||[];if(e.data?.type==='ff-error')stop=e.data.message||'error'};addEventListener('message',onMsg);`
+    + `const post=m=>w.postMessage(m,O); `
     + `try{if(!await until(()=>ready,45000))throw Error(w.closed?'the Fun Fest Hub window was closed':'Fun Fest Hub did not answer. Make sure you are signed in to Fun Fest Hub (admin) in this browser, then click the bookmark again');`
     + `await shutAll();const first=day();post({type:'ff-start',location:place,day:first});if(!await until(()=>days,45000))throw Error(stop||'Fun Fest Hub did not answer');`
     + `const list=[...(eyes().length?[first]:[]),...days.filter(d=>d!==first)];for(let i=0;i<list.length;i++){if(i||list[0]!==first){if(!await go(list[i]))continue}`

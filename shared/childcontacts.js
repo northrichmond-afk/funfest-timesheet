@@ -24,6 +24,14 @@ function sharedNames(lines) {
   return new Set([...emails].filter(([, s]) => s.size > 1).map(([n]) => n));
 }
 
+/** Days for the automatic load (Chrome extension): the club's next day with bookings (today or later, at most a week
+ *  ahead) every time, so changed contacts and passwords are picked up, then the days for children with no contacts yet. */
+export function autoDays(lines, have = [], today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())) {
+  const week = new Date(`${today}T12:00:00Z`); week.setUTCDate(week.getUTCDate() + 7);
+  const last = week.toISOString().slice(0, 10), next = (lines || []).map(l => l.day).filter(d => d >= today && d <= last).sort()[0];
+  return [...(next ? [next] : []), ...contactDays(lines, have, next || null).filter(d => d !== next)];
+}
+
 /** The fewest days (near enough) that show every child who has no contacts yet, the busiest first. `shown` is the
  *  day already open on head office's page: it is always read, so its children don't need another day. A child whose name two
  *  families share on a day can't be read from that day, so it never asks for it. None = everything is up to date. */
