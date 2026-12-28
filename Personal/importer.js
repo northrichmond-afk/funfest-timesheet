@@ -1,0 +1,236 @@
+// Reads the CSV files HSBC and Amex let you download, keeps the transactions, and works out the forecast from them.
+// Pure (no page, no database), tested in tests/personal.test.js. Never put real transactions or names in this repo.
+const DAY = 864e5;
+const r2 = v => Math.round(v * 100) / 100;
+const iso = t => new Date(t).toISOString().slice(0, 10);
+const T = s => Date.parse(s);
+const add = (s, n) => iso(T(s) + n * DAY);
+export const key = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// ---- reading a CSV ----
+export function csvRows(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const s = String(text).replace(/^\uFEFF/, '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(c => c.replace(/\s+/g, ' ').trim())).filter(r => r.some(Boolean));
+}
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+export function readDate(s) {
+  let m, y, mo, d;
+  if ((m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s))) [, y, mo, d] = m.map(Number);
+  else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(s))) [, d, mo, y] = m.map(Number);
+  else if ((m = /^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ -](\d{2}|\d{4})$/.exec(s))) { d = +m[1]; mo = MONTHS[m[2].toLowerCase()]; y = +m[3]; }
+  else return null;
+  if (y < 100) y += 2000;
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return mo && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? iso(+t) : null;
+}
+export function readAmount(s) {
+  const v = String(s ?? '').replace(/[£,\s]/g, '').replace('−', '-');
+  if (!v) return null;
+  const neg = /^\(.*\)$/.test(v), n = Number(v.replace(/[()]/g, ''));
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+
+/** {tx: [{date, text, amount}], balance?} with money out negative, or {error}. kind: 'bank' or 'card'. */
+export function readFile(text, kind) {
+  if (/^PK|^\xD0\xCF|^%PDF/.test(text)) return { error: 'That isn\'t a CSV file. Download it again and choose CSV.' };
+  const rows = csvRows(text);
+  const h = rows.findIndex(r => r.some(c => /^date$/i.test(c)) && r.length >= 3);
+  const col = (...names) => h < 0 ? -1 : rows[h].findIndex(c => names.some(n => n.test(c)));
+  let c;
+  if (h >= 0) c = { date: col(/^date$/i), text: col(/^description$/i, /^details?$/i), type: col(/^type$/i), amount: col(/^(amount|value)\b/i), out: col(/^(paid|money) out/i), in: col(/^(paid|money) in/i), bal: col(/^balance/i), member: col(/^card ?member$/i) };
+  else if (rows[0]?.length >= 3 && readDate(rows[0][0])) c = { date: 0, text: 1, type: -1, amount: 2, out: -1, in: -1, bal: -1, member: -1 };
+  else return { error: 'The columns weren\'t recognised. It needs a date, a description and an amount.' };
+  if (c.text < 0 || (c.amount < 0 && (c.out < 0 || c.in < 0))) return { error: 'The columns weren\'t recognised. It needs a date, a description and an amount.' };
+  if (kind === 'bank' && c.member >= 0) return { error: 'This looks like an Amex file. Choose it next to Amex instead.' };
+  const tx = [], skipped = [], bals = [];
+  for (const r of rows.slice(h + 1)) {
+    const date = readDate(r[c.date] || '');
+    let amount = c.amount >= 0 ? readAmount(r[c.amount]) : null;
+    if (c.amount < 0) { const o = readAmount(r[c.out]), i = readAmount(r[c.in]); if (o !== null || i !== null) amount = r2(Math.abs(i || 0) - Math.abs(o || 0)); }
+    if (/balance (brought|carried) forward/i.test(r[c.text] || '')) continue;
+    if (!date || amount === null) { skipped.push(r.join(', ')); continue; }
+    tx.push({ date, text: r[c.text] || '(no description)', amount: r2(amount) });
+    if (c.bal >= 0) { const b = readAmount(r[c.bal]); if (b !== null) bals.push({ date, balance: b }); }
+  }
+  if (!tx.length) return { error: 'No transactions were found in that file.' };
+  if (kind === 'card' && c.amount >= 0) {                       // Amex lists spending as positive, HSBC cards as negative
+    const pay = tx.find(t => /PAYMENT ?RECEIVED|PAYMENT ?THANK/i.test(key(t.text)) || /payment received|thank you/i.test(t.text));
+    const spendPositive = pay ? pay.amount < 0 : tx.filter(t => t.amount > 0).length * 2 >= tx.length;
+    if (spendPositive) for (const t of tx) t.amount = r2(-t.amount);
+  }
+  tx.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const res = { tx, from: tx[0].date, to: tx.at(-1).date, skipped: skipped.length };
+  const newest = bals.filter(b => b.date === res.to);
+  if (kind === 'bank' && newest.length === 1) res.balance = newest[0].balance;   // more than one that day: the order isn't certain
+  return res;
+}
+
+// ---- adding it to what's kept ----
+/** The account's transactions once the file is added. A file holds everything between its first and last day, so it
+ *  replaces what was there; on those two days, which it may hold only part of, nothing is lost or doubled. */
+export function merge(old, file) {
+  const kept = old.filter(t => t.date < file.from || t.date > file.to), fresh = file.tx.map(t => ({ ...t }));
+  const count = new Map(); const k = t => `${t.date}|${t.amount}|${key(t.text)}`;
+  for (const t of fresh) count.set(k(t), (count.get(k(t)) || 0) + 1);
+  for (const t of old) {
+    if (t.date !== file.from && t.date !== file.to) continue;
+    if (t.src === 'workbook') continue;                        // worded differently in the old workbook, so the bank's copy wins
+    const n = count.get(k(t)) || 0;
+    if (n) count.set(k(t), n - 1); else kept.push(t);
+  }
+  return [...kept, ...fresh].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+
+/** What the balance should be from the last one plus what came after it (null when it can't be known). */
+export function expected(account, tx, to) {
+  if (!account.date || account.date > to) return null;
+  return r2(account.balance + tx.filter(t => t.date > account.date && t.date <= to).reduce((a, t) => a + t.amount, 0));
+}
+
+/** New data with the file added. balance: what the bank shows now (cards: negative when money is owed). */
+export const addFiles = (d, id, files, balance, today, statement = null) => files.reduce((n, f, i) => addFile(n, id, f, balance, today, i === files.length - 1 ? statement : null, d.accounts.find(a => a.id === id).date), d);
+export function addFile(d, id, file, balance, today, statement = null, since = null) {
+  const n = structuredClone(d), a = n.accounts.find(x => x.id === id);
+  const oldest = add(today, -400); const before = since || a.date;
+  a.tx = merge(a.tx, file).filter(t => t.date >= oldest);
+  a.balance = r2(balance); a.date = today;
+  if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
+  for (const p of n.plans) {                                   // regular amounts follow the latest real payment
+    if (p.every !== 'month' || p.fixed) continue;
+    const m = paidBy(n, p).at(-1);
+    if (m && m.date >= before) p.amount = m.amount;               // an amount changed by hand stays until a newer payment
+  }
+  return n;
+}
+
+const lastCut = (c, today) => { const ym = today.slice(0, 7), x = monthDay(ym, c.cutDay); return x <= today ? x : monthDay(nextMonth(ym, -1), c.cutDay); };
+
+// ---- matching payments to the regular list ----
+const fits = (p, t) => Math.sign(p.amount) === Math.sign(t.amount) && String(p.match || '').split('|').map(key).some(m => m && key(t.text).includes(m));
+const owner = (d, t) => d.plans.filter(p => p.every === 'month' && fits(p, t)).reduce((a, p) => !a || Math.abs(p.amount - t.amount) < Math.abs(a.amount - t.amount) ? p : a, null);
+const bank = d => d.accounts.find(a => a.kind === 'bank');
+const cards = d => d.accounts.filter(a => a.kind === 'card');
+const isOnce = (p, t) => p.every !== 'month' && fits(p, t) && Math.abs(p.amount - t.amount) <= Math.abs(p.amount) * .02 && Math.abs(T(t.date) - T(p.date)) <= 10 * DAY;
+const paidBy = (d, p) => bank(d).tx.filter(t => p.every === 'month' ? owner(d, t) === p : isOnce(p, t));
+const cardBill = (d, t) => t.amount < 0 && cards(d).some(c => c.match.split('|').map(key).some(m => key(t.text).includes(m)));
+
+export const LARGE = 1000;   // a single payment this big isn't treated as everyday spending
+export function groupOf(d, t) {
+  if (cardBill(d, t)) return 'Card bills';
+  const p = owner(d, t) || d.plans.find(x => isOnce(x, t));
+  if (p) return p.group;
+  return Math.abs(t.amount) >= LARGE ? 'Large one-offs' : 'One-off transfers';
+}
+
+/** Payments that came twice or more, in different months, at about the same amount and day, and aren't on the list. */
+export function suggestions(d) {
+  const a = bank(d), from = add(a.date, -100), seen = new Map();
+  for (const t of a.tx) {
+    if (t.date < from || cardBill(d, t) || owner(d, t)) continue;
+    const k = key(t.text).replace(/\d+/g, '') + (t.amount < 0 ? '-' : '+');
+    if (!seen.has(k)) seen.set(k, []); seen.get(k).push(t);
+  }
+  return [...seen.values()].filter(l => new Set(l.map(t => t.date.slice(0, 7))).size === l.length && l.length >= 2)
+    .filter(l => { const v = l.map(t => Math.abs(t.amount)), days = l.map(t => +t.date.slice(8)); return Math.max(...v) <= Math.min(...v) * 1.25 && Math.max(...days) - Math.min(...days) <= 6; })
+    .map(l => { const t = l.at(-1); return { text: t.text, amount: t.amount, day: +t.date.slice(8), times: l.length, last: t.date }; })
+    .filter(s => s.last > add(a.date, -45) && !(d.ignored || []).includes(key(s.text)));
+}
+
+/** Which account a file in the folder is for, or '' when that isn't clear (the person then says). */
+export function whichAccount(d, name, text) {
+  const n = key(name), byName = d.accounts.filter(a => a.kind === 'card' && key(a.name).split(/HSBC/).some(w => w && n.includes(w)));
+  if (/card ?member/i.test(text.split('\n')[0])) return d.accounts.find(a => /amex/i.test(a.name))?.id || '';
+  if (byName.length === 1) return byName[0].id;
+  const asBank = readFile(text, 'bank');
+  if (asBank.error) return '';
+  const known = asBank.tx.filter(t => owner(d, t) || cardBill(d, t)).length;
+  if (known >= 2 && known * 5 >= asBank.tx.length) return bank(d).id;
+  const paid = cards(d).filter(c => !/amex/i.test(c.name));
+  return asBank.tx.some(isPayment) && paid.length === 1 ? paid[0].id : '';
+}
+
+// ---- the forecast ----
+const monthDay = (ym, day) => { const [y, m] = ym.split('-').map(Number); return iso(Date.UTC(y, m - 1, Math.min(day, new Date(Date.UTC(y, m, 0)).getUTCDate()))); };
+const nextMonth = (ym, n = 1) => { const [y, m] = ym.split('-').map(Number); return iso(Date.UTC(y, m - 1 + n, 1)).slice(0, 7); };
+const working = (s, early) => { while ([0, 6].includes(new Date(T(s)).getUTCDay())) s = add(s, early ? -1 : 1); return s; };
+
+/** A card's coming bills and what's spent on it a day, from its last whole statement (its real amount when typed in). */
+export function cardPlan(c, asOf, until) {
+  const ref = c.date < asOf ? c.date : asOf;                                       // the card may be less up to date than the bank
+  const cut = ym => monthDay(ym, c.cutDay), pays = ym => working(monthDay(c.payDay > c.cutDay ? ym : nextMonth(ym), c.payDay));
+  let ym = ref.slice(0, 7); if (cut(ym) > ref) ym = nextMonth(ym, -1);             // the last statement made
+  const end = cut(ym), start = cut(nextMonth(ym, -1)), first = c.tx[0]?.date || end;
+  const typed = c.statement && Math.abs(T(c.statement.date) - T(end)) <= 12 * DAY ? c.statement.amount : null;
+  const yearly = (c.yearly || []).map(key), once = t => yearly.some(y => key(t.text).includes(y));
+  const cycle = c.tx.filter(t => t.date > start && t.date <= end && !isPayment(t)), from = first > add(start, 1) ? add(first, -1) : start;
+  const sum = l => -l.reduce((a, t) => a + t.amount, 0);
+  const days = Math.max(1, (T(end) - T(typed === null ? from : start)) / DAY);
+  const rate = Math.max(0, ((typed === null ? sum(cycle) : typed) - sum(cycle.filter(once))) / days);
+  const owed0 = -c.balance, bills = [];
+  const billed = typed ?? Math.max(0, owed0 - sum(c.tx.filter(t => t.date > end)));  // what was owed when the statement was made
+  let left = owed0, at = ref;
+  if (pays(ym) > ref && billed > 0) { bills.push({ date: pays(ym), amount: -r2(billed), basis: 'Last statement' }); left -= billed; }
+  for (let m = nextMonth(ym); pays(m) <= until; m = nextMonth(m)) {
+    const owed = left + rate * (T(cut(m)) - T(at)) / DAY; at = cut(m);
+    if (owed > 0) { bills.push({ date: pays(m), amount: -r2(owed), basis: 'Last statement\'s spending rate' }); left = 0; } else left = owed;
+  }
+  return { rate, bills };
+}
+const isPayment = t => /payment received|thank you|direct debit payment/i.test(t.text);
+
+/** Everything the page shows, in the shape cashflow.js takes. */
+export function figures(d) {
+  const b = bank(d), asOf = b.date, until = monthDay(nextMonth(asOf.slice(0, 7), 3), 31), out = [];
+  const put = (date, item, group, amount, basis) => { if (date > asOf && date <= until) out.push({ date, item, group, amount: r2(amount), basis }); };
+  for (const p of d.plans) {
+    const paid = paidBy(d, p).map(t => t.date);
+    if (p.every !== 'month') {
+      if (paid.length) continue;
+      put(p.date > asOf ? p.date : p.date > add(asOf, -5) ? add(asOf, 1) : '', p.name, p.group, p.amount, 'Planned');
+      continue;
+    }
+    for (let ym = nextMonth(asOf.slice(0, 7), -1); ym <= until.slice(0, 7); ym = nextMonth(ym)) {
+      const due = working(monthDay(ym, p.day), p.early);
+      if ((p.from && due < p.from) || (p.until && due > p.until)) continue;
+      if (due > asOf) { if (!paid.some(x => x > add(due, -8))) put(due, p.name, p.group, p.amount, 'Repeats monthly'); }
+      else if (due > add(asOf, -5) && !paid.some(x => x > add(due, -8))) put(add(asOf, 1), p.name, p.group, p.amount, `Expected on ${due.slice(8)}/${due.slice(5, 7)}, not seen yet`);
+    }
+  }
+  const rates = {};
+  for (const c of cards(d)) { const p = cardPlan(c, asOf, until); rates[c.id] = p.rate; for (const x of p.bills) put(x.date, `${c.name} bill`, 'Card bills', x.amount, x.basis); }
+
+  const past = b.tx.filter(t => t.date > add(asOf, -30) && t.date <= asOf).map(t => ({ ...t, group: groupOf(d, t) }));
+  const everyday = Math.min(0, past.filter(t => t.group === 'One-off transfers').reduce((a, t) => a + t.amount, 0));
+  for (let x = add(asOf, 1); x <= until; x = add(x, 1)) if (new Date(T(x)).getUTCDay() === 5 && everyday) put(x, 'One-off transfers (weekly allowance)', 'One-off transfers', everyday / 30 * 7, 'Past 30 days\' average');
+  out.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+
+  let run = b.balance; const ledger = [];
+  for (const t of [...past].reverse()) { ledger.unshift({ date: t.date, item: t.text, group: t.group, amount: t.amount, balance: r2(run) }); run -= t.amount; }
+  return { until, balances: [{ account: b.name, kind: 'bank', balance: b.balance, as_of: asOf }, ...cards(d).map(c => ({ account: c.name, kind: 'card', balance: c.balance, as_of: c.date, daily_spend: rates[c.id] }))],
+    ledger, forecast: out, checks: [], excluded: d.excluded || [] };
+}
+
+/** The reason saved data or a backup can't be used, or ''. */
+export function wrong(d) {
+  const day = s => /^\d{4}-\d\d-\d\d$/.test(s || ''), num = v => typeof v === 'number' && Number.isFinite(v);
+  if (!d || d.version !== 2 || !Array.isArray(d.accounts) || !Array.isArray(d.plans)) return 'It isn\'t a cash flow file.';
+  if (d.accounts.filter(a => a.kind === 'bank').length !== 1) return 'It needs exactly one bank account.';
+  for (const a of d.accounts) {
+    if (!a.id || !a.name || !num(a.balance) || !day(a.date) || !Array.isArray(a.tx)) return 'An account is incomplete.';
+    if (a.kind === 'card' && !(num(a.cutDay) && num(a.payDay) && a.match)) return 'A card has no statement or payment day.';
+    if (!a.tx.every(t => day(t.date) && num(t.amount) && typeof t.text === 'string')) return 'A transaction has a wrong date or amount.';
+  }
+  if (!d.plans.every(p => p.name && num(p.amount) && p.amount && (p.every === 'month' ? num(p.day) && p.day >= 1 && p.day <= 31 : day(p.date)))) return 'A regular or planned payment is incomplete.';
+  return '';
+}
