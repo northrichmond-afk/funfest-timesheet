@@ -29,11 +29,13 @@ test('extension: due half an hour after each order load, UK time, summer and win
 
 test('automatic load: the next club day every time, then days with new children', () => {
   const l = (day, k) => ({ day, child: k, child_id: k, email: `${k}@example.com` });
-  const lines = [l('2026-12-22', 'a'), l('2026-12-29', 'a'), l('2026-12-29', 'b'), l('2026-12-30', 'a'), l('2027-02-15', 'c')], all = ['a', 'b', 'c'].map(child_key => ({ child_key, read_at: 'x' }));
+  const lines = [l('2026-12-22', 'a'), l('2026-12-29', 'a'), l('2026-12-29', 'b'), l('2026-12-30', 'a'), l('2027-02-15', 'c')], all = ['a', 'b', 'c'].map(child_key => ({ child_key, read_at: '2026-12-20T09:00:00Z' }));
   assert.deepEqual(autoDays(lines, all, '2026-12-28'), ['2026-12-29']);
   assert.deepEqual(autoDays(lines, all.slice(0, 2), '2026-12-28'), ['2026-12-29', '2027-02-15']);
   assert.deepEqual(autoDays(lines, all, '2027-01-05'), [], 'no club day within a week');
   assert.deepEqual(autoDays(lines, all, '2027-01-05', true), ['2026-12-30'], 'Load now: the last club day again');
+  assert.deepEqual(autoDays(lines, all.map(r => ({ ...r, read_at: '2027-01-05T09:54:00Z' })), '2027-01-05', true), [], 'already read today: not again');
+  assert.deepEqual(autoDays(lines.filter(l => l.day < '2027-01-01'), all, '2027-01-31', true), [], 'too long ago to read again');
   assert.deepEqual(autoDays(lines, all, '2026-12-28', true), ['2026-12-29']);
 });
 

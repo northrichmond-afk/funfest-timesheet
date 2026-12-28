@@ -24,16 +24,22 @@ function sharedNames(lines) {
   return new Set([...emails].filter(([, s]) => s.size > 1).map(([n]) => n));
 }
 
+const RECENT_DAYS = 14;
 /** Days for the automatic load (Chrome extension): the club's next day with bookings (today or later, at most a week
  *  ahead) every time, so changed contacts and passwords are picked up, then the days for children with no contacts yet.
- *  again (Load now): with none of those, the club's last day is read again. */
+ *  again (Load now): with none of those, the club's last day is read again, if it's recent and hasn't been read today. */
 export function autoDays(lines, have = [], today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date()), again = false) {
   const week = new Date(`${today}T12:00:00Z`); week.setUTCDate(week.getUTCDate() + 7);
   const last = week.toISOString().slice(0, 10), next = (lines || []).map(l => l.day).filter(d => d >= today && d <= last).sort()[0];
   const days = [...(next ? [next] : []), ...contactDays(lines, have, next || null).filter(d => d !== next)];
   if (days.length || !again) return days;
-  const past = (lines || []).map(l => l.day).filter(d => d < today).sort().at(-1);
-  return past ? [past] : [];
+  // Read again only while it's recent (RECENT_DAYS), and once a day: pressed again, or tried again after a failure, there's nothing to read
+  const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - RECENT_DAYS);
+  const past = (lines || []).map(l => l.day).filter(d => d < today && d >= from.toISOString().slice(0, 10)).sort().at(-1);
+  if (!past) return [];
+  const kids = new Set(lines.filter(l => l.day === past).map(contactKey));
+  const readToday = have.some(r => kids.has(r.child_key) && r.read_at && String(r.read_at).slice(0, 10) >= today);
+  return readToday ? [] : [past];
 }
 
 /** The fewest days (near enough) that show every child who has no contacts yet, the busiest first. `shown` is the
