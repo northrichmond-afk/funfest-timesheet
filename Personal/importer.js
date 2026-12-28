@@ -99,9 +99,10 @@ export function expected(account, tx, to) {
 }
 
 /** New data with the file added. balance: what the bank shows now (cards: negative when money is owed). */
-export function addFile(d, id, file, balance, today, statement = null) {
+export const addFiles = (d, id, files, balance, today, statement = null) => files.reduce((n, f, i) => addFile(n, id, f, balance, today, i === files.length - 1 ? statement : null, d.accounts.find(a => a.id === id).date), d);
+export function addFile(d, id, file, balance, today, statement = null, since = null) {
   const n = structuredClone(d), a = n.accounts.find(x => x.id === id);
-  const oldest = add(today, -400); const before = a.date;
+  const oldest = add(today, -400); const before = since || a.date;
   a.tx = merge(a.tx, file).filter(t => t.date >= oldest);
   a.balance = r2(balance); a.date = today;
   if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
@@ -144,6 +145,19 @@ export function suggestions(d) {
     .filter(l => { const v = l.map(t => Math.abs(t.amount)), days = l.map(t => +t.date.slice(8)); return Math.max(...v) <= Math.min(...v) * 1.25 && Math.max(...days) - Math.min(...days) <= 6; })
     .map(l => { const t = l.at(-1); return { text: t.text, amount: t.amount, day: +t.date.slice(8), times: l.length, last: t.date }; })
     .filter(s => s.last > add(a.date, -45) && !(d.ignored || []).includes(key(s.text)));
+}
+
+/** Which account a file in the folder is for, or '' when that isn't clear (the person then says). */
+export function whichAccount(d, name, text) {
+  const n = key(name), byName = d.accounts.filter(a => a.kind === 'card' && key(a.name).split(/HSBC/).some(w => w && n.includes(w)));
+  if (/card ?member/i.test(text.split('\n')[0])) return d.accounts.find(a => /amex/i.test(a.name))?.id || '';
+  if (byName.length === 1) return byName[0].id;
+  const asBank = readFile(text, 'bank');
+  if (asBank.error) return '';
+  const known = asBank.tx.filter(t => owner(d, t) || cardBill(d, t)).length;
+  if (known >= 2 && known * 5 >= asBank.tx.length) return bank(d).id;
+  const paid = cards(d).filter(c => !/amex/i.test(c.name));
+  return asBank.tx.some(isPayment) && paid.length === 1 ? paid[0].id : '';
 }
 
 // ---- the forecast ----

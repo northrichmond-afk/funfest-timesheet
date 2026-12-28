@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, suggestions, cardPlan, figures, wrong, groupOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf } from '../Personal/importer.js';
 
 // made-up figures
 const sample = () => ({ until: '2030-02-28',
@@ -30,7 +30,7 @@ test('cash flow: a wrong file is refused', () => {
 
 test('private page: no email addresses or data files in the public repo', () => {
   const dir = new URL('../Personal/', import.meta.url);
-  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'importer.js', 'index.html', 'personal.css', 'personal.js']);
+  assert.deepEqual(readdirSync(dir).sort(), ['cashflow.js', 'config.js', 'db.js', 'folder.js', 'importer.js', 'index.html', 'personal.css', 'personal.js']);
   for (const f of readdirSync(dir)) assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8').replace(/supabase-js@[\d.]+/, ''), /[\w.]+@[\w]+\.\w/, f);
   assert.doesNotMatch(readFileSync(new URL('../supabase-personal/setup.sql', import.meta.url), 'utf8').replaceAll('someone@example.com', ''), /[\w.]+@[\w]+\.\w/);
 });
@@ -38,7 +38,7 @@ test('private page: no email addresses or data files in the public repo', () => 
 test('private page: never uses the Fun Fest Hub database', () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const hub = read('shared/config.js').match(/https:\/\/(\w+)\.supabase\.co/)[1];
-  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'index.html']) {
+  for (const f of ['config.js', 'db.js', 'personal.js', 'cashflow.js', 'importer.js', 'folder.js', 'index.html']) {
     assert.ok(!read(`Personal/${f}`).includes(hub), f);
     assert.doesNotMatch(read(`Personal/${f}`), /from '\.\.\/shared\/(supabase|config)\.js'/, f);
   }
@@ -117,4 +117,21 @@ test('payments that look regular are suggested; card bills and listed ones are n
   assert.deepEqual(suggestions(d).map(s => [s.text, s.day]), [['GYM 002', 4]]);
   assert.equal(groupOf(d, d.accounts[0].tx[2]), 'Card bills');
   d.ignored = ['GYM002']; assert.equal(suggestions(d).length, 0);
+});
+
+test('files in the folder: the account is worked out, or left for the person to say', () => {
+  const d = book(); d.accounts[1].name = 'Amex'; d.accounts.push({ ...d.accounts[1], id: 'm', name: 'HSBC Mastercard', match: 'CARD PYMT' });
+  assert.equal(whichAccount(d, 'activity.csv', 'Date,Description,Card Member,Account #,Amount\n03/01/2030,SHOP,A,-1,20'), 'c');
+  assert.equal(whichAccount(d, 'TransHist.csv', '05/02/2030,ACME PAY,950\n01/02/2030,GAS CO,-44\n02/02/2030,CAFE,-4'), 'b');
+  assert.equal(whichAccount(d, 'TransHist (1).csv', '05/02/2030,SHOP,-9\n03/02/2030,PAYMENT RECEIVED - THANK YOU,50'), 'm');
+  assert.equal(whichAccount(d, 'mastercard feb.csv', '05/02/2030,SHOP,-9'), 'm');
+  assert.equal(whichAccount(d, 'other.csv', '05/02/2030,SHOP,-9\n06/02/2030,CAFE,-3'), '');
+  assert.equal(whichAccount(d, 'notes.csv', 'hello,there'), '');
+});
+
+test('several files for one account are added together, days between them kept', () => {
+  const d = book(), read = t => readFile(t, 'bank');
+  const n = addFiles(d, 'b', [read('01/01/2030,GAS CO,-41'), read('05/02/2030,ACME PAY,950')], 1859, '2030-02-06');
+  assert.deepEqual(n.accounts[0].tx.map(t => t.amount), [-41, 900, 950]);
+  assert.deepEqual([n.accounts[0].balance, n.plans[0].amount, n.plans[1].amount], [1859, 950, -40]);
 });
