@@ -39,7 +39,7 @@ export async function connectionsHtml() {
     sb.from('recon_settings').select('*').maybeSingle(),
     registersRow().catch(e => ({ text: `<span class="bad">${esc(e.message)}</span>` })),
   ]);
-  // One card: each source's row, with its login / key / bookmark folded in underneath
+  // One card: each source's row, with its login / key folded in underneath
   const ppKey = `<details class="ds-sub">
       <summary><b>PonchoPay integration key and messages</b> <span class="small muted">${saved ? 'key saved' : 'not set up'}</span></summary>
       <div class="stack" style="max-width:720px;margin-top:.8rem">
@@ -58,7 +58,7 @@ export async function connectionsHtml() {
             <td><code style="word-break:break-all">${esc(webhookUrl(org.id, ev))}</code></td>
             <td><button type="button" class="small" data-copy="${esc(webhookUrl(org.id, ev))}">Copy</button></td></tr>`).join('')}
         </table></div>
-        <p class="small muted">Card payouts (PO-… references) still come from the PonchoPay Sync bookmark: PonchoPay doesn't send those.</p>
+        <p class="small muted">Card payouts (PO-… references) aren't sent by PonchoPay: they come from the PonchoPay Sync bookmark, in a browser that has it.</p>
         <div><b class="small">Latest messages from PonchoPay</b>
           ${events?.length ? `<ul class="small">${events.map(e => `<li>${esc(when(e.received_at))}: ${esc(e.event === 'selftest' ? 'test message' : e.event || 'event')}${e.reference ? ` · ${esc(e.reference)}` : ''}</li>`).join('')}</ul>`
             : '<p class="small muted">None yet.</p>'}</div>
