@@ -53,6 +53,7 @@ export function cashflow(d) {
 
   const groups = {};
   for (const r of d.ledger) groups[r.group] = (groups[r.group] || 0) + r.amount;
-  const spending = Object.entries(groups).filter(([, v]) => v < 0).map(([group, v]) => ({ group, spent: r2(-v) })).sort((a, b) => b.spent - a.spent);
+  const spending = Object.entries(groups).filter(([, v]) => v < 0).map(([group, v]) => ({ group, spent: r2(-v), rows: d.ledger.filter(r => r.group === group).sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : x.amount - y.amount) }))
+    .sort((a, b) => b.spent - a.spent);      // rows: the transactions that make up the figure, newest first
   return { position, upcoming, past, future, lowest, months, spending };
 }

@@ -32,6 +32,18 @@ function table(rows, cols, tall) {
     <tbody>${rows.map(r => `<tr>${cols.map(([k, , t]) => cell(r[k], t)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
+/** Double-click (or Enter) on where the money went shows the transactions behind that figure; again hides them. */
+function wireWent(el, spending) {
+  for (const b of el.querySelectorAll('[data-went]')) {
+    const s = spending[+b.dataset.went], list = el.querySelector(`[data-went-list="${b.dataset.went}"]`), back = s.rows.filter(r => r.amount > 0).length;
+    const flip = () => {
+      list.hidden = !list.hidden; b.setAttribute('aria-expanded', String(!list.hidden));
+      if (!list.innerHTML) list.innerHTML = `${table(s.rows, [['date', 'Date', 'd'], ['item', 'Transaction'], ['amount', 'Amount', 'n']], true)}<p class="muted small">${s.rows.length} transaction${s.rows.length === 1 ? '' : 's'}${back ? `, ${back} of them money in` : ''}. Total ${gbp(-s.spent)}</p>`;
+    };
+    b.ondblclick = flip; b.onkeydown = e => { if (e.key === 'Enter') flip(); };
+  }
+}
+
 // ---- saving ----
 let saved = null;      // { data, updated_at, updated_by } as last read
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
@@ -682,7 +694,7 @@ function render() {
     ${v2 ? importCard(v2) : ''}
     <div class="pf-two"><div class="card"><h2>Month by month</h2><p class="muted small">The first month covers only the days after ${day(c.position.asOf)}.</p>
       ${table(months, [['month', 'Month'], ['moneyIn', 'In', 'm'], ['moneyOut', 'Out', 'm'], ['bank', 'Bank at end', 'n'], ['net', 'After cards', 'n']])}</div>
-      <div class="card"><h2>Where the past month's money went</h2>${c.spending.map(s => `<div class="pf-bar"><span>${esc(s.group)}</span><span>${gbp(s.spent)}</span><div style="max-width:${(100 * s.spent / top).toFixed(1)}%"></div></div>`).join('')}</div></div>
+      <div class="card"><h2>Where the past month's money went</h2><p class="muted small">Double-click one to see its transactions.</p>${c.spending.map((s, i) => `<div class="pf-bar pf-open" data-went="${i}" tabindex="0" role="button" aria-expanded="false"><span>${esc(s.group)}</span><span>${gbp(s.spent)}</span><div style="max-width:${(100 * s.spent / top).toFixed(1)}%"></div></div><div data-went-list="${i}" hidden></div>`).join('')}</div></div>
     ${aheadCard(v2, c.upcoming)}
     ${v2 ? plansCard(v2) : ''}
     ${d.checks.length ? `<div class="card"><h2>Worth checking</h2>${table(d.checks, [['item', 'Entry'], ['what', 'What was found'], ['effect', 'What it changes']])}</div>` : ''}
@@ -691,7 +703,7 @@ function render() {
     ${v2 ? folderCard(v2) : ''}
     ${undoCard()}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p></div>
     ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>${(v2.homes || []).map((h, i) => `<div id="home-${i}" role="tabpanel" aria-labelledby="page-home-${i}">${homePage(v2, h, i)}</div>`).join('')}` : ''}`;
-  wireLoad();
+  wireLoad(); wireWent(view, c.spending);
   if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); (v2.homes || []).forEach((h, i) => wireHome(v2, h, i)); view.querySelector('#ahead .pf-tall').scrollTop = at; }
   wireFolds();
   if (v2) wirePages();

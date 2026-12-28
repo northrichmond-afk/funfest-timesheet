@@ -60,3 +60,6 @@ a.pf-bank:hover, a.pf-bank:focus-visible { border-color: var(--purple); }
 .pf-undo li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .pf-undo li > span { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .pf-link { display: inline; border: 0; background: none; padding: 0 .3rem; color: var(--purple); text-decoration: underline; cursor: pointer; font: inherit; }
+.pf-open { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.pf-open[aria-expanded=true] > span:first-child { font-weight: 700; }
+[data-went-list] { margin: .2rem 0 .9rem; }
