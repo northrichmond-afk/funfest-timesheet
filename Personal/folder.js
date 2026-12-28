@@ -71,7 +71,8 @@ export async function filesIn(h, since = Date.now() - 120 * 864e5) {
   }
   return { files: out.sort((a, b) => a.at - b.at), missed };
 }
-const contents = async file => /\.pdf$/i.test(file.name) ? { bytes: new Uint8Array(await file.arrayBuffer()) } : { text: await file.text() };
+/** What's in a file: {bytes} for a PDF, {text} for a CSV. */
+export const contents = async file => /\.pdf$/i.test(file.name) ? { bytes: new Uint8Array(await file.arrayBuffer()) } : { text: await file.text() };
 /** Opens the file picker in a remembered folder. Undefined when this browser can't, null when nothing was picked. */
 export async function pickFile(folder, accept) {
   if (!folder || typeof window.showOpenFilePicker !== 'function') return undefined;

@@ -5,7 +5,7 @@ import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
-import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
+import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, contents, fingerprint, slot, DEFAULT } from './folder.js';
 import { homeMonths, setMonth, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
 
@@ -128,13 +128,14 @@ const owes = a => a.kind === 'card';
 let justLoaded = [];   // statements loaded by themselves since the page was opened
 let checking = false;
 let skipped = [];      // files left for now, until the page is refreshed
+const byHand = () => !canPick() || matchMedia('(pointer: coarse) and (max-width: 900px)').matches;      // a phone, or a browser that can't remember folders
 function importCard(d) {
   const set = d.accounts.some(a => folderFor(a.id)), change = t => `<a href="#folderCard" id="toFolder">${t}</a>`;
   return `<div class="card" id="load"><h2>Load transactions</h2>
     <p class="muted">${set ? `New PDF statements and CSV files in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. ${change('Change the folders')}`
       : canPick() ? `Set your folders ${change('at the bottom of the page')} and new statements are loaded for you.`
-      : 'To load statements, open this page in Chrome or Edge on your computer. You can update the balances here.'}</p>
-    <div class="pf-row">${set ? '<button class="primary" id="checkF">Check for new files</button>' : ''}<button id="balB">Update balances</button></div>
+      : 'Add a PDF statement or CSV file here. On your computer, Chrome or Edge loads them from your folders by itself.'}</p>
+    <div class="pf-row">${set ? '<button class="primary" id="checkF">Check for new files</button>' : ''}${byHand() ? `<button${set ? '' : ' class="primary"'} id="addF">Add a statement</button><input type="file" id="addI" hidden multiple accept=".pdf,.csv,application/pdf,text/csv,text/comma-separated-values,application/vnd.ms-excel">` : ''}<button id="balB">Update balances</button></div>
     <div id="found" aria-live="polite"></div><div id="loadBox"></div></div>`;
 }
 
@@ -194,20 +195,21 @@ function saveLoaded(plan, marks, el, ids) {
 }
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
-async function checkFolder(ask) {
+async function checkFolder(ask, picked) {
   if (checking) return;
   checking = true;
   let again = false;
-  try { again = await lookForFiles(ask); } finally { checking = false; }
-  if (again) await checkFolder(false);
+  try { again = await lookForFiles(ask, picked); } finally { checking = false; }
+  if (again) await checkFolder(false, picked);
 }
-/** True when statements were just saved, so the page was drawn again and what's left needs listing. */
-async function lookForFiles(ask) {
+/** True when statements were just saved, so the page was drawn again and what's left needs listing. picked: files chosen by hand
+ *  ([{name, bytes | text, mark}]) to go through instead of the folders. */
+async function lookForFiles(ask, picked) {
   const el = view.querySelector('#found'), d = saved.data;
   if (!el) return false;
-  await lookInside(d, ask);
-  const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)])));
-  if (!groups.length) return false;
+  if (!picked) await lookInside(d, ask);
+  const groups = picked ? [] : await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)])));
+  if (!groups.length && !picked) return false;
   const names = g => g.ids.map(id => d.accounts.find(a => a.id === id).name).join(' and ');
   const seen = new Set([...(d.seen || []), ...skipped]), files = [], notes = [];
   for (const g of groups) {                                      // a problem with one folder doesn't stop the others
@@ -231,6 +233,16 @@ async function lookForFiles(ask) {
       if (got.missed.length) notes.push(`Couldn't read ${got.missed.map(esc).join(', ')}. If it's still in iCloud, open it once in Finder so it downloads, then check again.`);
     } catch (e) { notes.push(`${e.name === 'NotFoundError' ? `<b>${esc(g.h.name)}</b> has been moved or deleted.` : `<b>${esc(g.h.name)}</b> couldn't be read.`} Choose the ${esc(names(g))} folder again at the bottom of the page.`); }
   }
+  for (const f of picked || []) {
+    if (f.loaded || skipped.includes(f.mark)) continue;
+    if (seen.has(f.mark)) { notes.push(`<b>${esc(f.name)}</b> is loaded already.`); continue; }
+    seen.add(f.mark);
+    if (!f.bytes) { files.push({ ...f, from: f, id: whichAccount(d, f.name, f.text), odd: '' }); continue; }
+    const st = await readPdf(f.bytes), id = accountOf(d, st.issuer);
+    if (st.error || !id) notes.push(`<b>${esc(f.name)}</b> was left out. ${esc(st.error || 'It isn\'t a statement for one of your accounts.')}`);
+    else if (d.start && st.date < d.start) notes.push(`<b>${esc(f.name)}</b> was left out. It's from before ${esc(day(d.start))}, where this page starts.`);
+    else files.push({ ...f, from: f, id, st });
+  }
   for (const f of files) if (f.odd) notes.push(`<b>${esc(f.name)}</b> looks like ${esc(d.accounts.find(a => a.id === f.odd).name)}, not ${esc(d.accounts.find(a => a.id === f.id).name)}. Check it before you load it.`);
   let plan = saved.data; const lines = [], ready = [];                                            // what needs nothing from the person
   const nameOf = id => esc(d.accounts.find(a => a.id === id).name);
@@ -246,7 +258,7 @@ async function lookForFiles(ask) {
   let failed = '';
   if (ready.length) {
     el.innerHTML = '<p class="muted">Loading new files…</p><div id="autoMsg"></div>';
-    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'), sureOf(ready))) { justLoaded.push(...lines); return true; }
+    if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#autoMsg'), sureOf(ready))) { justLoaded.push(...lines); for (const f of ready) if (f.from) f.from.loaded = true; return true; }
     failed = el.querySelector('#autoMsg').innerHTML;
   }
   const done = justLoaded.length ? `<div class="msg ok"><b>Loaded and saved</b>${justLoaded.map(l => `<br>${l}`).join('')}</div>` : '';
@@ -259,12 +271,12 @@ async function lookForFiles(ask) {
     skipped.push(...files.filter(f => !f.id).map(f => f.mark));
     if (ready.length) {                                           // saving them by themselves failed: try again
       ev.target.disabled = true;
-      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'), sureOf(ready))) checkFolder(false); else ev.target.disabled = false;
+      if (await saveLoaded(plan, ready.map(f => f.mark), el.querySelector('#loadMsg'), sureOf(ready))) { for (const f of ready) if (f.from) f.from.loaded = true; checkFolder(false, picked); } else ev.target.disabled = false;
       return;
     }
     const next = d.accounts.find(a => files.some(f => f.id === a.id));
     if (!next) { el.innerHTML = ''; return; }
-    openImport(d, next.id, files.filter(f => f.id === next.id), () => checkFolder(false));   // then the next account's
+    openImport(d, next.id, files.filter(f => f.id === next.id), () => { for (const f of files) if (f.id === next.id && f.from) f.from.loaded = true; checkFolder(false, picked); });   // then the next account's
   };
   return false;
 }
@@ -369,6 +381,18 @@ function wireImport(d) {
   view.querySelector('#rebuild')?.addEventListener('click', () => rebuild(d));
   view.querySelector('#balB')?.addEventListener('click', () => openBalances(d));
   view.querySelector('#checkF')?.addEventListener('click', () => { skipped = []; checkFolder(true); });
+  const add = view.querySelector('#addI');
+  view.querySelector('#addF')?.addEventListener('click', () => add.click());
+  add?.addEventListener('change', async () => {
+    const picked = [], bad = [], el = view.querySelector('#found'); el.innerHTML = '<p class="muted">Reading…</p>';
+    for (const file of add.files) try {
+      if (!/\.(csv|pdf)$/i.test(file.name) || file.size > 20e6) { bad.push(file.name); continue; }
+      const c = await contents(file); picked.push({ name: file.name, ...c, mark: await fingerprint(c.bytes || c.text) });
+    } catch { bad.push(file.name); }
+    add.value = ''; justLoaded = []; skipped = []; el.innerHTML = '';
+    if (picked.length) await checkFolder(false, picked);
+    if (bad.length) view.querySelector('#found').insertAdjacentHTML('beforeend', `<div class="msg warn">Couldn't read ${bad.map(esc).join(', ')}. Choose a PDF statement or a CSV file; if it's in iCloud, open it once in Files so it downloads.</div>`);
+  });
   view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });
 }
 
@@ -617,6 +641,9 @@ function wirePages() {
   show(tabs.find(t => `#${t.dataset.page}` === location.hash)?.dataset.page || 'cashflow');
 }
 
+/** Where an account's bank signs in, for the links on the balances (only links: this page never reads the banks' sites). */
+const bankSite = name => /amex|american express/i.test(name) ? ['Amex', 'https://www.americanexpress.com/en-gb/account/login'] : /hsbc/i.test(name) ? ['HSBC', 'https://www.hsbc.co.uk/ways-to-bank/online-banking/'] : null;
+
 function render() {
   const row = saved, v2 = row.data.version === 2 ? row.data : null, d = v2 ? figures(v2) : row.data, c = cashflow(d), top = c.spending[0]?.spent || 1;
   const newest = d.balances.map(b => b.as_of).sort().at(-1), old = d.balances.filter(b => Date.parse(newest) - Date.parse(b.as_of) > 7 * 864e5);
@@ -627,7 +654,7 @@ function render() {
     <div id="cashflow"${v2 ? ' role="tabpanel" aria-labelledby="page-cashflow"' : ''}><div class="pf-head"><h1>Cash flow</h1>
     <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} only goes up to ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
     <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div>${v2 ? `<div class="small muted">Updated ${esc(when(v2.accounts.map(updated).sort().at(-1)))}</div>` : ''}</div>
-      ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date; return `<div class="card"><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}</div>`; }).join('')}</div>
+      ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date, site = bankSite(b.account), tag = site ? 'a' : 'div'; return `<${tag} class="card${site ? ' pf-bank' : ''}"${site ? ` href="${site[1]}" target="_blank" rel="noopener noreferrer"` : ''}><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}${site ? `<div class="small pf-open">Open ${site[0]} ↗<span class="sr"> (new tab)</span></div>` : ''}</${tag}>`; }).join('')}</div>
     ${v2 ? importCard(v2) : ''}
     <div class="card"><h2>Past month and forecast to ${day(d.until)}</h2>
       <p class="muted small">Regular items repeat. Each card's payment stays at its last statement's balance until a new statement comes, and one-off transfers continue at the past month's rate.</p>
