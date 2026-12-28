@@ -7,7 +7,7 @@ import { lastDue, nextDue } from './schedule.js';
 const HO = 'https://manage.fun-fest.co.uk';
 const HO_URL = `${HO}/view/viewrouter/(view:today)?ionic:animated=false&ffsync=1`;
 const QUIET = 4 * 60000, LONGEST = 3 * 3600000, RETRY = 15 * 60000;
-const DEFAULTS = { hub: 'https://funfesthub.co.uk', every: 12, start: 5, done: 0, last: null, need: null, retryAt: 0, tries: 0 };
+const DEFAULTS = { hub: 'https://funfesthub.co.uk', every: 12, start: 5, done: 0, last: null, need: null, retryAt: 0, tries: 0, manual: false };
 const store = () => chrome.storage.local.get(DEFAULTS);
 const save = p => chrome.storage.local.set(p);
 let run = null;   // { win, hub, ho, started, beat }, also in session storage in case Chrome restarts this worker
@@ -26,7 +26,7 @@ async function startRun() {
   try {
     const s = await store();
     await save({ done: lastDue(s.every, s.start), retryAt: 0 });
-    const win = await chrome.windows.create({ url: `${s.hub}/admin/#register-auto`, focused: false, width: 760, height: 720 });
+    const win = await chrome.windows.create({ url: `${s.hub}/admin/#${s.manual ? 'register-now' : 'register-auto'}`, focused: false, width: 760, height: 720 });
     await setRun({ win: win.id, hub: win.tabs[0].id, ho: null, started: Date.now(), beat: Date.now() });
   } catch (e) { await save({ last: { at: Date.now(), ok: false, text: `Couldn’t open a window: ${e.message}` }, retryAt: Date.now() + RETRY }); } finally { starting = false; }
 }
@@ -35,7 +35,7 @@ async function endRun(ok, text, need = null) {
   const r = await getRun(); if (!r) return;
   await setRun(null);
   const s = await store(), again = !ok && !need && s.tries < 1;
-  await save({ last: { at: Date.now(), ok, text }, need, tries: again ? s.tries + 1 : 0, retryAt: again ? Date.now() + RETRY : 0 });
+  await save({ last: { at: Date.now(), ok, text }, need, manual: ok || (!need && !again) ? false : s.manual, tries: again ? s.tries + 1 : 0, retryAt: again ? Date.now() + RETRY : 0 });
   await chrome.action.setBadgeText({ text: ok ? '' : '!' }); await chrome.action.setBadgeBackgroundColor({ color: '#c2410c' });
   await chrome.windows.remove(r.win).catch(() => {});
   if (!ok && !again) chrome.notifications.create('ffsync', { type: 'basic', iconUrl: 'icons/128.png', title: need ? 'Please sign in' : 'Registers not loaded', message: text });
@@ -50,7 +50,7 @@ async function tick() {
     return;
   }
   const s = await store();
-  if (s.done !== lastDue(s.every, s.start)) return void await save({ tries: 0 }).then(startRun);
+  if (s.done !== lastDue(s.every, s.start)) return void await save({ tries: 0, manual: false }).then(startRun);
   if (s.retryAt && Date.now() >= s.retryAt) await startRun();
 }
 
@@ -58,7 +58,8 @@ const beat = async () => { const r = await getRun(); if (r) { r.beat = Date.now(
 async function onHub(m, tab, origin) {
   const r = await getRun();
   if (m.type === 'status') return status();
-  if (m.type === 'run') { await save({ tries: 0 }); startRun(); return status(); }
+  if (m.type === 'run') { if (!r) await save({ tries: 0, manual: true });   // asked for by hand: reads the last club day again when there's nothing new
+    startRun(); return status(); }
   if (m.type === 'config') {
     const s = await store();
     if (s.every !== +m.every || s.start !== +m.start) await save({ every: +m.every, start: +m.start, done: lastDue(+m.every, +m.start) });

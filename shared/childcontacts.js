@@ -25,11 +25,15 @@ function sharedNames(lines) {
 }
 
 /** Days for the automatic load (Chrome extension): the club's next day with bookings (today or later, at most a week
- *  ahead) every time, so changed contacts and passwords are picked up, then the days for children with no contacts yet. */
-export function autoDays(lines, have = [], today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())) {
+ *  ahead) every time, so changed contacts and passwords are picked up, then the days for children with no contacts yet.
+ *  again (Load now): with none of those, the club's last day is read again. */
+export function autoDays(lines, have = [], today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date()), again = false) {
   const week = new Date(`${today}T12:00:00Z`); week.setUTCDate(week.getUTCDate() + 7);
   const last = week.toISOString().slice(0, 10), next = (lines || []).map(l => l.day).filter(d => d >= today && d <= last).sort()[0];
-  return [...(next ? [next] : []), ...contactDays(lines, have, next || null).filter(d => d !== next)];
+  const days = [...(next ? [next] : []), ...contactDays(lines, have, next || null).filter(d => d !== next)];
+  if (days.length || !again) return days;
+  const past = (lines || []).map(l => l.day).filter(d => d < today).sort().at(-1);
+  return past ? [past] : [];
 }
 
 /** The fewest days (near enough) that show every child who has no contacts yet, the busiest first. `shown` is the
