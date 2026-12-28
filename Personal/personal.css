@@ -44,3 +44,6 @@ details summary { cursor: pointer; padding: .4rem 0; }
 #txPane summary { padding: .5rem 0; }
 #txPane summary span { display: block; padding-left: 1rem; font-weight: 400; }
 #txPane .pf-scroll { margin-bottom: 1rem; }
+.pf-pages { margin-bottom: 1.25rem; }
+.pf-pages button { font-size: 1.1rem; padding: .6rem 1.1rem; }
+#cashflow[hidden], #transactions[hidden] { display: none; }
