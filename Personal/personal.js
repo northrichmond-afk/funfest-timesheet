@@ -6,7 +6,7 @@ import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, monthEnds, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, contents, fingerprint, slot, DEFAULT } from './folder.js';
-import { homeMonths, setMonth, billMessage, homesWrong } from './homes.js';
+import { homeMonths, homeAhead, homeOf, setMonth, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
 
 const view = document.getElementById('view');
@@ -412,16 +412,16 @@ function plansCard(d) {
     ${sug.length ? `<div class="msg warn"><b>These look regular. Add them?</b>${sug.map((s, i) => `<div class="pf-row"><span>${esc(s.text)}: ${gbp(s.amount)}, about the ${nth(s.day)}</span><button data-sug="${i}">Add</button><button data-ign="${i}">Ignore</button></div>`).join('')}</div>` : ''}
     <div class="pf-row"><button id="newPlan">Add a payment</button></div><div id="planBox"></div>
     <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr><th>Payment</th><th>When</th><th class="n">Amount</th><th></th></tr></thead><tbody>
-    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
+    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${homeOf(d, p) ? `<span class="muted small">From the ${esc(homeOf(d, p).home.name)} tab</span>` : gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 /** The form for a payment on the list, drawn in box. i: its place on the list, null for a new one. */
 function planForm(d, p, i, box) {
   const tomorrow = dayAfter(d.accounts.find(a => a.kind === 'bank').date);
-  const m = p.every === 'month', opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
+  const m = p.every === 'month', home = homeOf(d, p)?.home, opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
   box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a payment' : 'Edit payment'}</h3><div class="pf-fields">
     <label>Name<input name="name" required maxlength="80" value="${esc(p.name || '')}"></label>
     <label>Money<select name="dir">${opt('-', 'Out', !(p.amount > 0))}${opt('+', 'In', p.amount > 0)}</select></label>
-    <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"></label>
+    <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"${home ? ' readonly' : ''}>${home ? `<span class="muted small">Worked out for each month from the ${esc(home.name)} tab</span>` : ''}</label>
     <label>How often<select name="every">${opt('month', 'Every month', m)}${opt('once', 'Once', !m)}</select></label>
     <label data-for="month">Day of the month<input name="day" type="number" min="1" max="31" value="${p.day || ''}"></label>
     <label data-for="once">Date<input name="date" type="date" min="${esc(tomorrow)}" value="${esc(p.date || '')}"></label>
@@ -563,7 +563,7 @@ const homeMonth = ym => fmt(`${ym}-01`, { month: 'long', year: 'numeric' });
 /** The month to show first: the newest one whose bills are both in, else the newest. */
 const homeNow = rows => rows.findLast(r => r.ready) || rows.at(-1);
 function homePage(d, home, i) {
-  const rows = homeMonths(d, home), now = homeNow(rows), wait = rows.slice(rows.indexOf(now) + 1), bank = d.accounts.find(a => a.kind === 'bank');
+  const rows = homeMonths(d, home), now = homeNow(rows), wait = rows.slice(rows.indexOf(now) + 1), bank = d.accounts.find(a => a.kind === 'bank'), ahead = homeAhead(d, home, figures(d).until.slice(0, 7)).filter(r => r.month > now.month);
   const from = (f, w) => f === 'bank' ? 'From the bank' : f === 'expected' ? 'Same as last month until it\'s taken' : f === 'record' ? w : 'Not in yet';
   const paid = p => p.paid ? `Paid ${esc(day(p.paid))}` : p.tracked ? `Not in ${esc(bank.name)} by ${esc(day(bank.date))}` : `Not looked for in ${esc(bank.name)}`;
   const bill = (h, v, f, w) => `<div class="card"><div class="small muted">${esc(h)}</div><div class="pf-num">${v === null ? '–' : gbp(v)}</div><div class="small muted">${from(f, w)}</div></div>`;
@@ -576,6 +576,7 @@ function homePage(d, home, i) {
     <div class="card"><h2>${esc(homeMonth(now.month))}: what each tenant pays</h2>${now.ready ? now.parts.map((p, k) => `<div class="pf-row pf-file"><span><b>${esc(p.name)}</b> (${p.pct}%)<br><span class="small muted">${paid(p)}</span></span><span class="pf-num">${gbp(p.amount)}</span><button data-copy="${k}" aria-label="Copy the message for ${esc(p.name)}">Copy message</button></div>`).join('') : '<p class="muted">They show here when both bills are in.</p>'}
       ${now.ready ? `<details><summary>See the message</summary><p class="pf-msg">${esc(billMessage(home, now, now.parts[0]))}</p></details>` : ''}
       <div class="pf-row"><button data-bills>Add or change a bill</button></div><div data-billbox></div></div>
+    ${ahead.length ? `<div class="card"><h2>Coming months</h2><p class="muted small">${esc(home.energy.name)} is expected to be the same as that month last year until its bill comes, and ${esc(home.water.name.toLowerCase())} the same as now. The Cash flow tab uses these.</p>${table(ahead.map(r => ({ month: homeMonth(r.month), e: `${gbp(r.energy || 0)}${['last year', 'latest'].includes(r.energyFrom) ? '' : ' (bill in)'}`, w: gbp(r.water || 0), t: gbp(r.total), ...Object.fromEntries(r.parts.map((p, k) => [`p${k}`, gbp(p.amount)])) })), [['month', 'Month'], ['e', home.energy.name, 'r'], ['w', home.water.name, 'r'], ['t', 'Total', 'r'], ...ahead[0].parts.map((p, k) => [`p${k}`, p.name, 'r'])])}</div>` : ''}
     <div class="card"><h2>Every month</h2><p class="muted small">✓ means the payment is in ${esc(bank.name)}.</p>${years.map((y, k) => `<details${k ? '' : ' open'}><summary>${y}</summary>${list(y)}</details>`).join('')}</div>`;
 }
 function wireHome(d, home, i) {

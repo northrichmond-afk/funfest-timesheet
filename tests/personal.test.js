@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
 import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, monthEnds, personOf, loanOf, accountOf } from '../Personal/importer.js';
-import { homeMonths, setMonth, billMessage, homesWrong } from '../Personal/homes.js';
+import { homeMonths, homeAhead, homeOf, setMonth, billMessage, homesWrong } from '../Personal/homes.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -378,6 +378,24 @@ test('a let home: bills from the record or the bank, each tenant\'s share, and w
   assert.equal(homesWrong([home]), ''); assert.equal(homesWrong(undefined), '');
   assert.ok(homesWrong([{ ...home, tenants: [{ name: 'Front', pct: 90 }] }])); assert.ok(homesWrong([{ ...home, months: [{ month: '2030-13' }] }]));
   assert.deepEqual(fromStatements({ ...d, homes: [home] }, [{ id: 'b', st: readStatement(bankPdf()) }], '2030-01-01', '2030-02-10').data.homes, [home]);
+});
+
+test('tenants\' bills ahead: each month\'s share of that home\'s bills, last year\'s energy until the bill comes', () => {
+  const d = book(), home = { name: 'Elm', energy: { name: 'Gas', match: 'GAS CO' }, water: { name: 'Water', match: 'WET CO' }, tenants: [{ name: 'Front', pct: 30, match: 'F TENANT|FRONTFLAT' }, { name: 'Top', pct: 50, match: 'T TENANT BILLS' }, { name: 'Rear', pct: 20 }],
+    months: [{ month: '2029-04', energy: 200, water: 50 }, { month: '2030-02', energy: 100, water: 60 }, { month: '2030-03', energy: 300, water: 60 }] };
+  Object.assign(d, { homes: [home], changes: undefined, plans: [['Front bills', 'TENANT|F TENANT', 5, 1], ['Top bills', 'T TENANT', 25, 1], ['Gas', 'GAS CO', 10, -9], ['Water', 'WET CO', 8, -7], ['Rent', 'RENT', 3, 11]].map(([name, match, day, amount]) => ({ name, match, day, amount, every: 'month', group: 'Rent' })) });
+  d.plans[0].match = 'F TENANT';
+  Object.assign(d.accounts[0], { date: '2030-03-31', tx: [] });
+  const f = figures(d).forecast, of = n => f.filter(x => x.item === n).map(x => [x.date.slice(0, 7), x.amount]);
+  assert.deepEqual(of('Front bills'), [['2030-04', 108], ['2030-05', 78], ['2030-06', 78]]);            // March is billed; April as last April; May has no last year: as the latest
+  assert.deepEqual(of('Top bills'), [['2030-04', 130], ['2030-05', 130], ['2030-06', 130]]);            // paid late in its own month
+  assert.deepEqual(of('Gas'), [['2030-04', -300], ['2030-05', -200], ['2030-06', -200]]);
+  assert.deepEqual([of('Water')[0][1], of('Rent')[0][1]], [-7, 11]);                                    // not decided by the home
+  assert.deepEqual(f.filter(x => x.item === 'Front bills').map(x => x.basis), ["30% of Elm's bills for March 2030", "30% of Elm's bills for April 2030, expected as April 2029", "30% of Elm's bills for May 2030, expected as the latest bill"]);
+  assert.deepEqual([homeOf(d, d.plans[0]).tenant.name, homeOf(d, d.plans[2]).tenant, homeOf(d, d.plans[4]), homeOf({ ...d, homes: undefined }, d.plans[0])], ['Front', undefined, null, null]);
+  assert.deepEqual(homeAhead(d, home, '2030-05').slice(-2).map(r => [r.month, r.energyFrom, r.total]), [['2030-04', 'last year', 260], ['2030-05', 'latest', 260]]);
+  const one = changeAhead(d, 'Front bills|2030-05-06', { date: '2030-05-06', amount: 1 });
+  assert.equal(figures(one).forecast.filter(x => x.item === 'Front bills')[1].amount, 1);               // a change to only one still wins
 });
 
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {

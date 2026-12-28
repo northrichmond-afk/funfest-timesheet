@@ -1,5 +1,7 @@
 // Reads the CSV files HSBC and Amex let you download, keeps the transactions, and works out the forecast from them.
 // Pure (no page, no database), tested in tests/personal.test.js. Never put real transactions or names in this repo.
+import { homeAhead, homeOf, homePayment } from './homes.js';
+
 const DAY = 864e5;
 const r2 = v => Math.round(v * 100) / 100;
 const iso = t => new Date(t).toISOString().slice(0, 10);
@@ -499,12 +501,14 @@ export function figures(d) {
       put(p.date > asOf ? p.date : p.date > add(asOf, -5) ? add(asOf, 1) : '', p.name, p.group, p.amount, 'Planned', { kind: 'once', plan }, `once|${plan}`);
       continue;
     }
+    const link = homeOf(d, p), bills = link && homeAhead(d, link.home, until.slice(0, 7));     // a home's bills decide it: its amount is each month's own
     for (let ym = nextMonth(asOf.slice(0, 7), -1); ym <= until.slice(0, 7); ym = nextMonth(ym)) {
+      const own = link && homePayment(link, bills, ym, p.day), amount = own?.amount ?? p.amount, because = own?.basis || 'Repeats monthly';
       const usual = working(monthDay(ym, p.day), p.early);
       if ((p.from && usual < p.from) || (p.until && usual > p.until)) continue;
       const id = keyOf(p.name, usual), due = changes.get(id)?.date || usual, more = { kind: 'month', plan };
-      if (due > asOf) { if (!paid.some(x => x > add(due, -8))) put(due, p.name, p.group, p.amount, 'Repeats monthly', more, id); }
-      else if (due > add(asOf, -5) && !changes.get(id)?.date && !paid.some(x => x > add(due, -8))) put(add(asOf, 1), p.name, p.group, p.amount, `Expected on ${due.slice(8)}/${due.slice(5, 7)}, not seen yet`, more, id);
+      if (due > asOf) { if (!paid.some(x => x > add(due, -8))) put(due, p.name, p.group, amount, because, more, id); }
+      else if (due > add(asOf, -5) && !changes.get(id)?.date && !paid.some(x => x > add(due, -8))) put(add(asOf, 1), p.name, p.group, amount, `Expected on ${due.slice(8)}/${due.slice(5, 7)}, not seen yet`, more, id);
     }
   }
   const rates = {};

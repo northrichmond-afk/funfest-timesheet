@@ -7,6 +7,7 @@ import { key } from './importer.js';
 
 const next = (ym, n = 1) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
 const pence = v => Math.round(v * 100);
+const share = (total, pct) => Math.round(pence(total) * pct / 100 + 1e-6) / 100;
 const has = (t, match) => String(match || '').split('|').map(key).some(w => w && key(t.text).includes(w));
 
 /** Every month from the first in the record to the bank's latest, oldest first: {month, energy, water, energyFrom, waterFrom:
@@ -31,7 +32,7 @@ export function homeMonths(d, home) {
     row.total = (pence(row.energy || 0) + pence(row.water || 0)) / 100;
     row.ready = row.energy !== null && row.water !== null && row.waterFrom !== 'expected';
     row.parts = (m.parts || home.tenants).map(p => {
-      const amount = Math.round(pence(row.total) * p.pct / 100 + 1e-6) / 100, match = home.tenants.find(t => t.name === p.name)?.match;
+      const amount = share(row.total, p.pct), match = home.tenants.find(t => t.name === p.name)?.match;
       const t = row.ready && match ? bank.tx.find(t => !used.has(t) && t.date >= `${ym}-20` && t.date < `${next(ym, 2)}-01` && Math.abs(pence(t.amount) - pence(amount)) <= 1 && has(t, match)) : null;
       if (t) used.add(t);
       return { name: p.name, pct: p.pct, amount, tracked: !!match, paid: t?.date || null };
@@ -39,6 +40,46 @@ export function homeMonths(d, home) {
     out.push(row);
   }
   return out;
+}
+
+/** The months homeMonths gives, carried on to `until`: a bill not in yet is expected to be the same month's last year (the closest
+ *  guess for energy, which follows the seasons), else the latest one; water stays as it was. energyFrom then says 'last year' / 'latest'. */
+export function homeAhead(d, home, until) {
+  const rows = new Map(homeMonths(d, home).map(r => [r.month, r])), out = [];
+  let energy = null, water = null;
+  for (let ym = home.months[0].month; ym <= until || rows.has(ym); ym = next(ym)) {
+    let r = rows.get(ym);
+    if (!r?.ready) {
+      const year = r?.energy == null ? rows.get(next(ym, -12))?.energy ?? null : null, e = r?.energy ?? year ?? energy, w = r?.water ?? water;
+      const total = (pence(e || 0) + pence(w || 0)) / 100, split = r?.parts || home.tenants;
+      r = { month: ym, energy: e, water: w, energyFrom: r?.energyFrom || (year !== null ? 'last year' : 'latest'), waterFrom: r?.waterFrom || 'expected', total, ready: false,
+        parts: split.map(p => ({ name: p.name, pct: p.pct, amount: share(total, p.pct), tracked: !!home.tenants.find(t => t.name === p.name)?.match, paid: null })) };
+    }
+    if (r.energy !== null) energy = r.energy;
+    if (r.water !== null) water = r.water;
+    out.push(r);
+  }
+  return out;
+}
+
+/** The monthly payment that a home's bills decide, or null: {home, tenant} for a tenant's share coming in, {home} for its energy bill going out. */
+export function homeOf(d, plan) {
+  if (plan.every !== 'month') return null;
+  const words = m => String(m || '').split('|').map(key).filter(w => w.length >= 4), a = words(plan.match), same = m => words(m).some(w => a.some(x => x.includes(w) || w.includes(x)));
+  for (const home of d.homes || []) {
+    if (plan.amount < 0) { if (same(home.energy.match)) return { home }; continue; }
+    const tenant = home.tenants.find(t => t.match && same(t.match));
+    if (tenant) return { home, tenant };
+  }
+  return null;
+}
+/** What that payment is in month ym, and why: {amount, basis}. A month's bills are paid early in the month after (from the 20th, that month's own). */
+export function homePayment(link, rows, ym, day) {
+  const r = rows.find(x => x.month === (day >= 20 ? ym : next(ym, -1))), name = m => new Date(`${m}-01`).toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+  const part = link.tenant && r?.parts.find(p => p.name === link.tenant.name), amount = link.tenant ? part?.amount : r?.energy == null ? null : -r.energy;
+  if (!amount) return null;
+  const guess = r.energyFrom === 'last year' ? `, expected as ${name(next(r.month, -12))}` : r.energyFrom === 'latest' ? ', expected as the latest bill' : '';
+  return { amount, basis: `${link.tenant ? `${part.pct}% of ${link.home.name}'s bills` : `${link.home.name}'s bill`} for ${name(r.month)}${guess}` };
 }
 
 /** The home with one month's figures set. bills: {energy, water}; null takes one off the record, so the bank's is used. */
