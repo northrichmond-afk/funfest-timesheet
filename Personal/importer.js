@@ -115,7 +115,7 @@ export function addStatement(d, id, whole, today) {
   a.tx = mergeStatement(a.tx, s, a.kind).filter(t => t.date >= oldest);
   if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
   if (a.kind === 'bank') learnWords(d, n);
-  if (s.date > before) { a.balance = s.close; a.date = s.date; }
+  if (s.date > before) { a.balance = s.close; a.date = s.date; delete a.typed; }
   if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before); }   // only payments newer than any seen
   return n;
 }
@@ -151,10 +151,10 @@ export function regulars(d, statements) {
   const take = (l, p) => {
     l.sort((x, y) => x.date < y.date ? -1 : 1);
     const last = l.at(-1), near = l.slice(-3).map(t => Math.abs(t.amount));
-    if (p?.fixed || l.filter(t => t.date > add(b.date, -103)).reduce((k, t) => t.date >= add(k.at || start0, 20) ? { n: k.n + 1, at: t.date } : k, { n: 0 }).n < 3 || last.date < add(b.date, -35)) return;
+    if (p?.fixed || l.filter(t => t.date > add(b.date, -103)).reduce((k, t) => t.date >= add(k.at || start0, 20) ? { n: k.n + 1, at: t.date } : k, { n: 0 }).n < (p ? 2 : 3) || last.date < add(b.date, -75)) return;   // on the list already: two will do
     if (!p && !dd.has(key(last.text)) && Math.max(...near) > 2 * Math.min(...near)) return;
     const days = l.slice(-4).map(t => +t.date.slice(8)), day = [...days].reverse().sort((x, y) => days.filter(z => z === y).length - days.filter(z => z === x).length)[0];
-    out.push({ name: p?.name || last.text.slice(0, 60), group: p?.group || (last.amount > 0 ? 'Other regular income' : 'Household and property bills'), every: 'month', amount: last.amount, day, match: p ? [p.match, ...(extra.get(p) || [])].join('|') : last.text, ...(p?.early ? { early: true } : {}), last: last.date, late: last.date < add(b.date, -30) });
+    out.push({ name: p?.name || last.text.slice(0, 60), group: p?.group || (last.amount > 0 ? 'Other regular income' : 'Household and property bills'), every: 'month', amount: last.amount, day, match: p ? [p.match, ...(extra.get(p) || [])].join('|') : last.text, ...(p?.early ? { early: true } : {}), last: last.date, late: last.date < add(b.date, last.dd || dd.has(key(last.text)) ? -34 : -45) });                   // a direct debit keeps its day; a tenant may not
   };
   for (const [p, l] of groups) take(l, p);
   for (const l of lanes.values()) for (const x of l) take(x);
@@ -202,7 +202,7 @@ function addCsvs(a, files, start, typed) {
 export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
   const used = list.filter(f => f.st.date >= start).sort((x, y) => x.st.date < y.st.date ? -1 : 1);
   let n = { version: 2, start, accounts: d.accounts.map(({ id, name, kind, cutDay, payDay, match, yearly }) => ({ id, name, kind, ...(kind === 'card' ? { cutDay, payDay, match, ...(yearly ? { yearly } : {}) } : {}), balance: 0, date: add(start, -1), tx: [], statements: [] })),
-    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}) };
+    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}), ...(d.changes ? { changes: d.changes } : {}), ...(d.noAllowance ? { noAllowance: true } : {}) };
   for (const f of used) n = addStatement(n, f.id, f.st, today);
   const ask = [];
   for (const a of n.accounts) {
@@ -213,7 +213,7 @@ export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
   }
   const reg = regulars({ ...n, plans: d.plans }, used.map(f => f.st)), names = new Set(reg.map(p => p.name));
   n.plans = reg.map(({ last, late, ...p }) => p);
-  return { data: n, regular: reg, by_hand: d.plans.filter(p => !names.has(p.name) && (p.fixed || (p.every !== 'month' && p.date > today))), missing: n.accounts.filter(a => !a.statements.length && !a.csv).map(a => a.name), ask };
+  return { data: n, regular: reg, by_hand: d.plans.filter(p => !names.has(p.name) && (p.fixed || p.mine || (p.every !== 'month' && p.date > today))), missing: n.accounts.filter(a => !a.statements.length && !a.csv).map(a => a.name), ask };
 }
 /** How an account's balance comes from its statements: {open, from, ins, outs, close, to, ok, gaps: [{from, to}], months: [{month, st}]}. */
 export function trail(a, start, today) {
@@ -261,7 +261,7 @@ function learnWords(before, n) {
 /** New data with the balances typed in today, {account id: amount} (cards: negative when money is owed). */
 export function setBalances(d, balances, today) {
   const n = structuredClone(d);
-  for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; }
+  for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; a.typed = true; }
   return n;
 }
 /** Regular amounts follow the latest real payment; one changed by hand stays until a newer payment. */
@@ -302,6 +302,24 @@ export function addFile(d, id, file, balance, today, statement = null, since = n
   if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
   if (a.kind === 'bank') learnWords(d, n);
   followPayments(n, before);
+  return n;
+}
+
+/** The balance an account's own files make: on from its last statement, or from the start its CSV gave. Null when unknown. */
+function worked(a) {
+  const last = a.statements?.at(-1), own = a.tx.filter(t => !t.st), sum = l => l.reduce((x, t) => x + t.amount, 0);
+  if (last) return r2(last.close + sum(own.filter(t => t.date > (a.kind === 'card' ? add(last.date, -5) : last.date))));   // a purchase can be processed later
+  return a.csv?.open === undefined ? null : r2(a.csv.open + sum(own));
+}
+/** New data with a CSV file added and the balance worked out, or null when days are missing before it (the person then says). */
+export function addCsv(d, id, file) {
+  const a = d.accounts.find(x => x.id === id);
+  if (file.from > add(a.date, 4)) return null;
+  const to = file.to > a.date ? file.to : a.date, sure = !a.typed && worked(a) === a.balance;       // nothing typed in since, so every transaction counts
+  const tx = mergeInto(a, file), exp = expected(a, tx, to);
+  const n = addFiles(d, id, [file], exp, to), b = n.accounts.find(x => x.id === id);
+  if (a.csv || a.statements) b.csv = { ...a.csv, from: a.csv && a.csv.from < file.from ? a.csv.from : file.from, to };
+  if (sure) b.balance = worked(b);
   return n;
 }
 
@@ -386,30 +404,45 @@ export function cardPlan(c, asOf, until) {
 }
 const isPayment = t => /payment received|thank you|direct debit payment/i.test(t.text);
 
+/** New data with one payment ahead changed ({date, amount}), removed ({skip: true, was}), or put back as it was (null). */
+export function changeAhead(d, key, to) {
+  const n = structuredClone(d), old = add(bank(d).date, -60);
+  n.changes = (n.changes || []).filter(c => c.key !== key && c.key.split('|')[1] >= old);      // long past ones go
+  if (to) n.changes.push({ key, ...to });
+  if (!n.changes.length) delete n.changes;
+  return n;
+}
 /** Everything the page shows, in the shape cashflow.js takes. */
 export function figures(d) {
   const b = bank(d), asOf = b.date, until = monthDay(nextMonth(asOf.slice(0, 7), 3), 31), out = [];
-  const put = (date, item, group, amount, basis) => { if (date > asOf && date <= until) out.push({ date, item, group, amount: r2(amount), basis }); };
-  for (const p of d.plans) {
+  // each row has a key (what it is and when it was due), so one can be changed or removed on its own: d.changes
+  const changes = new Map((d.changes || []).map(c => [c.key, c])), count = new Map();
+  const keyOf = (item, due) => { const k = `${item.replaceAll('|', '/')}|${due}`, n = count.get(k) || 0; count.set(k, n + 1); return n ? `${k}|${n}` : k; };
+  const put = (date, item, group, amount, basis, more = {}, key = keyOf(item, date)) => {
+    const c = changes.get(key), at = c?.date || date;
+    if (!c?.skip && at > asOf && at <= until) out.push({ date: at, item, group, amount: r2(c?.amount ?? amount), basis: c ? 'Changed by you' : basis, key, changed: !!c, ...more });
+  };
+  for (const [plan, p] of d.plans.entries()) {
     const paid = paidBy(d, p).map(t => t.date);
     if (p.every !== 'month') {
       if (paid.length) continue;
-      put(p.date > asOf ? p.date : p.date > add(asOf, -5) ? add(asOf, 1) : '', p.name, p.group, p.amount, 'Planned');
+      put(p.date > asOf ? p.date : p.date > add(asOf, -5) ? add(asOf, 1) : '', p.name, p.group, p.amount, 'Planned', { kind: 'once', plan }, `once|${plan}`);
       continue;
     }
     for (let ym = nextMonth(asOf.slice(0, 7), -1); ym <= until.slice(0, 7); ym = nextMonth(ym)) {
-      const due = working(monthDay(ym, p.day), p.early);
-      if ((p.from && due < p.from) || (p.until && due > p.until)) continue;
-      if (due > asOf) { if (!paid.some(x => x > add(due, -8))) put(due, p.name, p.group, p.amount, 'Repeats monthly'); }
-      else if (due > add(asOf, -5) && !paid.some(x => x > add(due, -8))) put(add(asOf, 1), p.name, p.group, p.amount, `Expected on ${due.slice(8)}/${due.slice(5, 7)}, not seen yet`);
+      const usual = working(monthDay(ym, p.day), p.early);
+      if ((p.from && usual < p.from) || (p.until && usual > p.until)) continue;
+      const id = keyOf(p.name, usual), due = changes.get(id)?.date || usual, more = { kind: 'month', plan };
+      if (due > asOf) { if (!paid.some(x => x > add(due, -8))) put(due, p.name, p.group, p.amount, 'Repeats monthly', more, id); }
+      else if (due > add(asOf, -5) && !changes.get(id)?.date && !paid.some(x => x > add(due, -8))) put(add(asOf, 1), p.name, p.group, p.amount, `Expected on ${due.slice(8)}/${due.slice(5, 7)}, not seen yet`, more, id);
     }
   }
   const rates = {};
-  for (const c of cards(d)) { const p = cardPlan(c, asOf, until); rates[c.id] = p.rate; for (const x of p.bills) put(x.date, `${c.name} bill`, 'Card bills', x.amount, x.basis); }
+  for (const c of cards(d)) { const p = cardPlan(c, asOf, until); rates[c.id] = p.rate; for (const x of p.bills) put(x.date, `${c.name} bill`, 'Card bills', x.amount, x.basis, { kind: 'bill' }); }
 
   const past = b.tx.filter(t => t.date > add(asOf, -30) && t.date <= asOf).map(t => ({ ...t, group: groupOf(d, t) }));
   const everyday = Math.min(0, past.filter(t => t.group === 'One-off transfers').reduce((a, t) => a + t.amount, 0));
-  for (let x = add(asOf, 1); x <= until; x = add(x, 1)) if (new Date(T(x)).getUTCDay() === 5 && everyday) put(x, 'One-off transfers (weekly allowance)', 'One-off transfers', everyday / 30 * 7, 'Past 30 days\' average');
+  for (let x = add(asOf, 1); x <= until; x = add(x, 1)) if (new Date(T(x)).getUTCDay() === 5 && everyday && !d.noAllowance) put(x, 'One-off transfers (weekly allowance)', 'One-off transfers', everyday / 30 * 7, 'Past 30 days\' average', { kind: 'week' });
   out.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
 
   let run = b.balance; const ledger = [];
@@ -428,6 +461,7 @@ export function wrong(d) {
     if (a.kind === 'card' && !(num(a.cutDay) && num(a.payDay) && a.match)) return 'A card has no statement or payment day.';
     if (!a.tx.every(t => day(t.date) && num(t.amount) && typeof t.text === 'string')) return 'A transaction has a wrong date or amount.';
   }
+  if (d.changes && !(Array.isArray(d.changes) && d.changes.every(c => typeof c.key === 'string' && (c.skip || (day(c.date) && num(c.amount) && c.amount))))) return 'A changed payment is incomplete.';
   if (!d.plans.every(p => p.name && num(p.amount) && p.amount && (p.every === 'month' ? num(p.day) && p.day >= 1 && p.day <= 31 : day(p.date)))) return 'A regular or planned payment is incomplete.';
   return '';
 }
