@@ -87,20 +87,24 @@ function startInFolder(input, where, accept, use) {
   };
 }
 
+// ---- sections that start folded ----
+const unfolded = new Set();      // the ones opened, kept when the page is drawn again after a save
+const fold = (id, title, note, body) => `<details class="card pf-fold" id="${id}"${unfolded.has(id) ? ' open' : ''}><summary><h2>${title}</h2>${note ? `<span class="pf-note">${note}</span>` : ''}</summary>${body}</details>`;
+const wireFolds = () => view.querySelectorAll('.pf-fold').forEach(el => el.addEventListener('toggle', () => { if (el.open) unfolded.add(el.id); else unfolded.delete(el.id); }));
+
 // ---- a folder for each account ----
 let folders = {};      // account id -> its remembered folder
 let shared = null;     // the main folder, e.g. Accounts, for accounts without their own
 let inside = {};       // account id -> the folder named after it inside the main one, once the browser lets us look
 const folderFor = id => folders[id] || inside[id] || shared;
 const whereText = (a) => folders[a.id] ? esc(folders[a.id].name) : !shared ? 'No folder yet' : inside[a.id] ? `${esc(shared.name)} › ${esc(inside[a.id].name)}` : `In ${esc(shared.name)}`;
-const folderCard = (d) => `<div class="card" id="folderCard"><h2>Folders</h2>
-  ${!canPick() ? '<p class="muted">This browser can\'t remember folders. Open this page in Chrome or Edge on your computer to set them.</p>'
+const folderCard = (d) => fold('folderCard', 'Folders', canPick() && !d.accounts.some(a => folderFor(a.id)) ? 'Not set yet' : '', `${!canPick() ? '<p class="muted">This browser can\'t remember folders. Open this page in Chrome or Edge on your computer to set them.</p>'
     : `<p class="muted">Choose the main folder that holds a folder for each account, such as Accounts. The ones named after your accounts are found for you, and this browser remembers it.</p>
       <div class="pf-folder"><b>Main folder</b><span class="${shared ? '' : 'muted'}">${shared ? esc(shared.name) : 'No folder yet'}</span>
         <span class="pf-row"><button${shared ? '' : ' class="primary"'} id="pickMain" aria-label="${shared ? 'Change' : 'Choose'} the main folder">${shared ? 'Change' : 'Choose folder'}</button>${shared ? '<button id="forgetMain" aria-label="Forget the main folder">Forget</button>' : ''}</span></div>
       ${d.accounts.map(a => { const h = folders[a.id]; return `<div class="pf-folder"><b>${esc(a.name)}</b><span class="${folderFor(a.id) ? '' : 'muted'}" data-where="${esc(a.id)}">${whereText(a)}</span>
         <span class="pf-row"><button data-pick="${esc(a.id)}" aria-label="${h ? 'Change' : 'Choose'} the ${esc(a.name)} folder">${h ? 'Change' : 'Use another folder'}</button>${h ? `<button data-forget="${esc(a.id)}" aria-label="Forget the ${esc(a.name)} folder">Forget</button>` : ''}</span></div>`; }).join('')}
-      <p class="muted small">PDF statements and CSV files directly in an account's folder are read, not its subfolders. Nothing in them is ever changed, and no other folder is opened.</p>`}<div id="folderMsg" aria-live="polite"></div></div>`;
+      <p class="muted small">PDF statements and CSV files directly in an account's folder are read, not its subfolders. Nothing in them is ever changed, and no other folder is opened.</p>`}<div id="folderMsg" aria-live="polite"></div>`);
 /** Finds the accounts' folders inside the main one, if the browser allows it (ask: show its question). */
 async function lookInside(d, ask) {
   inside = {};
@@ -285,12 +289,13 @@ async function lookForFiles(ask, picked) {
 const START = '2026-01-01';
 const monthName = (m, o = { month: 'short' }) => fmt(`${m}-01`, o);
 function statementsCard(d) {
-  if (!d.start) return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Build everything on this page from your statements alone (PDFs, or a CSV download), starting on ${esc(day(START))}. You see the result before it's saved.</p>
-    <div class="pf-row"><button class="primary" id="rebuild">Build from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
+  if (!d.start) return fold('stCard', 'Statements', '', `<p class="muted">Build everything on this page from your statements alone (PDFs, or a CSV download), starting on ${esc(day(START))}. You see the result before it's saved.</p>
+    <div class="pf-row"><button class="primary" id="rebuild">Build from statements</button></div><div id="stBox" aria-live="polite"></div>`);
   const rows = d.accounts.map(a => ({ a, t: trail(a, d.start, today()) })), months = rows.find(r => r.t)?.t.months || [];
-  return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Balances come from these statements, starting on ${esc(day(d.start))}. Save a missing one in its folder and it's added when you next open this page.</p>
+  const missing = rows.reduce((n, { t }) => n + (t?.months || []).filter(m => m.due && !m.st && !m.csv).length, 0);
+  return fold('stCard', 'Statements', missing ? `${missing} missing` : '', `<p class="muted">Balances come from these statements, starting on ${esc(day(d.start))}. Save a missing one in its folder and it's added when you next open this page.</p>
     ${trailTable(rows, months)}${rows.map(trailText).join('')}
-    <div class="pf-row"><button id="rebuild">Build again from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
+    <div class="pf-row"><button id="rebuild">Build again from statements</button></div><div id="stBox" aria-live="polite"></div>`);
 }
 const trailTable = (rows, months) => `<div class="pf-scroll"><table class="pf-t"><thead><tr><th>Statement</th>${rows.map(({ a }) => `<th class="n">${esc(a.name)}</th>`).join('')}</tr></thead>
   <tbody>${months.map((m, i) => `<tr><td>${esc(monthName(m.month, { month: 'long', year: 'numeric' }))}</td>${rows.map(({ t }) => { const x = t?.months[i]; return `<td class="n${x?.due ? ' pf-low' : ''}">${x?.st ? gbp(x.st.close) : x?.csv ? 'In CSV' : x?.due ? 'Missing' : 'Not out yet'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -393,7 +398,7 @@ function wireImport(d) {
     if (picked.length) await checkFolder(false, picked);
     if (bad.length) view.querySelector('#found').insertAdjacentHTML('beforeend', `<div class="msg warn">Couldn't read ${bad.map(esc).join(', ')}. Choose a PDF statement or a CSV file; if it's in iCloud, open it once in Files so it downloads.</div>`);
   });
-  view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });
+  view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); const f = view.querySelector('#folderCard'); f.open = true; f.scrollIntoView({ behavior: 'smooth' }); });
 }
 
 // ---- regular and planned payments ----
@@ -402,12 +407,12 @@ const nth = n => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 
 function plansCard(d) {
   const sug = suggestions(d), rows = d.plans.map((p, i) => ({ p, i })).filter(({ p }) => p.every === 'month' || p.date > d.accounts.find(a => a.kind === 'bank').date)
     .sort((a, b) => (a.p.every === 'month') - (b.p.every === 'month') || (a.p.day || 0) - (b.p.day || 0) || String(a.p.date).localeCompare(String(b.p.date)));
-  return `<div class="card" id="plans"><h2>Regular and planned payments</h2>
+  return fold('plans', 'Regular and planned payments', sug.length ? `${sug.length} to check` : '', `
     <p class="muted">The forecast uses this list. Regular amounts update themselves when you load newer transactions.</p>
     ${sug.length ? `<div class="msg warn"><b>These look regular. Add them?</b>${sug.map((s, i) => `<div class="pf-row"><span>${esc(s.text)}: ${gbp(s.amount)}, about the ${nth(s.day)}</span><button data-sug="${i}">Add</button><button data-ign="${i}">Ignore</button></div>`).join('')}</div>` : ''}
     <div class="pf-row"><button id="newPlan">Add a payment</button></div><div id="planBox"></div>
     <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr><th>Payment</th><th>When</th><th class="n">Amount</th><th></th></tr></thead><tbody>
-    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div></div>`;
+    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 /** The form for a payment on the list, drawn in box. i: its place on the list, null for a new one. */
 function planForm(d, p, i, box) {
@@ -551,40 +556,7 @@ function wireTx(d, rows) {
   show(txTab);
 }
 
-function chart(el, c) {
-  const W = el.clientWidth, H = 320, M = { t: 14, r: 14, b: 28, l: 52 };
-  const all = [...c.past, ...c.future], T = s => Date.parse(s);
-  const t0 = T(all[0].date), t1 = T(all.at(-1).date);
-  const vals = all.flatMap(r => r.net === undefined ? [r.bank] : [r.bank, r.net]);
-  const step = [500, 1000, 2000, 5000, 10000, 20000, 50000].find(s => (Math.max(...vals) - Math.min(0, ...vals)) / s <= 9) || 100000;
-  const lo = Math.floor(Math.min(0, ...vals) / step) * step, hi = Math.ceil(Math.max(...vals) / step) * step || step;
-  const x = s => M.l + (T(s) - t0) / (t1 - t0) * (W - M.l - M.r), y = v => H - M.b - (v - lo) / (hi - lo) * (H - M.t - M.b);
-  const path = (rows, k) => rows.map((r, i) => i ? `H${x(r.date).toFixed(1)}V${y(r[k]).toFixed(1)}` : `M${x(r.date).toFixed(1)},${y(r[k]).toFixed(1)}`).join('');
-  let grid = ''; for (let v = lo; v <= hi; v += step) grid += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? '#999' : '#e7e3ec'}"/><text x="${M.l - 8}" y="${y(v) + 4}" text-anchor="end">${v < 0 ? '−' : ''}£${Math.abs(v) / 1000}k</text>`;
-  const firsts = []; for (let d = new Date(t0); d <= t1; d = new Date(+d + 864e5)) if (d.getUTCDate() === 1) firsts.push(d.toISOString().slice(0, 10));
-  grid += firsts.filter(d => x(d) < W - 25).map(d => `<text x="${x(d)}" y="${H - 8}" text-anchor="middle">${fmt(d, { day: 'numeric', month: 'short' })}</text>`).join('');
-  const now = x(c.position.asOf);
-  const past = [...c.past, c.future[0]];
-  el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Bank balance over the past month and forecast, with the balance after credit cards">${grid}
-    <line x1="${now}" x2="${now}" y1="${M.t}" y2="${H - M.b}" stroke="#777" stroke-dasharray="2 3"/>
-    <g fill="none" stroke-width="2"><path d="${path(c.future, 'net')}" stroke="#c0392b" stroke-dasharray="5 3"/><path d="${path(past, 'bank')}" stroke="#7d4c9e"/><path d="${path(c.future, 'bank')}" stroke="#7d4c9e" stroke-dasharray="5 3"/></g>
-    <circle cx="${x(c.lowest.date)}" cy="${y(c.lowest.bank)}" r="4" fill="#7d4c9e"/><line id="cur" y1="${M.t}" y2="${H - M.b}" stroke="#777" visibility="hidden"/></svg><div class="pf-tip hidden"></div>`;
-  const svg = el.querySelector('svg'), tip = el.querySelector('.pf-tip'), cur = el.querySelector('#cur');
-  svg.onpointermove = e => {
-    const px = e.clientX - svg.getBoundingClientRect().left;
-    const r = all.reduce((a, b) => Math.abs(x(b.date) - px) < Math.abs(x(a.date) - px) ? b : a);
-    const items = c.upcoming.filter(i => i.date === r.date);
-    tip.textContent = `${day(r.date)}\nBank ${gbp(r.bank)}${r.net === undefined ? '' : `\nAfter cards ${gbp(r.net)}`}${items.slice(0, 5).map(i => `\n${i.item} ${gbp(i.amount)}`).join('')}${items.length > 5 ? `\nand ${items.length - 5} more` : ''}`;
-    tip.classList.remove('hidden');
-    const at = x(r.date), w = tip.offsetWidth;
-    tip.style.left = `${Math.max(0, at + 12 + w > W ? at - w - 12 : at + 12)}px`;
-    cur.setAttribute('x1', at); cur.setAttribute('x2', at); cur.setAttribute('visibility', 'visible');
-  };
-  svg.onpointerleave = () => { tip.classList.add('hidden'); cur.setAttribute('visibility', 'hidden'); };
-}
 
-let redraw = null;
-addEventListener('resize', () => redraw?.());
 
 // ---- a tab for each let home: the bills, each tenant's share and what to send them ----
 const homeMonth = ym => fmt(`${ym}-01`, { month: 'long', year: 'numeric' });
@@ -632,7 +604,6 @@ function wirePages() {
   const tabs = [...view.querySelectorAll('[data-page]')], show = id => {
     for (const t of tabs) { const on = t.dataset.page === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; view.querySelector(`#${t.dataset.page}`).hidden = !on; }
     const hash = id === 'cashflow' ? '' : `#${id}`; if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-    redraw();
   };
   tabs.forEach((t, i) => {
     t.onclick = () => show(t.dataset.page);
@@ -644,7 +615,7 @@ function wirePages() {
 /** The balance at each month's end, moving on with the months: the last ones as they were, then the forecast. */
 function endsCard(past, ahead, name) {
   const all = [...past, ...ahead.filter(m => !past.length || m.month > past.at(-1).month).map(m => ({ ...m, guess: true }))];
-  return `<div class="card"><h2>Balance at each month end</h2><p class="muted small">${esc(name)} at the end of each month, and what's left after the cards. Dashed ones are forecast.</p>
+  return `<div class="card"><h2>Balance at each month end</h2><p class="muted small">${esc(name)} at the end of each month, and what's left after the cards. Dashed ones are forecast: regular items repeat, each card's payment stays at its last statement's balance until a new one comes, and one-off transfers carry on at the past month's rate.</p>
     <ol class="pf-ends">${all.map(m => `<li${m.guess ? ' class="guess"' : ''}><div class="small">${esc(fmt(`${m.month}-01`, { month: 'short', year: 'numeric' }))}${m.guess ? ' <span class="muted">forecast</span>' : ''}</div><b class="${m.bank < 0 ? 'pf-low' : ''}">${gbp(m.bank)}</b><div class="small muted">After cards<br><span class="${m.net < 0 ? 'pf-low' : ''}">${gbp(m.net)}</span></div></li>`).join('')}</ol></div>`;
 }
 /** Where an account's bank signs in, for the links on the balances (only links: this page never reads the banks' sites). */
@@ -664,10 +635,6 @@ function render() {
       <div class="card"><div class="small muted">Lowest ${esc(d.balances.find(b => b.kind === 'bank').account)} balance ahead</div><div class="pf-num${c.lowest.bank < 0 ? ' pf-low' : ''}">${gbp(c.lowest.bank)}</div><div class="small muted">Predicted for ${esc(day(c.lowest.date))}<br>Forecast to ${esc(day(d.until))}</div></div></div>
     ${endsCard(v2 ? monthEnds(v2) : [], c.months, d.balances.find(b => b.kind === 'bank').account)}
     ${v2 ? importCard(v2) : ''}
-    <div class="card"><h2>Past month and forecast to ${day(d.until)}</h2>
-      <p class="muted small">Regular items repeat. Each card's payment stays at its last statement's balance until a new statement comes, and one-off transfers continue at the past month's rate.</p>
-      <div class="pf-key"><span><i></i>Bank balance</span><span><i class="dash"></i>Bank balance, forecast</span><span><i class="dash net"></i>After what's owed on cards, forecast</span></div>
-      <div class="pf-chart"></div></div>
     <div class="pf-two"><div class="card"><h2>Month by month</h2><p class="muted small">The first month covers only the days after ${day(c.position.asOf)}.</p>
       ${table(months, [['month', 'Month'], ['moneyIn', 'In', 'm'], ['moneyOut', 'Out', 'm'], ['bank', 'Bank at end', 'n'], ['net', 'After cards', 'n']])}</div>
       <div class="card"><h2>Where the past month's money went</h2>${c.spending.map(s => `<div class="pf-bar"><span>${esc(s.group)}</span><span>${gbp(s.spent)}</span><div style="max-width:${(100 * s.spent / top).toFixed(1)}%"></div></div>`).join('')}</div></div>
@@ -681,15 +648,15 @@ function render() {
     ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>${(v2.homes || []).map((h, i) => `<div id="home-${i}" role="tabpanel" aria-labelledby="page-home-${i}">${homePage(v2, h, i)}</div>`).join('')}` : ''}`;
   wireLoad();
   if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); (v2.homes || []).forEach((h, i) => wireHome(v2, h, i)); view.querySelector('#ahead .pf-tall').scrollTop = at; }
-  redraw = () => { if (!view.querySelector('#cashflow').hidden) chart(view.querySelector('.pf-chart'), c); };      // no width to draw in while hidden
-  if (v2) wirePages(); else redraw();
+  wireFolds();
+  if (v2) wirePages();
 }
 
 async function load() {
   const { data, error } = await sb.from('personal_pages').select('data, updated_at, updated_by').eq('id', 'cashflow').maybeSingle();
   if (error) { view.innerHTML = '<div class="card msg bad">The page couldn\'t load. Please refresh to try again.</div>'; return; }
   saved = data;
-  if (!data || why(data.data)) { redraw = null; view.innerHTML = loadCard(true); wireLoad(); return; }
+  if (!data || why(data.data)) { view.innerHTML = loadCard(true); wireLoad(); return; }
   const v2 = saved.data.version === 2;
   if (v2 && canPick()) { shared = await savedFolder(DEFAULT); for (const a of saved.data.accounts) folders[a.id] = await savedFolder(slot(a.id)); }
   render();
