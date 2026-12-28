@@ -6,7 +6,7 @@ import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, monthEnds, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, contents, fingerprint, slot, DEFAULT } from './folder.js';
-import { homeMonths, setMonth, billMessage, homesWrong } from './homes.js';
+import { homeMonths, homeAhead, homeOf, setMonth, setSplit, splitWrong, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
 
 const view = document.getElementById('view');
@@ -448,16 +448,16 @@ function plansCard(d) {
     ${sug.length ? `<div class="msg warn"><b>These look regular. Add them?</b>${sug.map((s, i) => `<div class="pf-row"><span>${esc(s.text)}: ${gbp(s.amount)}, about the ${nth(s.day)}</span><button data-sug="${i}">Add</button><button data-ign="${i}">Ignore</button></div>`).join('')}</div>` : ''}
     <div class="pf-row"><button id="newPlan">Add a payment</button></div><div id="planBox"></div>
     <div class="pf-scroll pf-tall"><table class="pf-t"><thead><tr><th>Payment</th><th>When</th><th class="n">Amount</th><th></th></tr></thead><tbody>
-    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
+    ${rows.map(({ p, i }) => `<tr><td>${esc(p.name)}</td><td class="d">${p.every === 'month' ? `${nth(p.day)} of the month${p.from && p.from > today() ? `, from ${esc(day(p.from))}` : ''}` : esc(day(p.date))}</td><td class="n">${homeOf(d, p) ? `<span class="muted small">From the ${esc(homeOf(d, p).home.name)} tab</span>` : gbp(p.amount)}</td><td class="d"><button class="pf-mini" data-edit="${i}" aria-label="Edit ${esc(p.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 /** The form for a payment on the list, drawn in box. i: its place on the list, null for a new one. */
 function planForm(d, p, i, box) {
   const tomorrow = dayAfter(d.accounts.find(a => a.kind === 'bank').date);
-  const m = p.every === 'month', opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
+  const m = p.every === 'month', home = homeOf(d, p)?.home, opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
   box.innerHTML = `<form class="pf-form"><h3>${i === null ? 'Add a payment' : 'Edit payment'}</h3><div class="pf-fields">
     <label>Name<input name="name" required maxlength="80" value="${esc(p.name || '')}"></label>
     <label>Money<select name="dir">${opt('-', 'Out', !(p.amount > 0))}${opt('+', 'In', p.amount > 0)}</select></label>
-    <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"></label>
+    <label>Amount (£)<input name="amount" type="number" step="0.01" min="0.01" required value="${p.amount ? Math.abs(p.amount) : ''}"${home ? ' readonly' : ''}>${home ? `<span class="muted small">Worked out for each month from the ${esc(home.name)} tab</span>` : ''}</label>
     <label>How often<select name="every">${opt('month', 'Every month', m)}${opt('once', 'Once', !m)}</select></label>
     <label data-for="month">Day of the month<input name="day" type="number" min="1" max="31" value="${p.day || ''}"></label>
     <label data-for="once">Date<input name="date" type="date" min="${esc(tomorrow)}" value="${esc(p.date || '')}"></label>
@@ -596,22 +596,27 @@ function wireTx(d, rows) {
 
 // ---- a tab for each let home: the bills, each tenant's share and what to send them ----
 const homeMonth = ym => fmt(`${ym}-01`, { month: 'long', year: 'numeric' });
+const nextYm = ym => dayAfter(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 0)).toISOString().slice(0, 10)).slice(0, 7);
 /** The month to show first: the newest one whose bills are both in, else the newest. */
 const homeNow = rows => rows.findLast(r => r.ready) || rows.at(-1);
 function homePage(d, home, i) {
-  const rows = homeMonths(d, home), now = homeNow(rows), wait = rows.slice(rows.indexOf(now) + 1), bank = d.accounts.find(a => a.kind === 'bank');
+  const rows = homeMonths(d, home), now = homeNow(rows), wait = rows.slice(rows.indexOf(now) + 1), bank = d.accounts.find(a => a.kind === 'bank'), ahead = homeAhead(d, home, figures(d).until.slice(0, 7)).filter(r => r.month > now.month);
   const from = (f, w) => f === 'bank' ? 'From the bank' : f === 'expected' ? 'Same as last month until it\'s taken' : f === 'record' ? w : 'Not in yet';
-  const paid = p => p.paid ? `Paid ${esc(day(p.paid))}` : p.tracked ? `Not in ${esc(bank.name)} by ${esc(day(bank.date))}` : `Not looked for in ${esc(bank.name)}`;
+  const paid = p => p.own ? 'You pay this' : p.paid ? `Paid ${esc(day(p.paid))}` : p.tracked ? `Not in ${esc(bank.name)} by ${esc(day(bank.date))}` : `Not looked for in ${esc(bank.name)}`;
   const bill = (h, v, f, w) => `<div class="card"><div class="small muted">${esc(h)}</div><div class="pf-num">${v === null ? '–' : gbp(v)}</div><div class="small muted">${from(f, w)}</div></div>`;
   const years = [...new Set(rows.map(r => r.month.slice(0, 4)))].reverse(), names = y => [...new Set(rows.filter(r => r.month.startsWith(y)).flatMap(r => r.parts.map(p => p.name)))];
   const list = y => { const n = names(y); return table(rows.filter(r => r.month.startsWith(y)).reverse().map(r => ({ month: homeMonth(r.month), e: r.energy === null ? 'Not in yet' : gbp(r.energy), w: r.water === null ? '' : gbp(r.water), t: r.ready ? gbp(r.total) : '',
     ...Object.fromEntries(n.map((x, k) => { const p = r.parts.find(q => q.name === x); return [`p${k}`, p && r.ready ? `${gbp(p.amount)}${p.paid ? ' ✓' : ''}` : '']; })) })), [['month', 'Month'], ['e', home.energy.name, 'r'], ['w', home.water.name, 'r'], ['t', 'Total', 'r'], ...n.map((x, k) => [`p${k}`, x, 'r'])]); };
   return `<div class="pf-head"><h1>${esc(home.name)}</h1>
       <p>${now.ready ? `<b>${esc(homeMonth(now.month))}</b>'s bills come to <b>${gbp(now.total)}</b>. The shares below are ready to send.` : `Waiting for ${esc(homeMonth(now.month))}'s bills.`}${wait.length ? ` ${esc(homeMonth(wait.at(-1).month))} is next, once its ${esc(home.energy.name)} bill and ${esc(home.water.name.toLowerCase())} payment are in.` : ''}</p></div>
+    <form class="card" data-split><h2>Each tenant's share</h2><div class="pf-fields">${home.tenants.map(t => `<label>${esc(t.name)} (%)<input name="pct" inputmode="decimal" required value="${t.pct}"></label>`).join('')}
+      <label>Starting with<select name="from">${[nextYm(now.month), now.month].map(m => `<option value="${m}">${esc(homeMonth(m))}'s bills</option>`).join('')}</select></label></div>
+      <p class="muted small">Total: <b data-sum>100%</b>. Earlier months keep the shares they were billed at.</p><div class="pf-row"><button class="primary" disabled>Save shares</button></div><div data-smsg></div></form>
     <div class="pf-tiles">${bill(home.energy.name, now.energy, now.energyFrom, 'From the bill')}${bill(home.water.name, now.water, now.waterFrom, 'Typed in')}<div class="card"><div class="small muted">Total</div><div class="pf-num">${gbp(now.total)}</div></div></div>
-    <div class="card"><h2>${esc(homeMonth(now.month))}: what each tenant pays</h2>${now.ready ? now.parts.map((p, k) => `<div class="pf-row pf-file"><span><b>${esc(p.name)}</b> (${p.pct}%)<br><span class="small muted">${paid(p)}</span></span><span class="pf-num">${gbp(p.amount)}</span><button data-copy="${k}" aria-label="Copy the message for ${esc(p.name)}">Copy message</button></div>`).join('') : '<p class="muted">They show here when both bills are in.</p>'}
+    <div class="card"><h2>${esc(homeMonth(now.month))}: what each tenant pays</h2>${now.ready ? now.parts.map((p, k) => `<div class="pf-row pf-file"><span><b>${esc(p.name)}</b> (${p.pct}%)<br><span class="small muted">${paid(p)}</span></span><span class="pf-num">${gbp(p.amount)}</span>${p.own ? '' : `<button data-copy="${k}" aria-label="Copy the message for ${esc(p.name)}">Copy message</button>`}</div>`).join('') : '<p class="muted">They show here when both bills are in.</p>'}
       ${now.ready ? `<details><summary>See the message</summary><p class="pf-msg">${esc(billMessage(home, now, now.parts[0]))}</p></details>` : ''}
       <div class="pf-row"><button data-bills>Add or change a bill</button></div><div data-billbox></div></div>
+    ${ahead.length ? `<div class="card"><h2>Coming months</h2><p class="muted small">${esc(home.energy.name)} is expected to be the same as that month last year until its bill comes, and ${esc(home.water.name.toLowerCase())} the same as now. The Cash flow tab uses these.</p>${table(ahead.map(r => ({ month: homeMonth(r.month), e: `${gbp(r.energy || 0)}${['last year', 'latest'].includes(r.energyFrom) ? '' : ' (bill in)'}`, w: gbp(r.water || 0), t: gbp(r.total), ...Object.fromEntries(r.parts.map((p, k) => [`p${k}`, gbp(p.amount)])) })), [['month', 'Month'], ['e', home.energy.name, 'r'], ['w', home.water.name, 'r'], ['t', 'Total', 'r'], ...ahead[0].parts.map((p, k) => [`p${k}`, p.name, 'r'])])}</div>` : ''}
     <div class="card"><h2>Every month</h2><p class="muted small">✓ means the payment is in ${esc(bank.name)}.</p>${years.map((y, k) => `<details${k ? '' : ' open'}><summary>${y}</summary>${list(y)}</details>`).join('')}</div>`;
 }
 function wireHome(d, home, i) {
@@ -620,6 +625,10 @@ function wireHome(d, home, i) {
     const text = billMessage(home, now, now.parts[+b.dataset.copy]);
     try { await navigator.clipboard.writeText(text); toast('Message copied'); } catch { const m = el.querySelector('.pf-msg'); m.textContent = text; m.closest('details').open = true; toast('Copy it from the message below'); }
   }; });
+  const s = el.querySelector('[data-split]'), pcts = () => [...s.querySelectorAll('[name=pct]')].map(x => x.value.trim() === '' ? NaN : Number(x.value.replace('%', ''))), out = s.querySelector('[data-smsg]');
+  s.oninput = () => { const p = pcts(), sum = Math.round(p.reduce((a, x) => a + x, 0) * 100) / 100; s.querySelector('[data-sum]').textContent = Number.isFinite(sum) ? `${sum}%` : '–'; s.querySelector('button').disabled = p.every((x, k) => x === home.tenants[k].pct); out.innerHTML = ''; };
+  s.onsubmit = e => { e.preventDefault(); const p = pcts(), no = splitWrong(p); if (no) { out.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; }
+    const n = structuredClone(saved.data); n.homes[i] = setSplit(d, n.homes[i], p, s.from.value); saveAndShow(n, out, 'Shares saved', undefined, `${home.name} shares from ${homeMonth(s.from.value)}: ${home.tenants.map((q, k) => `${q.name} ${p[k]}%`).join(', ')}`); };
   el.querySelector('[data-bills]').onclick = () => {
     const pick = [...rows].reverse().slice(0, 12), first = pick.find(r => !r.ready) || pick[0];
     box.innerHTML = `<form class="pf-form"><h3>Add or change a bill</h3><div class="pf-fields"><label>Month<select name="month">${pick.map(r => `<option value="${r.month}"${r === first ? ' selected' : ''}>${esc(homeMonth(r.month))}</option>`).join('')}</select></label>
