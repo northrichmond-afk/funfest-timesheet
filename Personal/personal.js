@@ -5,7 +5,7 @@ import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, merge, whichAccount, accountOf, addStatement, setBalances, expected, figures, suggestions, wrong, key } from './importer.js';
-import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, contents, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
+import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
 const view = document.getElementById('view');
@@ -125,15 +125,13 @@ let justLoaded = [];   // statements loaded by themselves since the page was ope
 let checking = false;
 let skipped = [];      // files left for now, until the page is refreshed
 function importCard(d) {
+  const set = d.accounts.some(a => folderFor(a.id)), change = t => `<a href="#folderCard" id="toFolder">${t}</a>`;
   return `<div class="card" id="load"><h2>Load transactions</h2>
-    ${d.accounts.some(a => folderFor(a.id)) ? `<p class="muted">New PDF statements in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. <a href="#folderCard" id="toFolder">Change the folders</a></p>
-      <div class="pf-row"><button class="primary" id="checkF">Check for new files</button><button id="balB">Update balances</button></div>`
-      : canPick() ? '<p class="muted">Set your folders <a href="#folderCard" id="toFolder">at the bottom of the page</a> and new statements are loaded for you, or choose each file here.</p><button id="balB">Update balances</button>'
-      : '<p class="muted">Choose the PDF statement or CSV file you downloaded for each account. It\'s fine if it overlaps with what\'s already here.</p><button id="balB">Update balances</button>'}<div id="found" aria-live="polite"></div>
-    <details${d.accounts.some(a => folderFor(a.id)) ? '' : ' open'}><summary>Choose a file yourself</summary>
-    <div class="pf-accts">${d.accounts.map(a => `<div><b>${esc(a.name)}</b><span class="muted small">Up to ${esc(day(a.date))}</span>
-      <label class="btn">Choose file<input type="file" class="hidden" data-acct="${esc(a.id)}" accept=".pdf,.csv,application/pdf,text/csv"></label></div>`).join('')}</div></details>
-    <div id="loadBox"></div></div>`;
+    <p class="muted">${set ? `New PDF statements in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. ${change('Change the folders')}`
+      : canPick() ? `Set your folders ${change('at the bottom of the page')} and new statements are loaded for you.`
+      : 'To load statements, open this page in Chrome or Edge on your computer. You can update the balances here.'}</p>
+    <div class="pf-row">${set ? '<button class="primary" id="checkF">Check for new files</button>' : ''}<button id="balB">Update balances</button></div>
+    <div id="found" aria-live="polite"></div><div id="loadBox"></div></div>`;
 }
 
 const readFor = (a, text) => {
@@ -188,16 +186,6 @@ function saveStatements(list, el) {
   for (const f of [...list].sort((x, y) => x.st.date < y.st.date ? -1 : 1)) n = addStatement(n, f.id, f.st, today());
   n.seen = [...new Set([...(n.seen || []), ...list.map(f => f.mark)])].slice(-200);
   return saveAndShow(n, el, `${list.length} statement${list.length > 1 ? 's' : ''} loaded`);
-}
-async function openFile(d, id, file) {
-  const f = { name: file.name, ...await contents(file) };
-  if (!f.bytes) return openImport(d, id, [f]);
-  const box = view.querySelector('#loadBox'), a = d.accounts.find(x => x.id === id), st = await readPdf(f.bytes), other = st.issuer && accountOf(d, st.issuer) !== id;
-  if (st.error || other) { box.innerHTML = `<div class="msg bad"><b>${esc(f.name)}</b> (${esc(a.name)}): ${esc(st.error || 'This is another account\'s statement. Choose it next to that account.')}</div>`; return; }
-  const mark = await fingerprint(f.bytes);
-  box.innerHTML = `<form class="pf-form"><h3>${esc(a.name)}</h3><p>${aboutStatement(d, id, st)}</p><div class="pf-row"><button class="primary">Load</button><button type="button" id="no">Cancel</button></div><div id="impMsg"></div></form>`;
-  box.querySelector('#no').onclick = () => { box.innerHTML = ''; };
-  box.querySelector('form').onsubmit = (e) => { e.preventDefault(); saveStatements([{ id, st, mark }], box.querySelector('#impMsg')); };
 }
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
@@ -281,7 +269,6 @@ function openBalances(d) {
 
 function wireImport(d) {
   view.querySelector('#balB')?.addEventListener('click', () => openBalances(d));
-  view.querySelectorAll('[data-acct]').forEach(inp => startInFolder(inp, () => folderFor(inp.dataset.acct), { 'application/pdf': ['.pdf'], 'text/csv': ['.csv'] }, f => openFile(d, inp.dataset.acct, f)));
   view.querySelector('#checkF')?.addEventListener('click', () => { skipped = []; checkFolder(true); });
   view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });
 }
