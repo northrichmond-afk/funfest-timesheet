@@ -3,7 +3,7 @@
 // Never put real statements in this repo.
 import { key, readAmount, readDate } from './importer.js';
 const r2 = v => Math.round(v * 100) / 100;
-const MONEY = /^£?[\d, ]*\d ?\. ?\d\d\s*(CR|DR?)?$/i;                    // the PDFs also put odd spaces inside numbers
+const MONEY = { test: s => /^£?[\d,]*\d\.\d\d(CR|DR?)?$/i.test(s.replace(/\s/g, '')) };                        // the PDFs also put odd spaces inside numbers
 
 /** Items on the same line of a page, left to right. items: [{p, x, y, w, s}] */
 function linesOf(items) {
