@@ -630,7 +630,7 @@ function render() {
       ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date; return `<div class="card"><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}</div>`; }).join('')}</div>
     ${v2 ? importCard(v2) : ''}
     <div class="card"><h2>Past month and forecast to ${day(d.until)}</h2>
-      <p class="muted small">Regular items repeat, and card spending and one-off transfers continue at the past month's rate.</p>
+      <p class="muted small">Regular items repeat. Each card's payment stays at its last statement's balance until a new statement comes, and one-off transfers continue at the past month's rate.</p>
       <div class="pf-key"><span><i></i>Bank balance</span><span><i class="dash"></i>Bank balance, forecast</span><span><i class="dash net"></i>After what's owed on cards, forecast</span></div>
       <div class="pf-chart"></div></div>
     <div class="pf-two"><div class="card"><h2>Month by month</h2><p class="muted small">The first month covers only the days after ${day(c.position.asOf)}.</p>

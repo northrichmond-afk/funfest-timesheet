@@ -384,7 +384,9 @@ const monthDay = (ym, day) => { const [y, m] = ym.split('-').map(Number); return
 const nextMonth = (ym, n = 1) => { const [y, m] = ym.split('-').map(Number); return iso(Date.UTC(y, m - 1 + n, 1)).slice(0, 7); };
 const working = (s, early) => { while ([0, 6].includes(new Date(T(s)).getUTCDay())) s = add(s, early ? -1 : 1); return s; };
 
-/** A card's coming bills and what's spent on it a day, from its last whole statement (its real amount when typed in). */
+/** A card's coming bills and what's spent on it a day, from its last whole statement (its real amount when known). The next bill is
+ *  that statement's balance; every month after is expected to be the same, until a newer statement takes its place: without its once-a-year
+ *  charges, never less than what's been spent since, and the first one less anything already paid off early. */
 export function cardPlan(c, asOf, until) {
   const ref = c.date < asOf ? c.date : asOf;                                       // the card may be less up to date than the bank
   const cut = ym => monthDay(ym, c.cutDay), pays = ym => working(monthDay(c.payDay > c.cutDay ? ym : nextMonth(ym), c.payDay));
@@ -396,19 +398,19 @@ export function cardPlan(c, asOf, until) {
   const sum = l => -l.reduce((a, t) => a + t.amount, 0);
   const days = Math.max(1, (T(end) - T(typed === null ? from : start)) / DAY);
   const rate = Math.max(0, ((typed === null ? sum(cycle) : typed) - sum(cycle.filter(once))) / days);
-  const owed0 = -c.balance, bills = [];
-  const billed = typed ?? Math.max(0, owed0 - sum(c.tx.filter(t => t.date > end)));  // what was owed when the statement was made
-  let left = owed0, at = c.date > ref ? c.date : ref;                              // the card can also be newer than the bank
-  const since = c.tx.some(t => t.date > ref && isPayment(t) && t.amount >= billed * .95) ? billed : 0;   // paid, but not yet seen in the bank
-  if (pays(ym) > ref && billed > 0) { bills.push({ date: pays(ym), amount: -r2(billed), basis: 'Last statement' }); left -= Math.max(0, billed - since); }
-  for (let m = nextMonth(ym); pays(m) <= until; m = nextMonth(m)) {
-    if (cut(m) <= c.date) {                                                         // made since the bank was last updated, so it's already known
-      const made = known(cut(m)) ?? Math.max(0, owed0 - sum(c.tx.filter(t => t.date > cut(m))));
-      if (made > 0) bills.push({ date: pays(m), amount: -r2(made), basis: 'Last statement' });
-      left = owed0 - made; continue;
-    }
-    const owed = left + rate * Math.max(0, T(cut(m)) - T(at)) / DAY; at = cut(m) > at ? cut(m) : at;
-    if (owed > 0) { bills.push({ date: pays(m), amount: -r2(owed), basis: 'Last statement\'s spending rate' }); left = 0; } else left = owed;
+  const owed0 = -c.balance, bills = [], later = d => c.tx.filter(t => t.date > d), yearlyIn = (a, b) => sum(c.tx.filter(t => t.date > a && t.date <= b && !isPayment(t) && once(t)));
+  let last = { cut: end, amount: typed ?? Math.max(0, owed0 - sum(later(end))) }, m = nextMonth(ym);      // what was owed when the statement was made
+  if (pays(ym) > ref && last.amount > 0) bills.push({ date: pays(ym), amount: -r2(last.amount), basis: 'Last statement' });
+  for (; pays(m) <= until && cut(m) <= c.date; m = nextMonth(m)) {                  // made since the bank was last updated, so it's already known
+    last = { cut: cut(m), amount: known(cut(m)) ?? Math.max(0, owed0 - sum(later(cut(m)))) };
+    if (last.amount > 0) bills.push({ date: pays(m), amount: -r2(last.amount), basis: 'Last statement' });
+  }
+  const paid = later(last.cut).filter(isPayment).reduce((a, t) => a + t.amount, 0), usual = Math.max(0, last.amount - yearlyIn(cut(nextMonth(last.cut.slice(0, 7), -1)), last.cut));
+  const spent = owed0 - last.amount + paid, whole = later(last.cut).some(t => isPayment(t) && t.amount >= last.amount * .95);
+  let early = Math.max(0, paid - (whole ? last.amount : 0));                       // paid on top of the statement's own payment
+  for (let first = true; pays(m) <= until; m = nextMonth(m), first = false) {
+    const amount = first ? Math.max(usual, spent) : usual, off = Math.min(early, amount); early -= off;
+    if (amount - off > 0.005) bills.push({ date: pays(m), amount: -r2(amount - off), basis: `${first && spent > usual ? 'Spent since the last statement' : 'Same as the last statement'}${off > 0.005 ? `, less £${off.toFixed(2)} already paid` : ''}` });
   }
   return { rate, bills };
 }
