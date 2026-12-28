@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, personOf, loanOf, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -299,4 +299,53 @@ test('payments ahead: one can be changed, moved, removed and put back without to
   const spent = structuredClone(d); spent.accounts[0].tx.push({ date: '2030-01-08', text: 'CAFE', amount: -30 });
   assert.ok(figures(spent).forecast.some(r => r.kind === 'week'));
   assert.ok(!figures({ ...spent, noAllowance: true }).forecast.some(r => r.kind === 'week'));
+});
+
+test('each balance remembers when it was last updated', () => {
+  const now = '2030-01-20T10:00:00.000Z', at = '2030-01-11T09:00:00.000Z', d = book(), t = n => n.accounts.map(a => a.updated);
+  assert.deepEqual(t(stamp(d, setBalances(d, { b: 5 }, '2030-01-20'), now, at)), [now, at]);          // the other keeps the time it was saved before
+  const one = stamp(null, d, at, undefined);
+  assert.deepEqual(t(one), [at, at]);
+  assert.deepEqual(t(stamp(one, changeAhead(one, 'Gas|2030-02-01', { skip: true }), now, now)), [at, at]);   // changing the forecast isn't a new balance
+  assert.deepEqual(t(stamp(one, one, now, now, ['c'])), [at, now]);                                 // typed in again, the same
+  assert.equal(wrong(one), '');
+});
+
+test('transactions: the last month first, then older ones by month', () => {
+  const tx = [['2029-12-30', 5], ['2030-02-10', -1], ['2030-02-28', -2], ['2030-03-01', -4], ['2030-03-31', 3], ['2030-03-31', -7]].map(([date, amount]) => ({ date, text: 'X', amount })), g = byMonths(tx);
+  assert.deepEqual([g.from, g.latest.tx.map(t => t.amount), g.latest.ins, g.latest.outs], ['2030-03-01', [-7, 3, -4], 3, -11]);   // 31 March back to 1 March
+  assert.deepEqual(g.months.map(m => [m.month, m.to, m.tx.map(t => t.amount), m.ins, m.outs]), [['2030-02', undefined, [-2, -1], 0, -3], ['2029-12', undefined, [5], 5, 0]]);
+  const part = byMonths(tx.map(t => t.date === '2030-03-31' ? { ...t, date: '2030-03-15' } : t));
+  assert.deepEqual([part.from, part.months[0].to, part.months[0].tx.length], ['2030-02-16', '2030-02-15', 1]);      // February is shared
+  assert.deepEqual(byMonths([]).months, []);
+});
+
+test('a person\'s tab: their payments from every account, the next one\'s plan, and months without any', () => {
+  const d = book(); d.accounts[0].date = '2030-05-10'; d.people = [{ name: 'Sam', match: 'SAM J|S JONES' }];
+  d.plans.push({ name: 'Sam repays', group: 'Other', every: 'month', amount: 50, day: 26, match: 'SAM J' });
+  d.accounts[0].tx = [['2030-01-26', 'Sam J loan', 50], ['2030-03-02', 'SAM J', 50], ['2030-03-26', 'SAM J', 50], ['2030-04-02', 'SAM K', 9], ['2030-04-26', 'S JONES', 50], ['2030-04-27', 'SAM J', -20]].map(([date, text, amount]) => ({ date, text, amount }));
+  d.accounts[1].tx = [{ date: '2030-02-01', text: 'SAMSUNG', amount: -5 }, { date: '2030-02-03', text: 'TO SAM J', amount: -7 }];
+  const g = personOf(d, d.people[0]);
+  assert.deepEqual(g.tx.map(t => [t.date, t.amount, t.account]), [['2030-04-27', -20, 'Bank'], ['2030-04-26', 50, 'Bank'], ['2030-03-26', 50, 'Bank'], ['2030-03-02', 50, 'Bank'], ['2030-02-03', -7, 'Card'], ['2030-01-26', 50, 'Bank']]);
+  assert.deepEqual([g.ins, g.outs, g.missed], [200, -27, []]);                               // the last came worded so the list doesn't know it
+  d.plans.at(-1).match = 'SAM J|S JONES';
+  assert.deepEqual([personOf(d, d.people[0]).plan, personOf(d, d.people[0]).missed], [3, ['2030-02']]);
+  assert.equal(wrong(d), ''); assert.ok(wrong({ ...d, people: [{ name: 'X', match: 'a' }] }));
+  assert.deepEqual(fromStatements(d, [{ id: 'b', st: readStatement(bankPdf()) }], '2030-01-01', '2030-02-10').data.people, d.people);
+});
+
+test('a loan to a person carries on from its record: interest once a month, missed and late months, more borrowed', () => {
+  const d = book(), rows = [['2030-01-05', 'borrowed', 1200], ['2030-02-26', 'interest', 10], ['2030-02-26', 'paid', 110]].map(([date, what, amount]) => ({ date, what, amount }));
+  const p = { name: 'Sam', match: 'SAM J', loan: { rate: .1, rows } }; d.people = [p];
+  const at = (date, tx) => { d.accounts[0].date = date; d.accounts[0].tx = tx.map(([date, amount]) => ({ date, text: 'SAM J', amount })); return loanOf(d, p); };
+  const short = l => l.rows.slice(3).map(r => [r.date, r.what, Math.round(r.amount * 100) / 100, Math.round(r.left * 100) / 100]);
+  assert.deepEqual([at('2030-03-20', [['2030-02-26', 110]]).left, short(at('2030-03-20', [['2030-02-26', 110]]))], [1100, []]);        // in the record already
+  assert.deepEqual(short(at('2030-03-28', [['2030-03-26', 109.17], ['2030-03-27', 100]])), [['2030-03-26', 'interest', 9.17, 1109.17], ['2030-03-26', 'paid', 109.17, 1000], ['2030-03-27', 'paid', 100, 900]]);
+  assert.deepEqual(short(at('2030-04-07', [])), []);                                                                                  // March could still come
+  assert.deepEqual(short(at('2030-04-08', [])).map(r => r.slice(0, 2)), [['2030-03-31', 'interest'], ['2030-03-31', 'missed']]);
+  assert.deepEqual(short(at('2030-04-27', [['2030-04-04', 100], ['2030-04-26', 100]])).map(r => r.slice(0, 2)), [['2030-04-04', 'interest'], ['2030-04-04', 'paid'], ['2030-04-26', 'interest'], ['2030-04-26', 'paid']]);
+  assert.equal(at('2030-03-10', [['2030-03-09', -500]]).left, 1600);
+  const done = at('2030-04-30', [['2030-03-26', 1109.17]]); assert.deepEqual([done.left, done.ends, done.paid], [0, null, 1219.17]);
+  assert.equal(at('2030-03-01', []).ends, '2031-01');
+  assert.equal(wrong(d), ''); assert.ok(wrong({ ...d, people: [{ ...p, loan: { rate: .1, rows: [{ date: '2030-01-05', what: 'odd', amount: 1 }] } }] }));
 });

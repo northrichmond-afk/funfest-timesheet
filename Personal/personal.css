@@ -38,3 +38,9 @@ details summary { cursor: pointer; padding: .4rem 0; }
 .pf-file select { flex: 0 1 14rem; width: auto; }
 .pf-tick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .25rem 0; font-weight: 400; }
 .pf-tick input { width: auto; margin: 0; }
+.pf-tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-bottom: .75rem; overflow-x: auto; }
+.pf-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; white-space: nowrap; }
+.pf-tabs button[aria-selected=true] { border-bottom-color: #7d4c9e; color: #7d4c9e; font-weight: 700; }
+#txPane summary { padding: .5rem 0; }
+#txPane summary span { display: block; padding-left: 1rem; font-weight: 400; }
+#txPane .pf-scroll { margin-bottom: 1rem; }
