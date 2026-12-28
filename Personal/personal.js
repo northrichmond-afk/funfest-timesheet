@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, merge, whichAccount, accountOf, addStatement, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, merge, whichAccount, accountOf, addStatement, setBalances, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, contents, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -121,13 +121,15 @@ function wireFolder(d) {
 
 // ---- loading transactions ----
 const owes = a => a.kind === 'card';
+let justLoaded = [];   // statements loaded by themselves since the page was opened
+let checking = false;
 let skipped = [];      // files left for now, until the page is refreshed
 function importCard(d) {
   return `<div class="card" id="load"><h2>Load transactions</h2>
-    ${d.accounts.some(a => folderFor(a.id)) ? `<p class="muted">Save each account's PDF statement or CSV download in its folder, then check for new files. <a href="#folderCard" id="toFolder">Change the folders</a></p>
-      <div class="pf-row"><button class="primary" id="checkF">Check for new files</button></div>`
-      : canPick() ? '<p class="muted">Set your folders <a href="#folderCard" id="toFolder">at the bottom of the page</a> and new files are found for you, or choose each file here.</p>'
-      : '<p class="muted">Choose the PDF statement or CSV file you downloaded for each account. It\'s fine if it overlaps with what\'s already here.</p>'}<div id="found" aria-live="polite"></div>
+    ${d.accounts.some(a => folderFor(a.id)) ? `<p class="muted">New PDF statements in your accounts' folders are loaded and saved by themselves when you open this page. If the browser asks to read the folder, choose to allow it on every visit. <a href="#folderCard" id="toFolder">Change the folders</a></p>
+      <div class="pf-row"><button class="primary" id="checkF">Check for new files</button><button id="balB">Update balances</button></div>`
+      : canPick() ? '<p class="muted">Set your folders <a href="#folderCard" id="toFolder">at the bottom of the page</a> and new statements are loaded for you, or choose each file here.</p><button id="balB">Update balances</button>'
+      : '<p class="muted">Choose the PDF statement or CSV file you downloaded for each account. It\'s fine if it overlaps with what\'s already here.</p><button id="balB">Update balances</button>'}<div id="found" aria-live="polite"></div>
     <details${d.accounts.some(a => folderFor(a.id)) ? '' : ' open'}><summary>Choose a file yourself</summary>
     <div class="pf-accts">${d.accounts.map(a => `<div><b>${esc(a.name)}</b><span class="muted small">Up to ${esc(day(a.date))}</span>
       <label class="btn">Choose file<input type="file" class="hidden" data-acct="${esc(a.id)}" accept=".pdf,.csv,application/pdf,text/csv"></label></div>`).join('')}</div></details>
@@ -200,11 +202,19 @@ async function openFile(d, id, file) {
 
 /** Lists the statements and CSV files in the accounts' folders that haven't been loaded, each with the account it's for. */
 async function checkFolder(ask) {
+  if (checking) return;
+  checking = true;
+  let again = false;
+  try { again = await lookForFiles(ask); } finally { checking = false; }
+  if (again) await checkFolder(false);
+}
+/** True when statements were just saved, so the page was drawn again and what's left needs listing. */
+async function lookForFiles(ask) {
   const el = view.querySelector('#found'), d = saved.data;
-  if (!el) return;
+  if (!el) return false;
   await lookInside(d, ask);
   const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)])));
-  if (!groups.length) return;
+  if (!groups.length) return false;
   const names = g => g.ids.map(id => d.accounts.find(a => a.id === id).name).join(' and ');
   const seen = new Set([...(d.seen || []), ...skipped]), files = [], notes = [];
   for (const g of groups) {                                      // a problem with one folder doesn't stop the others
@@ -229,8 +239,17 @@ async function checkFolder(ask) {
     } catch (e) { notes.push(`${e.name === 'NotFoundError' ? `<b>${esc(g.h.name)}</b> has been moved or deleted.` : `<b>${esc(g.h.name)}</b> couldn't be read.`} Choose the ${esc(names(g))} folder again at the bottom of the page.`); }
   }
   for (const f of files) if (f.odd) notes.push(`<b>${esc(f.name)}</b> looks like ${esc(d.accounts.find(a => a.id === f.odd).name)}, not ${esc(d.accounts.find(a => a.id === f.id).name)}. Check it before you load it.`);
-  const missed = notes.map(n => `<div class="msg warn">${n}</div>`).join('');
-  if (!files.length) { el.innerHTML = missed || (ask ? '<p class="muted">No new files.</p>' : ''); return; }
+  const ready = files.filter(f => f.st);                         // a statement that adds up needs nothing from the person
+  let failed = '';
+  if (ready.length) {
+    el.innerHTML = '<p class="muted">Loading new statements…</p><div id="autoMsg"></div>';
+    const lines = ready.map(f => `<b>${esc(d.accounts.find(a => a.id === f.id).name)}</b>, ${esc(f.name)}. ${aboutStatement(d, f.id, f.st)}`);
+    if (await saveStatements(ready, el.querySelector('#autoMsg'))) { justLoaded.push(...lines); return true; }
+    failed = el.querySelector('#autoMsg').innerHTML;
+  }
+  const done = justLoaded.length ? `<div class="msg ok"><b>Loaded and saved</b>${justLoaded.map(l => `<br>${l}`).join('')}</div>` : '';
+  const missed = failed + done + notes.map(n => `<div class="msg warn">${n}</div>`).join('');
+  if (!files.length) { el.innerHTML = missed + (ask ? '<p class="muted">No new files.</p>' : ''); return false; }
   el.innerHTML = `${missed}<h3>${files.length} new file${files.length > 1 ? 's' : ''}</h3>${files.map((f, i) => `<div class="pf-row pf-file"><span>${esc(f.name)}${f.st ? `<br><span class="muted small">${aboutStatement(d, f.id, f.st)}</span>` : ''}</span><select data-file="${i}" aria-label="Account for ${esc(f.name)}"><option value="">Leave it for now</option>${d.accounts.filter(a => !f.st || a.id === f.id).map(a => `<option value="${esc(a.id)}"${a.id === f.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`).join('')}
     <div class="pf-row"><button class="primary" id="loadF">Load</button></div><div id="loadMsg"></div>`;
   el.querySelector('#loadF').onclick = async (ev) => {
@@ -242,9 +261,26 @@ async function checkFolder(ask) {
     if (!next) { el.innerHTML = ''; return; }
     openImport(d, next.id, files.filter(f => f.id === next.id), () => checkFolder(false));   // then the next account's
   };
+  return false;
+}
+
+/** Today's balances, as the banks' own apps show them. */
+function openBalances(d) {
+  const box = view.querySelector('#loadBox');
+  box.innerHTML = `<form class="pf-form"><h3>Update balances</h3><p class="muted small">Type what your bank and card apps show now. Leave one empty to keep it as it is.</p><div class="pf-fields">
+    ${d.accounts.map(a => `<label>${owes(a) ? `Owed on ${esc(a.name)} (£)` : `${esc(a.name)} balance (£)`}<input name="${esc(a.id)}" type="number" step="0.01" inputmode="decimal" placeholder="${owes(a) ? -a.balance : a.balance}"></label>`).join('')}</div>
+    <div class="pf-row"><button class="primary">Save</button><button type="button" id="no">Cancel</button></div><div id="impMsg"></div></form>`;
+  const f = box.querySelector('form'); box.scrollIntoView({ block: 'nearest' }); f.querySelector('input').focus();
+  box.querySelector('#no').onclick = () => { box.innerHTML = ''; };
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const b = {}; for (const a of d.accounts) { const v = f.elements[a.id].value.trim(); if (v !== '') b[a.id] = owes(a) ? -v : +v; }
+    if (Object.keys(b).length) saveAndShow(setBalances(saved.data, b, today()), box.querySelector('#impMsg'), 'Balances updated');
+  };
 }
 
 function wireImport(d) {
+  view.querySelector('#balB')?.addEventListener('click', () => openBalances(d));
   view.querySelectorAll('[data-acct]').forEach(inp => startInFolder(inp, () => folderFor(inp.dataset.acct), { 'application/pdf': ['.pdf'], 'text/csv': ['.csv'] }, f => openFile(d, inp.dataset.acct, f)));
   view.querySelector('#checkF')?.addEventListener('click', () => { skipped = []; checkFolder(true); });
   view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });

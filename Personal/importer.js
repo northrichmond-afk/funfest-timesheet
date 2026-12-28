@@ -112,7 +112,8 @@ export function addStatement(d, id, s, today) {
   a.tx = mergeStatement(a.tx, s, a.kind).filter(t => t.date >= oldest);
   if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
   if (a.kind === 'bank') learnWords(d, n);
-  if (s.date > before) { a.balance = s.close; a.date = s.date; if (a.kind === 'bank') followPayments(n, before); }
+  if (s.date > before) { a.balance = s.close; a.date = s.date; }
+  if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before); }   // only payments newer than any seen
   return n;
 }
 /** When the bank's copy of a regular payment is worded differently from the one it replaces, its new words are added to the
@@ -136,6 +137,12 @@ function learnWords(before, n) {
     const words = options.find(o => key(o) && !clash(key(o)));
     if (words) q.match = [q.match, words].filter(Boolean).join('|');
   }
+}
+/** New data with the balances typed in today, {account id: amount} (cards: negative when money is owed). */
+export function setBalances(d, balances, today) {
+  const n = structuredClone(d);
+  for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; }
+  return n;
 }
 /** Regular amounts follow the latest real payment; one changed by hand stays until a newer payment. */
 function followPayments(n, since) {

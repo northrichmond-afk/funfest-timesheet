@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
-import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, accountOf } from '../Personal/importer.js';
+import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, accountOf } from '../Personal/importer.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -196,4 +196,13 @@ test('the accounts\' folders inside the main one are found by name', () => {
   assert.deepEqual(['HSBC current', 'Amex', 'HSBC Mastercard', 'Savings'].map(a => matchFolder(names, a)), ['HSBC Current', 'Amex', 'HSBC Mastercard', '']);
   assert.equal(matchFolder(['HSBC Current Account'], 'HSBC current'), 'HSBC Current Account');
   assert.equal(matchFolder(['Amex old', 'Amex new'], 'Amex'), '');                                // not clear, so not guessed
+});
+
+test('balances typed in today: only those given change, and older statements don\'t undo them', () => {
+  const n = setBalances(book(), { c: -250.5 }, '2030-02-04');
+  assert.deepEqual(n.accounts.map(a => [a.balance, a.date]), [[1000, '2030-01-10'], [-250.5, '2030-02-04']]);
+  const d = setBalances(book(), { b: 700 }, '2030-02-04');
+  d.accounts[0].tx = [{ date: '2029-12-05', text: 'ACME PAY', amount: 850 }]; d.plans[0].amount = 850;
+  const m = addStatement(d, 'b', readStatement(bankPdf()), '2030-02-05');
+  assert.deepEqual([m.accounts[0].balance, m.plans[0].amount], [700, 900]);                      // the regular amount still follows the newer payment
 });
