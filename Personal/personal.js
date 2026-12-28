@@ -502,7 +502,7 @@ function personForm(d, i, box) {
 function txCard(d) {
   const tabs = txTabs(d);
   if (!tabs.some(t => t.id === txTab)) txTab = tabs[0].id;
-  return `<div class="card" id="txCard"><h2>Transactions</h2><div class="pf-tabs" role="tablist" aria-label="Accounts and people">
+  return `<div class="card" id="txCard"><div class="pf-tabs" role="tablist" aria-label="Accounts and people">
     ${tabs.map(t => `<button role="tab" id="tab-${esc(t.id)}" data-tx="${esc(t.id)}" aria-controls="txPane">${esc(t.name)}</button>`).join('')}</div><div id="txPane" role="tabpanel"></div><div class="pf-row"><button id="addPerson">Add a tab for a person</button></div><div id="addPersonBox"></div></div>`;
 }
 function wireTx(d, rows) {
@@ -561,13 +561,29 @@ function chart(el, c) {
 let redraw = null;
 addEventListener('resize', () => redraw?.());
 
+// ---- the page's two tabs; the one open is in the address, so a refresh keeps it ----
+const PAGES = [['cashflow', 'Cash flow'], ['transactions', 'Transactions']];
+function wirePages() {
+  const tabs = [...view.querySelectorAll('[data-page]')], show = id => {
+    for (const t of tabs) { const on = t.dataset.page === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; view.querySelector(`#${t.dataset.page}`).hidden = !on; }
+    if ((location.hash === '#transactions') !== (id === 'transactions')) history.replaceState(null, '', id === 'transactions' ? '#transactions' : location.pathname + location.search);
+    redraw();
+  };
+  tabs.forEach((t, i) => {
+    t.onclick = () => show(t.dataset.page);
+    t.onkeydown = e => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const n = tabs[(i + 1) % tabs.length]; show(n.dataset.page); n.focus(); };
+  });
+  show(location.hash === '#transactions' ? 'transactions' : 'cashflow');
+}
+
 function render() {
   const row = saved, v2 = row.data.version === 2 ? row.data : null, d = v2 ? figures(v2) : row.data, c = cashflow(d), top = c.spending[0]?.spent || 1;
   const newest = d.balances.map(b => b.as_of).sort().at(-1), old = d.balances.filter(b => Date.parse(newest) - Date.parse(b.as_of) > 7 * 864e5);
   const updated = a => a.updated || row.updated_at;
   const months = c.months.map(m => ({ ...m, month: fmt(`${m.month}-01`, { month: 'long', year: 'numeric' }) }));
   const at = view.querySelector('#ahead .pf-tall')?.scrollTop || 0;      // where the list was scrolled to
-  view.innerHTML = `<div class="pf-head"><h1>Cash flow</h1>
+  view.innerHTML = `${v2 ? `<div class="pf-tabs pf-pages" role="tablist" aria-label="Pages">${PAGES.map(([id, name]) => `<button role="tab" id="page-${id}" data-page="${id}" aria-controls="${id}">${name}</button>`).join('')}</div>` : ''}
+    <div id="cashflow"${v2 ? ' role="tabpanel" aria-labelledby="page-cashflow"' : ''}><div class="pf-head"><h1>Cash flow</h1>
     <p>After the credit cards you have <b>${gbp(c.position.net)}</b> as of ${day(c.position.asOf)}. The bank balance is forecast to reach its lowest point, <b>${gbp(c.lowest.bank)}</b>, on ${day(c.lowest.date)}.</p>${old.length ? `<p class="small pf-low">${old.map(b => `${esc(b.account)} only goes up to ${day(b.as_of)}`).join('. ')}.</p>` : ''}</div>
     <div class="pf-tiles"><div class="card"><div class="small muted">Balance after cards</div><div class="pf-num">${gbp(c.position.net)}</div>${v2 ? `<div class="small muted">Updated ${esc(when(v2.accounts.map(updated).sort().at(-1)))}</div>` : ''}</div>
       ${d.balances.map(b => { const a = v2?.accounts.find(x => x.name === b.account), last = a?.tx.at(-1)?.date; return `<div class="card"><div class="small muted">${esc(b.account)}</div><div class="pf-num">${gbp(b.balance)}</div>${a ? `<div class="small muted">Updated ${esc(when(updated(a)))}${last ? `<br>Last entry ${esc(day(last))}` : ''}</div>` : ''}</div>`; }).join('')}</div>
@@ -584,13 +600,13 @@ function render() {
     ${d.checks.length ? `<div class="card"><h2>Worth checking</h2>${table(d.checks, [['item', 'Entry'], ['what', 'What was found'], ['effect', 'What it changes']])}</div>` : ''}
     ${d.excluded.length ? `<div class="card"><h2>Accounts left out</h2>${table(d.excluded, [['account', 'Account'], ['balance', 'Last balance', 'n'], ['as_of', 'Statement date', 'd'], ['why', 'Why']])}</div>` : ''}
     ${v2 && (v2.start || canPick()) ? statementsCard(v2) : ''}
-    ${v2 ? txCard(v2) : ''}
     ${v2 ? folderCard(v2) : ''}
-    ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;
+    ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p></div>
+    ${v2 ? `<div id="transactions" role="tabpanel" aria-labelledby="page-transactions"><h1>Transactions</h1>${txCard(v2)}</div>` : ''}`;
   wireLoad();
   if (v2) { wireFolder(v2); wireImport(v2); wirePlans(v2); wireAhead(v2, c.upcoming); wireTx(v2, c.upcoming); view.querySelector('#ahead .pf-tall').scrollTop = at; }
-  redraw = () => chart(view.querySelector('.pf-chart'), c);
-  redraw();
+  redraw = () => { if (!view.querySelector('#cashflow').hidden) chart(view.querySelector('.pf-chart'), c); };      // no width to draw in while hidden
+  if (v2) wirePages(); else redraw();
 }
 
 async function load() {
