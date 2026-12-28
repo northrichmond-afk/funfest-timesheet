@@ -4,7 +4,7 @@
 import { sb, configured, signInWithGoogle, signOut } from './db.js';
 import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
-import { readFile, addFiles, merge, whichAccount, accountOf, addStatement, setBalances, expected, figures, suggestions, wrong, key } from './importer.js';
+import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, setBalances, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, fingerprint, slot, DEFAULT } from './folder.js';
 import { readPdf } from './pdf.js';
 
@@ -59,8 +59,9 @@ const loadCard = (first) => `<div class="card"><h2>${first ? 'No figures yet' : 
   <div class="pf-row">${first ? '' : '<button id="copy">Download a copy</button>'}
   <label class="btn">${first ? 'Choose file' : 'Put a copy back'}<input type="file" id="file" accept=".json,application/json" class="hidden"></label></div><div id="fileMsg"></div></div>`;
 
+const backup = () => download(`cash-flow-${today()}.json`, JSON.stringify(saved.data), 'application/json');
 function wireLoad() {
-  view.querySelector('#copy')?.addEventListener('click', () => download(`cash-flow-${today()}.json`, JSON.stringify(saved.data), 'application/json'));
+  view.querySelector('#copy')?.addEventListener('click', backup);
   startInFolder(view.querySelector('#file'), () => shared || Object.values(folders).find(Boolean), { 'application/json': ['.json'] }, async (file) => putBack(await file.text(), view.querySelector('#fileMsg')));
 }
 function putBack(text, box) {
@@ -146,11 +147,12 @@ async function openImport(d, id, files, after = () => {}) {
   if (bad) { box.innerHTML = `<div class="msg bad"><b>${esc(bad.name)}</b> (${esc(a.name)}): ${esc(bad.error)}</div>`; return; }
   read.sort((x, y) => x.to < y.to ? -1 : x.to > y.to ? 1 : 0);
   const marks = await Promise.all(read.map(f => fingerprint(f.text)));
-  const merged = read.reduce((tx, f) => merge(tx, f), a.tx), exp = expected(a, merged, now);
+  const merged = read.reduce((x, f) => ({ ...x, tx: mergeInto(x, f) }), a).tx, exp = expected(a, merged, now);
   const from = read.map(f => f.from).sort()[0], to = read.at(-1).to, lines = read.flatMap(f => f.tx).length, left = read.reduce((n, f) => n + f.skipped, 0);
   const inRange = merged.filter(t => t.date >= from && t.date <= to), sum = f => inRange.filter(f).reduce((x, t) => x + t.amount, 0);
   const gap = from > a.date && a.tx.length ? `<div class="msg warn">There may be missing days: what's here ends on ${esc(day(a.date))} and this starts on ${esc(day(from))}.</div>` : '';
-  const known = read.at(-1).balance;
+  const follows = exp !== null && Date.parse(from) - Date.parse(a.date) <= 4 * 864e5;            // nothing missing in between, so it can be worked out
+  const known = read.at(-1).balance ?? (follows ? (owes(a) ? -exp : exp) : undefined);
   box.innerHTML = `<form class="pf-form" id="imp"><h3>${esc(a.name)}: ${lines} transactions, ${esc(day(from))} to ${esc(day(to))}</h3>
     <p class="muted small">${owes(a) ? 'Spent' : 'Out'} ${gbp(-sum(t => t.amount < 0))}, ${owes(a) ? 'paid off or refunded' : 'in'} ${gbp(sum(t => t.amount > 0))}.${left ? ` ${left} line${left > 1 ? 's' : ''} without a date or amount left out.` : ''}</p>${gap}
     <div class="pf-fields"><label>${owes(a) ? `What ${esc(a.name)} says you owe now (£)` : `${esc(a.name)} balance now (£)`}<input name="bal" type="number" step="0.01" required value="${known ?? ''}"></label>
@@ -208,14 +210,14 @@ async function lookForFiles(ask) {
   for (const g of groups) {                                      // a problem with one folder doesn't stop the others
     try {
       if (!await mayRead(g.h, ask)) { if (ask) notes.push(`The browser needs your permission to read <b>${esc(g.h.name)}</b> (${esc(names(g))}). Click the button again and choose Allow.`); continue; }
-      const got = await filesIn(g.h);
+      const got = await filesIn(g.h, d.start ? Date.parse(d.start) : undefined);
       for (const f of got.files) {
         const mark = await fingerprint(f.bytes || f.text);
         if (seen.has(mark)) continue;
         seen.add(mark);
         if (f.bytes) {                                           // a statement says whose it is
           const st = await readPdf(f.bytes), id = accountOf(d, st.issuer);
-          if (st.date && Date.now() - Date.parse(st.date) > 120 * 864e5) continue;
+          if (st.date && (d.start ? st.date < d.start : Date.now() - Date.parse(st.date) > 120 * 864e5)) continue;
           if (st.error || !g.ids.includes(id)) notes.push(`<b>${esc(f.name)}</b> in ${esc(g.h.name)} was left out. ${esc(st.error || `It's a statement for ${d.accounts.find(a => a.id === id)?.name || 'another account'}, so move it to that folder.`)}`);
           else files.push({ ...f, mark, id, st });
           continue;
@@ -252,6 +254,74 @@ async function lookForFiles(ask) {
   return false;
 }
 
+// ---- everything from the statements ----
+const START = '2026-01-01';
+const monthName = (m, o = { month: 'short' }) => fmt(`${m}-01`, o);
+function statementsCard(d) {
+  if (!d.start) return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Build everything on this page from your PDF statements alone, starting on ${esc(day(START))}. You see the result before it's saved.</p>
+    <div class="pf-row"><button class="primary" id="rebuild">Build from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
+  const rows = d.accounts.map(a => ({ a, t: trail(a, d.start, today()) })), months = rows.find(r => r.t)?.t.months || [];
+  return `<div class="card" id="stCard"><h2>Statements</h2><p class="muted">Balances come from these statements, starting on ${esc(day(d.start))}. Save a missing one in its folder and it's added when you next open this page.</p>
+    ${trailTable(rows, months)}${rows.map(trailText).join('')}
+    <div class="pf-row"><button id="rebuild">Build again from statements</button></div><div id="stBox" aria-live="polite"></div></div>`;
+}
+const trailTable = (rows, months) => `<div class="pf-scroll"><table class="pf-t"><thead><tr><th>Statement</th>${rows.map(({ a }) => `<th class="n">${esc(a.name)}</th>`).join('')}</tr></thead>
+  <tbody>${months.map((m, i) => `<tr><td>${esc(monthName(m.month, { month: 'long', year: 'numeric' }))}</td>${rows.map(({ t }) => { const x = t?.months[i]; return `<td class="n${x?.due ? ' pf-low' : ''}">${x?.st ? gbp(x.st.close) : x?.due ? 'Missing' : 'Not out yet'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+function trailText({ a, t }) {
+  if (!t) return `<p class="small"><b>${esc(a.name)}:</b> no statements yet.</p>`;
+  const gap = t.gaps.filter(g => g.change !== null);
+  return `<p class="small"><b>${esc(a.name)}:</b> ${gbp(t.open)} on ${esc(day(t.from))}, ${gbp(t.ins)} in and ${gbp(-t.outs)} out${gap.length ? `, and ${gbp(t.change)} over the days with no statement (${gap.map(g => `${esc(day(g.from))} to ${esc(day(g.to))}`).join(', ')})` : ''}, makes ${gbp(t.close)} on ${esc(day(t.to))}. ${t.ok ? 'That matches the statement.' : '<span class="pf-low">That doesn\'t match the statement.</span>'}</p>`;
+}
+/** Every statement in the accounts' folders since the start day: {list: [{id, st, mark}], notes: [html]}. */
+async function allStatements(d) {
+  await lookInside(d, true);
+  const groups = await groupFolders(Object.fromEntries(d.accounts.map(a => [a.id, folderFor(a.id)]))), list = [], notes = [], got = new Set();
+  if (!groups.length) notes.push('Choose your main folder at the bottom of the page first.');
+  for (const g of groups) try {
+    if (!await mayRead(g.h, true)) { notes.push(`The browser needs your permission to read <b>${esc(g.h.name)}</b>. Click the button again and choose Allow.`); continue; }
+    const { files, missed } = await filesIn(g.h, Date.parse(START));
+    if (missed.length) notes.push(`Couldn't read ${missed.map(esc).join(', ')}. If it's still in iCloud, open it once in Finder so it downloads, then try again.`);
+    for (const f of files.filter(x => x.bytes)) {
+      const st = await readPdf(f.bytes), id = accountOf(d, st.issuer);
+      if (st.date && st.date < START) continue;
+      if (st.error || !g.ids.includes(id)) { notes.push(`<b>${esc(f.name)}</b> in ${esc(g.h.name)} was left out. ${esc(st.error || 'It\'s a statement for another account.')}`); continue; }
+      if (got.has(`${id}|${st.date}`)) continue;                 // the same statement saved twice
+      got.add(`${id}|${st.date}`); list.push({ id, st, mark: await fingerprint(f.bytes) });
+    }
+  } catch { notes.push(`<b>${esc(g.h.name)}</b> couldn't be read. Choose it again at the bottom of the page.`); }
+  return { list, notes };
+}
+async function rebuild(d) {
+  const box = view.querySelector('#stBox'), btn = view.querySelector('#rebuild');
+  btn.disabled = true; box.innerHTML = '<p class="muted">Reading your statements…</p>';
+  const { list, notes } = await allStatements(d);
+  btn.disabled = false;
+  const warn = notes.map(n => `<div class="msg warn">${n}</div>`).join('');
+  if (!list.length) { box.innerHTML = `${warn}<div class="msg warn">No statements since ${esc(day(START))} were found.</div>`; return; }
+  const r = fromStatements(d, list, START, today());
+  if (r.missing.length) { box.innerHTML = `${warn}<div class="msg bad">There's no statement for ${esc(r.missing.join(' or '))}. Add at least the latest one, then try again.</div>`; return; }
+  const rows = r.data.accounts.map(a => ({ a, t: trail(a, START, today()) })), when = p => p.every === 'month' ? `${nth(p.day)} of the month` : day(p.date);
+  const tick = (p, i, k, on, more) => `<label class="pf-tick"><input type="checkbox" name="${k}" value="${i}"${on ? ' checked' : ''}><span>${esc(p.name)}, ${esc(when(p))}${more}</span><span>${gbp(p.amount)}</span></label>`;
+  box.innerHTML = `${warn}<form class="pf-form"><h3>${list.length} statements, ${r.data.accounts.reduce((n, a) => n + a.tx.length, 0)} transactions</h3>
+    ${trailTable(rows, rows[0].t.months)}${rows.map(trailText).join('')}
+    <h3>Regular payments found in them</h3><p class="muted small">Untick any that have stopped.</p>${r.regular.map((p, i) => tick(p, i, 'reg', !p.late, p.late ? ` (last on ${esc(day(p.last))})` : '')).join('')}
+    ${r.by_hand.length ? `<h3>Not in any statement</h3><p class="muted small">These are still to come, so only you know about them. Untick any you don't want in the forecast.</p>${r.by_hand.map((p, i) => tick(p, i, 'hand', true, '')).join('')}` : ''}
+    <p class="small">Saving replaces all the figures on this page, for both of you. Download a copy first if you may want the old ones back.</p>
+    <div class="pf-row"><button class="primary">Save</button><button type="button" id="keep">Download a copy of the old figures</button><button type="button" id="no">Cancel</button></div><div id="stMsg"></div></form>`;
+  box.querySelector('#no').onclick = () => { box.innerHTML = ''; };
+  box.querySelector('#keep').onclick = backup;
+  box.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const on = k => [...box.querySelectorAll(`[name=${k}]:checked`)].map(x => +x.value), n = structuredClone(r.data);
+    n.plans = [...on('reg').map(i => r.data.plans[i]), ...on('hand').map(i => r.by_hand[i])];
+    n.seen = [...new Set(list.map(f => f.mark))].slice(-200);
+    const no = why(n), msg = box.querySelector('#stMsg');
+    if (no) { msg.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; }
+    justLoaded = []; skipped = [];
+    saveAndShow(n, msg, 'Built from your statements').then(ok => { if (ok) checkFolder(false); });
+  };
+}
+
 /** Today's balances, as the banks' own apps show them. */
 function openBalances(d) {
   const box = view.querySelector('#loadBox');
@@ -268,6 +338,7 @@ function openBalances(d) {
 }
 
 function wireImport(d) {
+  view.querySelector('#rebuild')?.addEventListener('click', () => rebuild(d));
   view.querySelector('#balB')?.addEventListener('click', () => openBalances(d));
   view.querySelector('#checkF')?.addEventListener('click', () => { skipped = []; checkFolder(true); });
   view.querySelector('#toFolder')?.addEventListener('click', e => { e.preventDefault(); view.querySelector('#folderCard').scrollIntoView({ behavior: 'smooth' }); });
@@ -377,6 +448,7 @@ function render() {
     ${v2 ? plansCard(v2) : ''}
     ${d.checks.length ? `<div class="card"><h2>Worth checking</h2>${table(d.checks, [['item', 'Entry'], ['what', 'What was found'], ['effect', 'What it changes']])}</div>` : ''}
     ${d.excluded.length ? `<div class="card"><h2>Accounts left out</h2>${table(d.excluded, [['account', 'Account'], ['balance', 'Last balance', 'n'], ['as_of', 'Statement date', 'd'], ['why', 'Why']])}</div>` : ''}
+    ${v2 && (v2.start || canPick()) ? statementsCard(v2) : ''}
     ${v2 ? txCard(v2) : ''}
     ${v2 ? folderCard(v2) : ''}
     ${loadCard(false)}<p class="small muted">Last changed ${esc(new Date(row.updated_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }))}${row.updated_by ? ` by ${esc(row.updated_by)}` : ''}.</p>`;

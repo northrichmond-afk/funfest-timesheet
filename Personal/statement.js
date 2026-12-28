@@ -62,7 +62,9 @@ const hsbcCard = {
 const hsbcBank = {
   issuer: 'bank',
   read(lines) {
-    const period = lines.map(l => /^\d{1,2} \w+(?: \d{4})? to (\d{1,2} \w+ \d{4})/.exec(l.text)).find(Boolean), date = readDate(period?.[1] || '');
+    const period = lines.map(l => /^(\d{1,2} \w+)( \d{4})? to (\d{1,2} \w+ \d{4})/.exec(l.text)).find(Boolean), date = readDate(period?.[3] || '');
+    let start = date && readDate(period[1] + (period[2] || ` ${date.slice(0, 4)}`));
+    if (start > date) start = `${start.slice(0, 4) - 1}${start.slice(4)}`;
     const [open, ins, outs, close] = ['Opening Balance', 'Payments In', 'Payments Out', 'Closing Balance'].map(l => after(lines, l)), tx = [];
     if (!date || [open, ins, outs, close].includes(null)) return null;
     let on = false, day = null, now = null, bal = open, ok = true;
@@ -72,7 +74,8 @@ const hsbcBank = {
       if (!on) continue;
       const d = l.cells.find(c => c.x < 100 && /^\d\d \w{3} \d\d$/.test(c.s.trim()));
       if (d) day = readDate(d.s.trim());
-      if (l.cells.some(c => c.x >= 100 && c.x < 135)) now = { date: day, text: '' };             // DD, CR, BP...: a new payment
+      const how = l.cells.find(c => c.x >= 100 && c.x < 135);
+      if (how) now = { date: day, text: '', dd: how.s.trim() === 'DD' };             // DD, CR, BP...: a new payment
       if (!now) continue;
       now.text = `${now.text} ${words(l.cells.filter(c => c.x >= 135 && c.x < 340))}`.trim();
       const cash = l.cells.filter(c => c.x >= 340 && MONEY.test(c.s.trim()));
@@ -80,12 +83,12 @@ const hsbcBank = {
       if (paid) { const a = r2(money(paid) * (right(paid) < 420 ? -1 : 1)); tx.push({ ...now, posted: now.date, amount: a }); bal = r2(bal + a); now = null; }
       if (run && r2(money(run) * (/D\s*$/.test(run.s) ? -1 : 1)) !== bal) ok = false;              // the balance printed that day
     }
-    return ok ? { date, tx, open, close, ins, outs } : { date, tx, open, close, ins, outs: NaN };
+    return ok ? { date, from: start, tx, open, close, ins, outs } : { date, tx, open, close, ins, outs: NaN };
   },
 };
 
-/** {issuer, date, from, to, tx: [{date, posted, text, amount}], close} with money out negative, or {error}.
- *  close: what was in the bank, or on a card minus what was owed. */
+/** {issuer, date, from, to, tx: [{date, posted, text, amount}], open, close} with money out negative, or {error}.
+ *  open and close: what was in the bank, or on a card minus what was owed. */
 export function readStatement(items) {
   const lines = linesOf(items), all = lines.map(l => l.key).join(' ');
   if (!items.length) return { error: 'It has no text to read, so it may be a scan.' };
@@ -98,5 +101,5 @@ export function readStatement(items) {
     return { issuer: kind.issuer, date: s.date, error: 'Its transactions don\'t add up to the totals printed on it, so it wasn\'t used. Use the CSV download instead.' };
   s.tx.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const from = s.from || s.tx.map(t => t.posted).sort()[0] || s.date;
-  return { issuer: kind.issuer, date: s.date, from, to: s.date, tx: s.tx, close: r2(s.close) };
+  return { issuer: kind.issuer, date: s.date, from, to: s.date, tx: s.tx, open: r2(s.open), close: r2(s.close) };
 }

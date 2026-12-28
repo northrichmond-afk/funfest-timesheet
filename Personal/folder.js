@@ -58,15 +58,15 @@ export async function insideFolder(main, accounts) {
   for (const a of accounts) { const n = matchFolder(Object.keys(dirs), a.name); if (n) out[a.id] = dirs[n]; }
   return out;
 }
-/** The folder's own CSV and PDF files (not its subfolders) from the last four months, oldest first: {name, at, text} or
+/** The folder's own CSV and PDF files (not its subfolders) changed since then (the last four months unless given), oldest first: {name, at, text} or
  *  {name, at, bytes}. missed: names of ones that couldn't be read, e.g. still in iCloud and not on this computer. */
-export async function filesIn(h) {
+export async function filesIn(h, since = Date.now() - 120 * 864e5) {
   const out = [], missed = [];
   for await (const f of h.values()) {
     if (f.kind !== 'file' || f.name.startsWith('.') || !/\.(csv|pdf)$/i.test(f.name)) continue;
     try {
       const file = await f.getFile();
-      if (Date.now() - file.lastModified < 120 * 864e5) out.push({ name: f.name, at: file.lastModified, ...await contents(file) });
+      if (file.lastModified >= since) out.push({ name: f.name, at: file.lastModified, ...await contents(file) });
     } catch { missed.push(f.name); }
   }
   return { files: out.sort((a, b) => a.at - b.at), missed };

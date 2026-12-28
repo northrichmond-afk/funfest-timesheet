@@ -95,20 +95,23 @@ export function merge(old, file) {
 
 /** The transactions once a PDF statement is added. It has everything the bank processed from one statement to the next, but
  *  a card payment can be made a few days before it's processed, so near both ends old ones go only when they're on it. */
-export function mergeStatement(old, s, kind) {
-  const count = new Map(), k = t => `${t.date}|${t.amount}`;
+export function mergeStatement(all, s, kind) {
+  const same = new Set(s.tx.map(t => `${t.date}|${t.amount}|${t.text}`));                      // (st: which statement; early ones have none)
+  const other = all.filter(t => t.src === 'statement' && (t.st ? t.st !== s.date : !same.has(`${t.date}|${t.amount}|${t.text}`)));   // two statements never overlap
+  const old = all.filter(t => t.src !== 'statement'), count = new Map(), k = t => `${t.date}|${t.amount}`;
   for (const t of s.tx) count.set(k(t), (count.get(k(t)) || 0) + 1);
   const whole = t => t.date >= s.from && t.date <= (kind === 'card' ? add(s.to, -5) : s.to);
   const near = t => t.date >= add(s.from, -5) && t.date <= add(s.to, 3);
   const take = i => { const n = count.get(i) || 0; if (n) count.set(i, n - 1); return n > 0; };
   let kept = old.filter(t => !(near(t) && take(k(t))) && !whole(t));
   kept = kept.filter(t => !(t.src === 'workbook' && near(t) && [-1, 1, -2, 2, -3, 3].some(n => take(`${add(t.date, n)}|${t.amount}`))));   // typed in by hand, so the day can be out
-  return [...kept, ...s.tx.map(({ date, text, amount }) => ({ date, text, amount, src: 'statement' }))].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return byDay([...other, ...kept, ...s.tx.map(({ date, text, amount }) => ({ date, text, amount, src: 'statement', st: s.date }))]);
 }
 export const accountOf = (d, issuer) => (issuer === 'bank' ? bank(d) : cards(d).find(c => /amex/i.test(c.name) === (issuer === 'amex')))?.id || '';
 /** New data with a PDF statement added. The balance is only replaced when the statement is newer than it. */
-export function addStatement(d, id, s, today) {
-  const n = structuredClone(d), a = n.accounts.find(x => x.id === id), before = a.date, oldest = add(today, -400);
+export function addStatement(d, id, whole, today) {
+  const n = structuredClone(d), a = n.accounts.find(x => x.id === id), before = a.date, oldest = n.start ? '' : add(today, -400), s = n.start ? fromDay(whole, n.start) : whole;
+  a.statements = [...(a.statements || []).filter(x => x.date !== s.date), { date: s.date, from: s.from, open: s.open, close: s.close }].sort((x, y) => x.date < y.date ? -1 : 1);
   a.tx = mergeStatement(a.tx, s, a.kind).filter(t => t.date >= oldest);
   if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
   if (a.kind === 'bank') learnWords(d, n);
@@ -116,6 +119,74 @@ export function addStatement(d, id, s, today) {
   if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before); }   // only payments newer than any seen
   return n;
 }
+/** A statement from its first day on: one that starts earlier loses those days, and opens with the balance after them. */
+function fromDay(s, start) {
+  if (s.from >= start) return s;
+  const tx = s.tx.filter(t => t.posted >= start);
+  return { ...s, from: start, tx, open: r2(s.close - tx.reduce((a, t) => a + t.amount, 0)) };
+}
+
+// ---- everything from the statements alone ----
+/** Payments the statements show coming every month: [plan]. Names come from the list there now, when it has them. */
+export function regulars(d, statements) {
+  const b = bank(d), dd = new Set(statements.flatMap(s => s.tx).filter(t => t.dd).map(t => key(t.text))), groups = new Map(), lanes = new Map();
+  const sign = t => key(t.text.replace(/\d{4,}/g, '')) + (t.amount < 0 ? '-' : '+');
+  for (const t of b.tx) {
+    if (cardBill(d, t)) continue;
+    const p = owner(d, t);
+    if (p) { if (!groups.has(p)) groups.set(p, []); groups.get(p).push(t); continue; }
+    const k = sign(t), l = lanes.get(k) || lanes.set(k, []).get(k), m = t.date.slice(0, 7);          // the same payee twice a month: two payments
+    const free = l.filter(x => x.at(-1).date.slice(0, 7) < m).sort((x, y) => Math.abs(x.at(-1).amount - t.amount) - Math.abs(y.at(-1).amount - t.amount))[0];
+    if (free) free.push(t); else l.push([t]);
+  }
+  // the bank can start wording a payment differently: the same long word, or the same first word at about the same amount
+  const words = s => s.split(/[^A-Za-z0-9]+/).map(key).filter(Boolean), extra = new Map();
+  for (const [p, l] of groups) for (const [k, ls] of lanes) for (const x of ls) {
+    const a = l.at(-1), t = x[0], w = words(a.text), v = words(t.text), long = v.find(y => w.includes(y) && (y.length >= 8 || (y.length >= 5 && y !== v[0] && t.amount === a.amount)));
+    if (Math.sign(a.amount) !== Math.sign(t.amount) || x.some(y => l.some(z => Math.abs(T(y.date) - T(z.date)) < 10 * DAY)) || !(long || (v[0]?.length >= 3 && v[0] === w[0] && Math.abs(t.amount - a.amount) <= Math.abs(a.amount) * .1))) continue;
+    l.push(...x); ls.splice(ls.indexOf(x), 1); extra.set(p, [...(extra.get(p) || []), long || x.map(y => y.text).sort((y, z) => y.length - z.length)[0]]);
+    if (!ls.length) lanes.delete(k);
+  }
+  const out = [], start0 = '2000-01-01';
+  const take = (l, p) => {
+    l.sort((x, y) => x.date < y.date ? -1 : 1);
+    const last = l.at(-1), near = l.slice(-3).map(t => Math.abs(t.amount));
+    if (p?.fixed || l.filter(t => t.date > add(b.date, -103)).reduce((k, t) => t.date >= add(k.at || start0, 20) ? { n: k.n + 1, at: t.date } : k, { n: 0 }).n < 3 || last.date < add(b.date, -35)) return;
+    if (!p && !dd.has(key(last.text)) && Math.max(...near) > 2 * Math.min(...near)) return;
+    const days = l.slice(-4).map(t => +t.date.slice(8)), day = [...days].reverse().sort((x, y) => days.filter(z => z === y).length - days.filter(z => z === x).length)[0];
+    out.push({ name: p?.name || last.text.slice(0, 60), group: p?.group || (last.amount > 0 ? 'Other regular income' : 'Household and property bills'), every: 'month', amount: last.amount, day, match: p ? [p.match, ...(extra.get(p) || [])].join('|') : last.text, ...(p?.early ? { early: true } : {}), last: last.date, late: last.date < add(b.date, -30) });
+  };
+  for (const [p, l] of groups) take(l, p);
+  for (const l of lanes.values()) for (const x of l) take(x);
+  return out.sort((x, y) => x.day - y.day);
+}
+/** New data made only from statements, from the start day on. list: [{id, st}]. Balances, transactions and regular payments
+ *  all come from them. by_hand: payments on the list now that no statement can show. missing: accounts with none. */
+export function fromStatements(d, list, start, today) {
+  const used = list.filter(f => f.st.date >= start).sort((x, y) => x.st.date < y.st.date ? -1 : 1);
+  let n = { version: 2, start, accounts: d.accounts.map(({ id, name, kind, cutDay, payDay, match, yearly }) => ({ id, name, kind, ...(kind === 'card' ? { cutDay, payDay, match, ...(yearly ? { yearly } : {}) } : {}), balance: 0, date: add(start, -1), tx: [], statements: [] })),
+    plans: [], excluded: [], ...(d.ignored ? { ignored: d.ignored } : {}) };
+  for (const f of used) n = addStatement(n, f.id, f.st, today);
+  const reg = regulars({ ...n, plans: d.plans }, used.map(f => f.st)), names = new Set(reg.map(p => p.name));
+  n.plans = reg.map(({ last, late, ...p }) => p);
+  return { data: n, regular: reg, by_hand: d.plans.filter(p => !names.has(p.name) && (p.fixed || (p.every !== 'month' && p.date > today))), missing: n.accounts.filter(a => !a.statements.length).map(a => a.name) };
+}
+/** How an account's balance comes from its statements: {open, from, ins, outs, close, to, ok, gaps: [{from, to}], months: [{month, st}]}. */
+export function trail(a, start, today) {
+  const l = a.statements || [], gaps = [], months = [];
+  if (!l.length) return null;
+  l.forEach((s, i) => { if (i && l[i - 1].close !== s.open) gaps.push({ from: add(l[i - 1].date, 1), to: add(s.from, -1), change: r2(s.open - l[i - 1].close) }); });
+  if (l[0].from > add(start, 20)) gaps.unshift({ from: start, to: add(l[0].from, -1), change: null });
+  const cut = +l.at(-1).date.slice(8);
+  for (let m = start.slice(0, 7); m <= today.slice(0, 7); m = nextMonth(m)) {
+    const st = l.find(s => s.date.slice(0, 7) === m);
+    months.push({ month: m, st, due: !st && add(monthDay(m, cut), 5) < today });
+  }
+  const tx = a.tx.filter(t => t.st), sum = f => r2(tx.filter(f).reduce((x, t) => x + t.amount, 0)), ins = sum(t => t.amount > 0), outs = sum(t => t.amount < 0);
+  const change = r2(gaps.reduce((x, g) => x + (g.change || 0), 0));
+  return { open: l[0].open, from: l[0].from, ins, outs, change, close: l.at(-1).close, to: l.at(-1).date, ok: r2(l[0].open + ins + outs + change) === l.at(-1).close, gaps, months };
+}
+
 /** When the bank's copy of a regular payment is worded differently from the one it replaces, its new words are added to the
  *  regular payment, so it's still recognised: a longer word both have, else all the new words. */
 function learnWords(before, n) {
@@ -153,6 +224,19 @@ function followPayments(n, since) {
   }
 }
 
+/** A CSV file without what the account's statements already hold, so those are never replaced or doubled. */
+export function notInStatements(a, file) {
+  const st = a.tx.filter(t => t.st), sts = a.statements || [], count = new Map(), k = t => `${t.date}|${t.amount}`;
+  for (const t of st) count.set(k(t), (count.get(k(t)) || 0) + 1);
+  return { ...file, tx: file.tx.filter(t => { const n = count.get(k(t)) || 0; if (n) count.set(k(t), n - 1); return !n && !sts.some(s => t.date >= s.from && t.date <= (a.kind === 'card' ? add(s.date, -5) : s.date)); }) };
+}
+/** The account's transactions with a CSV file added, whatever they came from. */
+export function mergeInto(a, file) {
+  const st = a.tx.filter(t => t.st);
+  return st.length ? byDay([...st, ...merge(a.tx.filter(t => !t.st), notInStatements(a, file))]) : merge(a.tx, file);
+}
+const byDay = l => l.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+
 /** What the balance should be from the last one plus what came after it (null when it can't be known). */
 export function expected(account, tx, to) {
   if (!account.date || account.date > to) return null;
@@ -163,8 +247,8 @@ export function expected(account, tx, to) {
 export const addFiles = (d, id, files, balance, today, statement = null) => files.reduce((n, f, i) => addFile(n, id, f, balance, today, i === files.length - 1 ? statement : null, d.accounts.find(a => a.id === id).date), d);
 export function addFile(d, id, file, balance, today, statement = null, since = null) {
   const n = structuredClone(d), a = n.accounts.find(x => x.id === id);
-  const oldest = add(today, -400); const before = since || a.date;
-  a.tx = merge(a.tx, file).filter(t => t.date >= oldest);
+  const oldest = n.start ? '' : add(today, -400), before = since || a.date;
+  a.tx = mergeInto(a, file).filter(t => t.date >= oldest);
   a.balance = r2(balance); a.date = today;
   if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
   if (a.kind === 'bank') learnWords(d, n);
