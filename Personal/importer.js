@@ -504,6 +504,7 @@ export function figures(d) {
     const link = homeOf(d, p), bills = link && homeAhead(d, link.home, until.slice(0, 7));     // a home's bills decide it: its amount is each month's own
     for (let ym = nextMonth(asOf.slice(0, 7), -1); ym <= until.slice(0, 7); ym = nextMonth(ym)) {
       const own = link && homePayment(link, bills, ym, p.day), amount = own?.amount ?? p.amount, because = own?.basis || 'Repeats monthly';
+      if (!amount) continue;                                                             // a tenant with no share
       const usual = working(monthDay(ym, p.day), p.early);
       if ((p.from && usual < p.from) || (p.until && usual > p.until)) continue;
       const id = keyOf(p.name, usual), due = changes.get(id)?.date || usual, more = { kind: 'month', plan };

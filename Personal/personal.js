@@ -6,7 +6,7 @@ import { esc, toast, download, GOOGLE_ICON } from '../shared/ui.js';
 import { cashflow, problem } from './cashflow.js';
 import { readFile, addFiles, mergeInto, whichAccount, accountOf, addStatement, addCsv, setBalances, stamp, byMonths, monthEnds, personOf, loanOf, changeAhead, fromStatements, trail, expected, figures, suggestions, wrong, key } from './importer.js';
 import { canPick, savedFolder, pickFolder, forgetFolder, groupFolders, mayRead, insideFolder, filesIn, pickFile, contents, fingerprint, slot, DEFAULT } from './folder.js';
-import { homeMonths, homeAhead, homeOf, setMonth, billMessage, homesWrong } from './homes.js';
+import { homeMonths, homeAhead, homeOf, setMonth, setSplit, splitWrong, billMessage, homesWrong } from './homes.js';
 import { readPdf } from './pdf.js';
 
 const view = document.getElementById('view');
@@ -560,6 +560,7 @@ function wireTx(d, rows) {
 
 // ---- a tab for each let home: the bills, each tenant's share and what to send them ----
 const homeMonth = ym => fmt(`${ym}-01`, { month: 'long', year: 'numeric' });
+const nextYm = ym => dayAfter(new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 0)).toISOString().slice(0, 10)).slice(0, 7);
 /** The month to show first: the newest one whose bills are both in, else the newest. */
 const homeNow = rows => rows.findLast(r => r.ready) || rows.at(-1);
 function homePage(d, home, i) {
@@ -572,6 +573,9 @@ function homePage(d, home, i) {
     ...Object.fromEntries(n.map((x, k) => { const p = r.parts.find(q => q.name === x); return [`p${k}`, p && r.ready ? `${gbp(p.amount)}${p.paid ? ' ✓' : ''}` : '']; })) })), [['month', 'Month'], ['e', home.energy.name, 'r'], ['w', home.water.name, 'r'], ['t', 'Total', 'r'], ...n.map((x, k) => [`p${k}`, x, 'r'])]); };
   return `<div class="pf-head"><h1>${esc(home.name)}</h1>
       <p>${now.ready ? `<b>${esc(homeMonth(now.month))}</b>'s bills come to <b>${gbp(now.total)}</b>. The shares below are ready to send.` : `Waiting for ${esc(homeMonth(now.month))}'s bills.`}${wait.length ? ` ${esc(homeMonth(wait.at(-1).month))} is next, once its ${esc(home.energy.name)} bill and ${esc(home.water.name.toLowerCase())} payment are in.` : ''}</p></div>
+    <form class="card" data-split><h2>Each tenant's share</h2><div class="pf-fields">${home.tenants.map(t => `<label>${esc(t.name)} (%)<input name="pct" inputmode="decimal" required value="${t.pct}"></label>`).join('')}
+      <label>Starting with<select name="from">${[nextYm(now.month), now.month].map(m => `<option value="${m}">${esc(homeMonth(m))}'s bills</option>`).join('')}</select></label></div>
+      <p class="muted small">Total: <b data-sum>100%</b>. Earlier months keep the shares they were billed at.</p><div class="pf-row"><button class="primary" disabled>Save shares</button></div><div data-smsg></div></form>
     <div class="pf-tiles">${bill(home.energy.name, now.energy, now.energyFrom, 'From the bill')}${bill(home.water.name, now.water, now.waterFrom, 'Typed in')}<div class="card"><div class="small muted">Total</div><div class="pf-num">${gbp(now.total)}</div></div></div>
     <div class="card"><h2>${esc(homeMonth(now.month))}: what each tenant pays</h2>${now.ready ? now.parts.map((p, k) => `<div class="pf-row pf-file"><span><b>${esc(p.name)}</b> (${p.pct}%)<br><span class="small muted">${paid(p)}</span></span><span class="pf-num">${gbp(p.amount)}</span><button data-copy="${k}" aria-label="Copy the message for ${esc(p.name)}">Copy message</button></div>`).join('') : '<p class="muted">They show here when both bills are in.</p>'}
       ${now.ready ? `<details><summary>See the message</summary><p class="pf-msg">${esc(billMessage(home, now, now.parts[0]))}</p></details>` : ''}
@@ -585,6 +589,10 @@ function wireHome(d, home, i) {
     const text = billMessage(home, now, now.parts[+b.dataset.copy]);
     try { await navigator.clipboard.writeText(text); toast('Message copied'); } catch { const m = el.querySelector('.pf-msg'); m.textContent = text; m.closest('details').open = true; toast('Copy it from the message below'); }
   }; });
+  const s = el.querySelector('[data-split]'), pcts = () => [...s.querySelectorAll('[name=pct]')].map(x => x.value.trim() === '' ? NaN : Number(x.value.replace('%', ''))), out = s.querySelector('[data-smsg]');
+  s.oninput = () => { const p = pcts(), sum = Math.round(p.reduce((a, x) => a + x, 0) * 100) / 100; s.querySelector('[data-sum]').textContent = Number.isFinite(sum) ? `${sum}%` : '–'; s.querySelector('button').disabled = p.every((x, k) => x === home.tenants[k].pct); out.innerHTML = ''; };
+  s.onsubmit = e => { e.preventDefault(); const p = pcts(), no = splitWrong(p); if (no) { out.innerHTML = `<div class="msg bad">${esc(no)}</div>`; return; }
+    const n = structuredClone(saved.data); n.homes[i] = setSplit(d, n.homes[i], p, s.from.value); saveAndShow(n, out, 'Shares saved'); };
   el.querySelector('[data-bills]').onclick = () => {
     const pick = [...rows].reverse().slice(0, 12), first = pick.find(r => !r.ready) || pick[0];
     box.innerHTML = `<form class="pf-form"><h3>Add or change a bill</h3><div class="pf-fields"><label>Month<select name="month">${pick.map(r => `<option value="${r.month}"${r === first ? ' selected' : ''}>${esc(homeMonth(r.month))}</option>`).join('')}</select></label>

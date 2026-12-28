@@ -77,7 +77,7 @@ export function homeOf(d, plan) {
 export function homePayment(link, rows, ym, day) {
   const r = rows.find(x => x.month === (day >= 20 ? ym : next(ym, -1))), name = m => new Date(`${m}-01`).toLocaleDateString('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
   const part = link.tenant && r?.parts.find(p => p.name === link.tenant.name), amount = link.tenant ? part?.amount : r?.energy == null ? null : -r.energy;
-  if (!amount) return null;
+  if (amount == null) return null;
   const guess = r.energyFrom === 'last year' ? `, expected as ${name(next(r.month, -12))}` : r.energyFrom === 'latest' ? ', expected as the latest bill' : '';
   return { amount, basis: `${link.tenant ? `${part.pct}% of ${link.home.name}'s bills` : `${link.home.name}'s bill`} for ${name(r.month)}${guess}` };
 }
@@ -90,6 +90,24 @@ export function setMonth(home, month, bills) {
   return n;
 }
 
+/** The home with new shares (pcts, in the tenants' order) from one month on. The months before keep the split they were billed at. */
+export function setSplit(d, home, pcts, from) {
+  let n = structuredClone(home);
+  for (const r of homeMonths(d, home)) if (r.month < from) {
+    if (!n.months.some(m => m.month === r.month)) n = setMonth(n, r.month, {});
+    n.months.find(m => m.month === r.month).parts ||= home.tenants.map(({ name, pct }) => ({ name, pct }));
+  }
+  for (const m of n.months) if (m.month >= from) delete m.parts;
+  n.tenants.forEach((t, i) => { t.pct = pcts[i]; });
+  return n;
+}
+/** What's wrong with shares someone typed, or ''. */
+export function splitWrong(pcts) {
+  if (pcts.some(p => !Number.isFinite(p) || p < 0)) return 'Type a number for each tenant, like 30.';
+  const sum = Math.round(pcts.reduce((a, p) => a + p, 0) * 100) / 100;
+  return sum === 100 ? '' : `The shares add up to ${sum}%. They need to make 100%.`;
+}
+
 /** What to send a tenant. */
 export function billMessage(home, row, part) {
   const gbp = v => `£${v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -99,7 +117,7 @@ export function billMessage(home, row, part) {
 
 /** What's wrong with the homes, or ''. */
 export function homesWrong(homes) {
-  const amount = v => v === undefined || (typeof v === 'number' && v >= 0), split = l => Array.isArray(l) && l.length && l.every(t => t.name && t.pct > 0) && Math.abs(l.reduce((a, t) => a + t.pct, 0) - 100) < 0.01;
+  const amount = v => v === undefined || (typeof v === 'number' && v >= 0), split = l => Array.isArray(l) && l.length && l.every(t => t.name && t.pct >= 0) && Math.abs(l.reduce((a, t) => a + t.pct, 0) - 100) < 0.01;
   const ok = h => h.name && key(h.energy?.match).length >= 3 && key(h.water?.match).length >= 3 && h.energy.name && h.water.name && split(h.tenants) && h.months?.length
     && h.months.every((m, i) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m.month) && (!i || m.month > h.months[i - 1].month) && amount(m.energy) && amount(m.water) && (!m.parts || split(m.parts)));
   return homes === undefined || (Array.isArray(homes) && homes.every(ok)) ? '' : 'A home\'s bills are incomplete.';

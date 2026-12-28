@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cashflow, problem } from '../Personal/cashflow.js';
 import { csvRows, readDate, readAmount, readFile, merge, expected, addFile, addFiles, whichAccount, suggestions, cardPlan, figures, wrong, groupOf, mergeStatement, addStatement, setBalances, fromStatements, trail, mergeInto, openingOf, addCsv, changeAhead, stamp, byMonths, monthEnds, personOf, loanOf, accountOf } from '../Personal/importer.js';
-import { homeMonths, homeAhead, homeOf, setMonth, billMessage, homesWrong } from '../Personal/homes.js';
+import { homeMonths, homeAhead, homeOf, setMonth, setSplit, splitWrong, billMessage, homesWrong } from '../Personal/homes.js';
 import { readStatement } from '../Personal/statement.js';
 import { matchFolder } from '../Personal/folder.js';
 
@@ -396,6 +396,19 @@ test('tenants\' bills ahead: each month\'s share of that home\'s bills, last yea
   assert.deepEqual(homeAhead(d, home, '2030-05').slice(-2).map(r => [r.month, r.energyFrom, r.total]), [['2030-04', 'last year', 260], ['2030-05', 'latest', 260]]);
   const one = changeAhead(d, 'Front bills|2030-05-06', { date: '2030-05-06', amount: 1 });
   assert.equal(figures(one).forecast.filter(x => x.item === 'Front bills')[1].amount, 1);               // a change to only one still wins
+});
+
+test('new shares for a home\'s tenants start from a month; the ones before keep theirs', () => {
+  const d = book(), T = (...p) => ['Front', 'Top'].map((name, i) => ({ name, pct: p[i], match: `${name} TENANT` })), P = l => l.map(p => p.pct);
+  const home = { name: 'Elm', energy: { name: 'Gas', match: 'GAS CO' }, water: { name: 'Water', match: 'WET CO' }, tenants: T(40, 60), months: [{ month: '2030-01', energy: 100, water: 50, parts: [{ name: 'Front', pct: 100 }] }, { month: '2030-03', energy: 100, water: 50 }] };
+  Object.assign(d.accounts[0], { date: '2030-03-31', tx: [] }); d.homes = [home];
+  d.plans = [{ name: 'Front bills', match: 'FRONT TENANT', day: 5, amount: 1, every: 'month', group: 'Rent' }];
+  const n = setSplit(d, home, [0, 100], '2030-04');
+  assert.deepEqual(homeMonths(d, n).map(r => P(r.parts)), [[100], [40, 60], [40, 60]]); assert.equal(homesWrong([n]), '');
+  assert.deepEqual(P(homeAhead(d, n, '2030-04').at(-1).parts), [0, 100]); assert.equal(home.tenants[0].pct, 40);
+  assert.deepEqual(figures({ ...d, homes: [n] }).forecast.filter(x => x.item === 'Front bills').map(x => [x.date.slice(0, 7), x.amount]), [['2030-04', 60]]);   // no share, no payment
+  assert.deepEqual(homeMonths(d, setSplit(d, home, [50, 50], '2030-03')).map(r => P(r.parts)), [[100], [40, 60], [50, 50]]);
+  assert.deepEqual([splitWrong([40, 60]), splitWrong([33.3, 66.7])], ['', '']); assert.match(splitWrong([40, 50]), /90%/); assert.match(splitWrong([NaN, 100]), /number/);
 });
 
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
