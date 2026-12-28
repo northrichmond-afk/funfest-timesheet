@@ -143,4 +143,4 @@ export async function registersRow() {
     help: '<div id="hoAuto"></div>',
   };
 }
-export function bindRegisters(root) { bindAuto(root.querySelector('#hoAuto'), root.querySelector('#hoAutoRun')); }
+export function bindRegisters(root) { bindAuto(root.querySelector('#hoAuto'), root.querySelector('#hoAutoRun'), { at: root.querySelector('#hoAutoAt') }); }

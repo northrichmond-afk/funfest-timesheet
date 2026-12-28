@@ -58,7 +58,7 @@ export async function connectionsHtml() {
             <td><code style="word-break:break-all">${esc(webhookUrl(org.id, ev))}</code></td>
             <td><button type="button" class="small" data-copy="${esc(webhookUrl(org.id, ev))}">Copy</button></td></tr>`).join('')}
         </table></div>
-        <p class="small muted">Card payouts (PO-… references) aren't sent by PonchoPay: they come from the PonchoPay Sync bookmark, in a browser that has it.</p>
+        <p class="small muted">Card payouts (PO-… references) aren't sent by PonchoPay: they come with <b>Load now</b> and the automatic load.</p>
         <div><b class="small">Latest messages from PonchoPay</b>
           ${events?.length ? `<ul class="small">${events.map(e => `<li>${esc(when(e.received_at))}: ${esc(e.event === 'selftest' ? 'test message' : e.event || 'event')}${e.reference ? ` · ${esc(e.reference)}` : ''}</li>`).join('')}</ul>`
             : '<p class="small muted">None yet.</p>'}</div>
