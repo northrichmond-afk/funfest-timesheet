@@ -5,7 +5,7 @@
 import { remember } from '../shared/keep.js';
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
-import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars } from '../shared/accidents.js';
+import { accidentFormHTML, readAccidentForm, accidentViewHTML, officeFormHTML, OFFICE_FIELDS, accidentRows, officeRows, accidentFile, fmtWhen, clubLabel, CLUB_OPTIONS, accidentsFor, accidentSignBlock, childChoices, findChild, wireBodyMap, toggleName, linkedStaff, childDetailsFrom, accidentNameKey, accidentEmailVars, witnessToAsk } from '../shared/accidents.js';
 import { bodyMapPngs, cleanMarks } from '../shared/bodymap.js';
 import { childrenOnDay, ageGroup } from '../shared/bookings.js';
 import { signaturePad } from '../shared/signature.js';
@@ -55,7 +55,8 @@ export async function accidentsPane(box, ctx) {
     ${signedList ? `<td class="small">${esc(a.parent_name || '')}<div class="muted">${fmtWhen(a.signed_at)}</div></td>` : ''}
     <td><div class="actions">
       ${signedList ? '' : `<button class="primary" data-sign="${a.id}">✍️ Parent signs</button>`}
-    </div></td></tr>`;
+      ${a.staff_signature ? '' : `<button data-ask="${a.id}" title="The staff / witness signature is missing: ask them to sign it in the staff app">✍️ ${a.witness_asked_at ? 'Remind' : 'Ask'} staff to sign</button>`}
+    </div>${a.staff_signature ? '' : `<div class="small muted">${askedText(a, ctx) || 'No staff / witness signature yet'}</div>`}</td></tr>`;
   box.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
@@ -78,11 +79,66 @@ export async function accidentsPane(box, ctx) {
   box.querySelector('#accAdd').onclick = () => editAccident(ctx, null, again);
   box.querySelectorAll('[data-sign]').forEach(b => b.onclick = () => signAccident(ctx, unsigned.find(a => a.id === b.dataset.sign), again));
   const all = [...(unsigned || []), ...(signed || [])];
+  box.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => askWitness(ctx, all.find(a => a.id === b.dataset.ask), again));
   box.querySelectorAll('tr.acc-row').forEach(tr => tr.ondblclick = (e) => {
     if (e.target.closest('button, a, input, select')) return;
     window.getSelection()?.removeAllRanges();
     viewAccident(ctx, all.find(a => a.id === tr.dataset.acc), again);
   });
+}
+
+// Whose staff signature it is: the person who signed in the staff app, else the names on the form
+const signedBy = (a, ctx) => (a.staff_signed_by ? ctx.staffName(a.staff_signed_by) : a.witnesses);
+const askedText = (a, ctx) => (a.witness_asked_at && !a.staff_signature ? `Asked ${esc(ctx.staffName(a.witness_asked_id))} to sign on ${esc(fmtWhen(a.witness_asked_at))}` : '');
+
+// ✍️ Ask staff to sign (migration 101): one person gets the form in the staff app (from anywhere, no shift needed) until
+// it's signed, and an email saying so. The email never names the child.
+function askWitness(ctx, a, done) {
+  const dlg = ctx.dlg, club = CLUBS[a.club] || {}, from = (club.sendFrom || '').trim() || defaultSender();
+  const people = (ctx.staff || []).filter(s => ['active', 'invited'].includes(s.status)).sort((x, y) => x.name.localeCompare(y.name));
+  const pick = witnessToAsk(a, people), app = new URL('../app/', location.href);
+  const mail = s => {
+    const link = `${app.origin}${app.pathname}${s?.role === 'admin' ? '?staff=1' : ''}`;   // admins are otherwise sent on to these pages
+    return renderTemplate('accident_witness', { first_name: String(s?.name || '').split(' ')[0] || 'there', date: accidentEmailVars(a).date, club: clubsLoaded.find(c => c.slug === a.club)?.name || clubLabel(a.club), app_link: link }, a.club);
+  };
+  dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.innerHTML = `<form class="stack" style="min-width:min(560px,100%)">
+    <h2>✍️ Ask staff to sign: ${esc(a.child_name || '')}</h2>
+    <p class="small muted">They can read and sign this one form in the staff app, from anywhere, until it’s signed. They don’t see the parent’s or the manager’s part.${a.witnesses ? ` Staff / witness on the form: <b>${esc(a.witnesses)}</b>.` : ''}</p>
+    ${askedText(a, ctx) ? `<div class="msg info small">${askedText(a, ctx)}. Picking somebody else takes the form away from them.</div>` : ''}
+    <label>Who should sign<select name="who" required><option value="">Choose…</option>${people.map(s => `<option value="${s.id}" ${s.id === pick ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+    <label>Email to<input name="to" type="email" required></label>
+    <label>Subject<input name="subject" required></label>
+    <label>Message<textarea name="text" rows="13" style="font-family:inherit"></textarea></label>
+    <p class="small muted">From ${esc(from)}.</p><div class="msgs"></div>
+    <div class="row"><button class="primary">✉ Ask and send the email</button><button type="button" id="awApp" title="It shows at the top of their staff app; no email is sent">Ask in the app only</button><button type="button" id="awX">Cancel</button></div></form>`;
+  const form = dlg.querySelector('form'), el = form.elements;
+  const fill = () => { const s = people.find(x => x.id === el.who.value), m = mail(s); el.to.value = s?.email || ''; el.subject.value = m.subject; el.text.value = m.text; };
+  el.who.onchange = fill; fill();
+  dlg.showModal();
+  dlg.querySelector('#awX').onclick = () => dlg.close();
+  const bad = t => { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
+  async function ask(email) {
+    const id = el.who.value, name = ctx.staffName(id), btns = form.querySelectorAll('button');
+    if (!id) return bad('Please choose who should sign.');
+    if (email && !isEmail(el.to.value)) return bad('Enter their email address.');
+    btns.forEach(b => { b.disabled = true; });
+    let asked = false;
+    try {
+      const token = email ? (await gmailToken(from)).token : null;
+      const { error } = await sb.rpc('admin_ask_witness', { p_form: a.id, p_staff: id });
+      if (error) throw new Error(error.message);
+      asked = true;
+      if (email) await sendGmail({ token, from, fromName: club.name || brand(), to: el.to.value.trim(), subject: el.subject.value, text: el.text.value });
+      dlg.close(); toast(email ? `${name} asked to sign, and emailed` : `${name} will see it at the top of the staff app`, 5000); done();
+    } catch (e) {
+      btns.forEach(b => { b.disabled = false; });
+      bad(asked ? `The form is in ${name}’s staff app, but the email wasn’t sent: ${e.message}` : e.message);
+      if (asked) done();
+    }
+  }
+  form.onsubmit = ev => { ev.preventDefault(); ask(true); };
+  dlg.querySelector('#awApp').onclick = () => ask(false);
 }
 
 const sigBox = (id, label, has) => `<div><div class="small" style="font-weight:600;margin-bottom:.3rem">${label}${has ? ' <span class="pill ok">signed</span> <span class="small muted">(sign again below to replace it)</span>' : ''}</div>
@@ -282,13 +338,15 @@ function viewAccident(ctx, a, done) {
       ${signed ? ' · <span class="pill ok">signed by the parent</span>' : ' · <span class="pill warn">waiting for the parent’s signature</span>'}
       ${a.edited_after_signing_at ? ` · <span class="pill warn">edited after the parent signed, by ${esc(ctx.staffName(a.edited_after_signing_by))} on ${esc(fmtWhen(a.edited_after_signing_at))}</span>` : ''}</p>
     ${accidentViewHTML(a)}
-    ${sig('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at)}
+    ${sig('Staff / witness', signedBy(a, ctx), a.staff_signature, a.staff_signed_at)}
+    ${askedText(a, ctx) ? `<p class="small muted">${askedText(a, ctx)}.</p>` : ''}
     ${signed ? `${a.parent_comments ? `<p class="small"><b>Parent’s comments:</b> ${esc(a.parent_comments)}</p>` : ''}${sig('Parent', a.parent_name, a.parent_signature, a.signed_at)}` : ''}
     ${office.length || a.manager_name || a.manager_signature ? `<h3 style="margin:.4rem 0 0">Manager and office use</h3>
       ${office.length ? `<table class="small">${office.map(([k, v]) => `<tr><th style="width:34%;font-weight:600">${esc(k)}</th><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join('')}</table>` : ''}
       ${sig('Manager', a.manager_name, a.manager_signature, a.manager_signed_at)}` : ''}
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
       ${signed ? '<button type="button" id="avSEdit">Edit</button><button type="button" id="avOffice">Office use</button>' : '<button type="button" class="primary" id="avSign">✍️ Parent signs</button><button type="button" id="avEdit">Edit</button>'}
+      ${a.staff_signature ? '' : `<button type="button" id="avAsk">✍️ ${a.witness_asked_at ? 'Remind' : 'Ask'} staff to sign</button>`}
       <button type="button" id="avPdf">🖨 PDF</button><button type="button" id="avMail" title="Email this form to the parent, with the PDF attached">📧 Email parent</button><button value="close">Close</button></div>
   </form>`;
   dlg.style.maxWidth = '760px';
@@ -298,6 +356,7 @@ function viewAccident(ctx, a, done) {
   dlg.querySelector('#avEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avOffice')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done); });
   dlg.querySelector('#avSEdit')?.addEventListener('click', () => { dlg.close(); editAccident(ctx, a, done, { full: true }); });
+  dlg.querySelector('#avAsk')?.addEventListener('click', () => { dlg.close(); askWitness(ctx, a, done); });
   dlg.querySelector('#avMail').onclick = () => { dlg.close(); emailAccident(ctx, a); };
   dlg.querySelector('#avPdf').onclick = async () => { const doc = await accidentPdf(a, ctx); window.open(doc.output('bloburl'), '_blank'); };
 }
@@ -398,7 +457,7 @@ export async function accidentPdf(a, ctx, deps = {}) {
     }
   }
   heading('Staff / witness');
-  signature('Staff / witness', a.witnesses, a.staff_signature, a.staff_signed_at);
+  signature('Staff / witness', signedBy(a, ctx), a.staff_signature, a.staff_signed_at);
   heading('Parent / carer');
   room(16);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...INK);

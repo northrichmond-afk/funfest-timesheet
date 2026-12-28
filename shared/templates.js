@@ -91,6 +91,20 @@ Please find attached the accident / incident form for {child} from {date}.
 
 If you have any questions, please reply to this email.`;
 
+const WITNESS_BODY = `Hi {first_name},
+
+There is an accident / incident form from {date} at {club} that needs your signature as staff / witness.
+
+1. Open the staff app: {app_link}
+2. At the top of the page, tap "Read and sign"
+3. Read the form, then sign in the box
+
+You can do this from home: you don't need to be at the club or on shift.
+
+If anything on the form isn't right, please don't sign it: reply to this email and tell us.
+
+Thank you.`;
+
 const LATE_BODY = `Dear {first_name},
 
 I am writing regarding {child}’s collection on {date}, which was logged at {time} by our club manager.
@@ -217,6 +231,8 @@ export const TEMPLATES = {
   accident: { title: 'Accident form to parent', when: 'Dashboard › Accident forms › 📧 Email parent', subject: 'Accident / incident form: {child}', body: ACCIDENT_BODY,
     vars: { first_name: 'the parent’s first name (or “Parent”)', child: 'the child’s name', date: 'e.g. 23rd December 2026',
       sign_note: '“Please read it and sign it when you collect …” before it is signed, “Thank you for signing it.” after' } },
+  accident_witness: { title: 'Accident form: staff signature', when: 'Dashboard › Accident forms › ✍️ Ask staff to sign', subject: 'Please sign an accident form', body: WITNESS_BODY,
+    vars: { first_name: V.first_name, date: 'the day of the accident, e.g. 23rd December 2026', club: 'the club’s full name', app_link: V.app_link } },
   payment_reminder: { title: 'Payment reminder', when: 'Payments › Waiting or Missing / part paid › ✉ Remind parent', subject: 'Payment reminder: booking {order}', body: CHASE_BODY, dropEmpty: true,
     vars: { first_name: 'the parent’s first name (or “Parent”)', order: 'e.g. #2930', order_date: 'e.g. 1st December 2026', bookings: 'each child with the days booked', children: 'the children’s names',
       total: 'the order’s total', paid: 'received so far (empty if nothing)', amount: 'what is still owed, e.g. £80.00', payment_method: 'the payment method chosen on the website',

@@ -89,7 +89,7 @@ export function notificationsEmail(name, items, appUrl) {
 export function notificationsHTML(items, { buttons = true } = {}) {
   if (!items.length) return '';
   const worst = items.some(i => i.level === 'bad') ? 'bad' : items.some(i => i.level === 'warn') ? 'warn' : 'info';
-  const label = { details: 'My details', forms: 'Forms' };
+  const label = { details: 'My details', forms: 'Forms', witness: 'the accident form' };
   return `<div class="card notif notif-${worst}">
     <h2>🔔 ${items.length === 1 ? '1 thing' : `${items.length} things`} to update</h2>
     <ul>${items.map(i => `<li class="lvl-${i.level}">${esc(i.text)}

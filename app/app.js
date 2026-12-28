@@ -14,6 +14,8 @@ import { renderDetails } from './details.js';
 import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
 import { renderChildren } from './children.js';
+import { witnessForms, signWitness } from './witness.js';
+import { witnessCard, witnessItem } from '../shared/accidents.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
 import { myRota } from '../shared/myrota.js';
 import { breakSummary, breakLabel, byEntry } from '../shared/breaks.js';
@@ -155,11 +157,18 @@ async function render() {
     <div class="tabs">
       ${tabs.map(([t, l]) => `<button data-t="${t}" class="${tab === t ? 'active' : ''}">${l}</button>`).join('')}
     </div>
+    <div id="witness"></div>
     <div id="pane"><p class="center muted">Loading…</p></div>
     ${installHint()}
     <p class="small muted center" id="loggedIn">Logged in as ${esc(me.email)}</p>`;
   // Notifications (critical information the staff member needs to add or act on): the 🔔 at the top right, with a count
-  loadNotifications(me).then(items => {
+  const witness = document.getElementById('witness');
+  Promise.all([loadNotifications(me).catch(() => []), witnessForms().catch(() => [])]).then(([items, forms]) => {
+    if (!witness.isConnected) return;   // another tab was opened meanwhile
+    // Accident forms they were asked to sign: at the top of every tab, whatever their role, on shift or not
+    witness.innerHTML = witnessCard(forms);
+    witness.querySelectorAll('[data-witness]').forEach(b => b.onclick = () => signWitness(dlg, forms.find(f => f.id === b.dataset.witness), me, render));
+    if (forms.length) items.unshift(witnessItem(forms));
     for (const [t, n] of [['details', items.filter(i => i.go === 'details').length], ['forms', items.filter(i => i.go === 'forms').length]]) {
       const b = view.querySelector(`[data-t=${t}]`);
       if (n && b && !b.querySelector('.dot')) b.insertAdjacentHTML('beforeend', ` <span class="dot" title="${n} to do">${n}</span>`);
@@ -188,7 +197,7 @@ function showBell(items) {
       ${items.length ? notificationsHTML(items) : '<div class="card"><h2>🔔 Notifications</h2><p class="muted">Nothing to update. You’re all set.</p></div>'}
       <form method="dialog"><button class="primary">Close</button></form></div>`;
     dlg.showModal();
-    dlg.querySelectorAll('[data-go]').forEach(x => x.onclick = () => { dlg.close(); tab = x.dataset.go; render(); });
+    dlg.querySelectorAll('[data-go]').forEach(x => x.onclick = () => { dlg.close(); if (x.dataset.go === 'witness') return document.querySelector('[data-witness]')?.click(); tab = x.dataset.go; render(); });
   };
 }
 

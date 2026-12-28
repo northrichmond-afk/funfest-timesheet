@@ -390,7 +390,7 @@ async function tabToday() {
   }
   view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
   wireTodayTabs();
-  const ctx = { dlg, me: state.me, staffName };
+  const ctx = { dlg, me: state.me, staffName, staff: state.allStaff };
   const pane = document.getElementById('todayPane');
   return todayTab === 'accidents' ? accidentsPane(pane, ctx) : attendancePane(pane, ctx);
 }
