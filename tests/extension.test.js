@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { hoMain, woosched } from '../scripts/build-extension.mjs';
 import { lastDue, nextDue } from '../extension/schedule.js';
 import { autoDays } from '../shared/childcontacts.js';
-import { autoStatusHtml } from '../admin/registerauto.js';
+import { autoStatusHtml, bindAuto } from '../admin/registerauto.js';
 
 const file = n => readFileSync(new URL(`../extension/${n}`, import.meta.url), 'utf8');
 const iso = t => new Date(t).toISOString();
@@ -42,4 +42,26 @@ test('automatic load: the next club day every time, then days with new children'
 test('Setup shows how the last automatic load went', () => {
   const h = autoStatusHtml({ next: Date.parse('2026-12-28T17:30:00Z'), last: { at: Date.parse('2026-12-28T05:32:00Z'), ok: false, text: '<Sign in>' } });
   assert.match(h, /17:30/); assert.match(h, /⚠️/); assert.match(h, /&lt;Sign in/);
+});
+
+test('Setup stops saying Loading now… by itself when the load finishes', async () => {
+  const was = { window: globalThis.window, location: globalThis.location }, w = new EventTarget();
+  const next = Date.parse('2026-12-28T11:30:00Z'); let status = { running: true, next };
+  w.postMessage = d => setTimeout(() => {   // stands in for the page and the extension's script on it
+    const e = new Event('message'); e.source = w; e.data = d.ffx === 'ask' ? { ffx: 'answer', id: d.id, m: status } : d; w.dispatchEvent(e);
+  }, 1);
+  Object.defineProperty(globalThis, 'window', { value: w, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'location', { value: { origin: 'x' }, configurable: true, writable: true });
+  const box = { isConnected: true, innerHTML: '', querySelector: () => ({}) }, pause = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    await bindAuto(box, { busy: 20, idle: 20 });
+    assert.match(box.innerHTML, /Loading now/);
+    status = { running: false, next, last: { at: next, ok: true, text: 'Club: nothing new' } }; await pause(500);
+    assert.doesNotMatch(box.innerHTML, /Loading now/); assert.match(box.innerHTML, /Club: nothing new/);
+    status = { running: true, next }; await pause(500);
+    assert.match(box.innerHTML, /Loading now/, 'a load that starts by itself shows too');
+  } finally {
+    box.isConnected = false; await pause(500);
+    for (const k of ['window', 'location']) Object.defineProperty(globalThis, k, { value: was[k], configurable: true, writable: true });
+  }
 });
