@@ -428,6 +428,14 @@ test('where the money went: each figure comes with the transactions that make it
   for (const x of all) assert.equal(Math.round(x.rows.reduce((a, r) => a + r.amount, 0) * -100), Math.round(x.spent * 100));
 });
 
+test('an amount set by hand stays when any file is loaded, until that payment is made again', () => {
+  const d = book(), read = (s, k) => readFile(s, k), gas = x => x.plans.find(p => p.name === 'Gas').amount;
+  d.accounts[0].tx.push({ date: '2030-01-10', text: 'GAS CO', amount: -40 }); d.plans[1].amount = -45; d.accounts[1].date = '2030-01-05';
+  assert.equal(gas(addFiles(d, 'c', [read('12/01/2030,SHOP,-5', 'bank')], -205, '2030-01-12')), -45);          // a card's file, whose last day was before the gas
+  assert.equal(gas(addFiles(d, 'b', [read('10/01/2030,GAS CO,-40\n11/01/2030,SHOP,-5', 'bank')], 955, '2030-01-12')), -45);   // the same payment again
+  assert.equal(gas(addFiles(d, 'b', [read('10/02/2030,GAS CO,-46', 'bank')], 954, '2030-02-11')), -46);        // the next one
+});
+
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
   const d = book(); d.start = '2030-01-01';
   Object.assign(d.accounts[0], { date: '2030-04-10', balance: 500, tx: [['2030-01-20', 100], ['2030-02-28', 40], ['2030-03-31', -30], ['2030-04-01', 10]].map(([date, amount]) => ({ date, text: 'X', amount })) });

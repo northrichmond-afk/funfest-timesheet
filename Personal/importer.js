@@ -118,7 +118,7 @@ export function addStatement(d, id, whole, today) {
   if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
   if (a.kind === 'bank') learnWords(d, n);
   if (s.date > before) { a.balance = s.close; a.date = s.date; delete a.typed; }
-  if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before); }   // only payments newer than any seen
+  if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before, d); }   // only payments newer than any seen
   return n;
 }
 /** A statement from its first day on: one that starts earlier loses those days, and opens with the balance after them. */
@@ -276,12 +276,14 @@ export function setBalances(d, balances, today) {
   for (const a of n.accounts) if (Number.isFinite(balances[a.id])) { a.balance = r2(balances[a.id]); a.date = today; a.typed = true; }
   return n;
 }
-/** Regular amounts follow the latest real payment; one changed by hand stays until a newer payment. */
-function followPayments(n, since) {
+/** Regular amounts follow the latest real payment; one changed by hand (or from an email) stays until a newer payment than was already
+ *  there, whichever account's file is loaded. was: the data before. */
+function followPayments(n, since, was) {
+  const old = { ...n, accounts: was.accounts };
   for (const p of n.plans) {
     if (p.every !== 'month' || p.fixed) continue;
     const m = paidBy(n, p).at(-1);
-    if (m && m.date >= since) p.amount = m.amount;
+    if (m && m.date >= since && m.date > (paidBy(old, p).at(-1)?.date || '')) p.amount = m.amount;
   }
 }
 
@@ -313,7 +315,7 @@ export function addFile(d, id, file, balance, today, statement = null, since = n
   a.balance = r2(balance); a.date = today;
   if (a.kind === 'card' && statement !== null) a.statement = { amount: r2(statement), date: lastCut(a, today) };
   if (a.kind === 'bank') learnWords(d, n);
-  followPayments(n, before);
+  followPayments(n, before, d);
   return n;
 }
 
