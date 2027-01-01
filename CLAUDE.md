@@ -9,6 +9,8 @@ Staff timesheet and club admin app for Vadivu Fun Fest Club Ltd (North Richmond 
 - **Security headers:** `_headers` (HSTS, nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy allowing location and camera for this site only, and an enforced Content-Security-Policy; if something stops loading, the browser console says which address the CSP is missing). The build command copies it into `_site`. When the page adds a new outside script or API, add its address to the CSP.
 - **Links in the code are relative** (invite, referee and staff-app links follow the address the page is on); never hard-code a site address.
 - **Database:** Supabase project `xruuvtnidllhgzplxkny` (Postgres, row-level security, pg_cron)
+- **Sign-in emails** (confirm account, reset password, security alerts) go out through **Resend** (Supabase › Authentication › Emails › SMTP Settings; sender `no-reply@mail.funfesthub.co.uk`, DNS records under `mail` in Cloudflare, a sending-only key kept in Supabase; 30 an hour, 100 a day on the free plan). Leaked-password protection is on.
+- **Every new SQL function** needs `set search_path = public` (again on each `create or replace`, which drops it), and a new trigger function `revoke execute … from public, anon, authenticated` (migration 103; check Supabase › Advisors › Security after a migration).
 - **Admin account:** northrichmond@funfestholidayclub.co.uk (Vadivu's admin). The platform owner is the super user (migration 081).
 
 ## Never commit
