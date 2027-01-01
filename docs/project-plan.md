@@ -23,7 +23,7 @@ Layout: `/app` (staff PWA), `/admin` (admin pages), `/shared` (API client, style
 - **Safety nets:** reminders for missing clock-outs, auto-close after expected end + grace, flagged for review.
 
 ## 2. Accounts and ownership
-All service accounts belong to **northrichmond@funfestholidayclub.co.uk**: GitHub `northrichmond-afk` (repo `funfest-timesheet`), Google Cloud (OAuth client), Supabase, and the first app admin.
+All service accounts belong to **northrichmond@funfestholidayclub.co.uk**: GitHub `northrichmond-afk` (repo `funfesthub`, called `funfest-timesheet` until 1 January 2027), Google Cloud (OAuth client), Supabase, and the first app admin.
 
 - Site: `https://northrichmond-afk.github.io/funfest-timesheet/` (staff `/app/`, admin `/admin/`).
 - **Public repo** (free Pages). The code holds no secrets: the Supabase public key is meant to be exposed and data is protected by database rules. GitHub Pro (about $4/month) would allow a private repo.
