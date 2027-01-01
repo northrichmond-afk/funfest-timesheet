@@ -14,6 +14,7 @@ import { tabAdmin, ensureConn, setClubsFromDb, CLUBS } from './invoice.js';
 import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { featureOn, TAB_FEATURE, TODAY_FEATURE } from '../shared/features.js';
+import { safetyPane, safetyCount } from './safety.js';
 import { loadStatusColour } from './statusbtn.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
@@ -362,7 +363,7 @@ function runTab(tab) {
 // ── Dashboard (was Today) ───────────────────────────────────
 
 // ── Dashboard (sub-tabs: Staff shifts, Register, Accident forms, Activities) ──
-const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
+const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['safety', 'Safety checks'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
 let todayTab = 'children';   // the Register opens first
 remember('todayTab', () => todayTab, v => { todayTab = v; });   // a refresh stays on the same sub-tab (shared/keep.js)
 function todayTabsHTML() {
@@ -370,6 +371,12 @@ function todayTabsHTML() {
 }
 function wireTodayTabs() {
   view.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { todayTab = b.dataset.tt; tabToday(); });
+  safetyBadge();
+}
+// Safety problems still to put right: the number on the Safety checks sub-tab
+function safetyBadge() {
+  const b = view.querySelector('[data-tt=safety]');
+  if (b) safetyCount(sb, curClub()).then(n => { if (b.isConnected) b.innerHTML = `Safety checks${n ? ` <span class="pill bad" title="${n} with something to put right">${n}</span>` : ''}`; }).catch(() => {});
 }
 async function tabToday() {
   if (superOrgs.length) await ensureTabOrg();
@@ -382,6 +389,11 @@ async function tabToday() {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();
     return sendChildrenPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), me: state.me });
+  }
+  if (todayTab === 'safety') {
+    view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
+    wireTodayTabs();
+    return safetyPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), clubLabel, me: state.me, changed: safetyBadge });
   }
   if (todayTab === 'activities') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
