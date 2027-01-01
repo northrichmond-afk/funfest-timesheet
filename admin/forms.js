@@ -25,6 +25,7 @@ export const ALL_FORMS = [
   ['Reference form', 'Each referee gets a private link to give a reference (or emails one, added with 📎 Add emailed reference); under 📋 Application & references.', 'Referees', ['Open Employees › Pending', ['staff', 'pending']]],
   ['Staff details', 'Personal details, emergency contacts, DBS and certificates: filled in by each member of staff in the staff app (My details); see and correct them under Details & files.', 'Staff', ['Open Employees › Active', ['staff', 'active']]],
   ['Attendance register', 'Children signed in and out with the parent’s signature (or by scanning the family’s QR code), with each child’s key person and follow-up calls for anyone not here. 🖨 Print register makes the blank paper backup, or the day as recorded for an inspector.', 'Staff and parents', ['Open Register', ['today', 'children']]],
+  ['Safety checks', 'Opening and closing checks, first aid box, fire drills and risk assessment reviews, with problems followed up until they’re put right. 🖨 Print for an inspector makes a PDF of any dates.', 'Staff on shift (staff app › Today) or an admin', ['Open Safety checks', ['today', 'safety']]],
   ['SEND details', 'Details from parents of children with special needs or allergies, kept with each child (Dashboard › Child details) and shown on their bookings.', 'Admins, from the parent’s reply', ['Open Child details', ['today', 'send']]],
 ];
 

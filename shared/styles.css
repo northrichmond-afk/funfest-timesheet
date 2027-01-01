@@ -181,3 +181,23 @@ table.contacts tr:has(+ tr.cont) > td:not([rowspan]) { border-bottom-color: tran
 table.contacts td input[type=checkbox] { margin: 0; }
 input.missing, select.missing, textarea.missing { border-color: var(--warn); background: var(--warn-bg); }
 .breakbox { margin-top: .8rem; display: grid; gap: .4rem; justify-items: center; }
+
+/* Safety checks (admin and staff app) */
+.safety-row { display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.safety-row > div { min-width: 0; overflow-wrap: anywhere; }
+.safety-row > button { flex: none; }
+.safety-bad { border-color: var(--bad); }
+.safety-form { min-width: min(560px, 100%); }
+.safety-q { padding-left: 1.4rem; margin: 0; }
+.safety-q li { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.safety-q li.todo { background: var(--warn-bg); }
+.safety-a { display: flex; gap: .4rem; margin-top: .4rem; }
+.safety-a label { flex: 1; margin: 0; cursor: pointer; }
+.safety-a input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.safety-a span { display: block; text-align: center; padding: .6rem .3rem; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; background: #fff; }
+.safety-a input:focus-visible + span { outline: 3px solid var(--purple); outline-offset: 1px; }
+.safety-a .yes input:checked + span { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+.safety-a .no input:checked + span { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+.safety-a .na input:checked + span { background: #e0e7ff; color: #3730a3; border-color: #3730a3; }
+.safety-edit { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .8rem; }
+h2 .pill { font-family: var(--font-body, 'Open Sans', sans-serif); vertical-align: middle; }

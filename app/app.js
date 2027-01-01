@@ -6,7 +6,7 @@ import { calcEntry, explainEntry, plannedHours, rulesFor, fmtHours, localDate, l
 import { esc, toast, setRoleTitle } from '../shared/ui.js';
 import { SUPPORT_EMAIL } from '../shared/config.js';
 import { loadOrg, org, breakRules } from '../shared/org.js';
-import { businessHas } from '../shared/features.js';
+import { businessHas, hasFeature } from '../shared/features.js';
 let clubFeatures = null;   // [{ slug, features }] of the business's clubs (null: not loaded, everything shows)
 import { canUse, canAdmin, ADMIN_AREAS } from '../shared/roles.js';
 import { setHelpContact } from '../shared/help.js';
@@ -15,6 +15,7 @@ import { renderForms } from './forms.js';
 import { renderApplication } from './apply.js';
 import { renderChildren } from './children.js';
 import { witnessForms, signWitness } from './witness.js';
+import { safetyCard } from './safety.js';
 import { witnessCard, witnessItem } from '../shared/accidents.js';
 import { staffNotifications, notificationsHTML } from '../shared/notifications.js';
 import { myRota } from '../shared/myrota.js';
@@ -247,7 +248,11 @@ async function renderToday() {
       ${queued.length ? `<div class="msg warn small">${queued.length} action(s) saved offline. They'll sync when you have signal.</div>` : ''}
       ${!sites?.length ? `<div class="msg warn small">No venues have been set up yet. Ask your manager.</div>` : ''}
       <div id="out"></div>
-    </div>`;
+    </div>
+    <div id="safety"></div>`;
+
+  // Safety checks of the club they're on shift at (migration 104)
+  if (open && !pendingOut && canUse(me, 'safety', org.details?.permissions) && (!clubFeatures || clubFeatures.some(c => hasFeature(c, 'safety')))) safetyCard(document.getElementById('safety'), me, dlg);
 
   if (sites?.length) showNearbyVenue(sites, planned);
 
