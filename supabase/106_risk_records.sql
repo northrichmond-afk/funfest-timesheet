@@ -38,12 +38,13 @@ create table if not exists risk_signatures (
   added_by text                            -- whose login it was signed on
 );
 create index if not exists risk_signatures_record on risk_signatures (record_id);
+alter table risk_records enable row level security;
+alter table risk_signatures enable row level security;
 
 do $$
 declare t text;
 begin
   foreach t in array array['risk_records', 'risk_signatures'] loop
-    execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists %I on %I', t || '_read', t);
     execute format('create policy %I on %I for select to authenticated using ((select is_admin()))', t || '_read', t);
     execute format('drop policy if exists %I on %I', t || '_org', t);
