@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, filedLate, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
+import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, doneFor, filedLate, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
 
 const sql = readFileSync(new URL('../supabase/105_risk_assessments.sql', import.meta.url), 'utf8');
 const names = [...sql.split('insert into activities (name) values')[1].split('on conflict')[0].matchAll(/\('((?:[^']|'')+)'\)/g)].map(m => m[1].replace(/''/g, "'"));
@@ -65,4 +65,12 @@ test('filled-in assessments as a PDF, and the staff app keeps the files for no s
   riskPdf(Doc, [{ activity: 'Archery', day: '2026-12-21', form_title: 'Archery - North', checks: [{ q: 'Area is safe', a: 'no', note: 'Wet' }], risks: [{ risk: 'Wind', level: 'M', action: 'Moved in' }], signatures: [{ name: 'Ann Example', signed_at: '2026-12-21T09:00:00Z', signature: 'data:image/png;base64,AA' }] }], { club: 'North', printed: 'now' });
   const all = texts.join('|'); for (const w of ['Archery: Monday', 'Problem: Wet', 'Medium: Wind', 'Signed: Ann Example']) assert.ok(all.includes(w), w);
   const sw = readFileSync(new URL('../app/sw.js', import.meta.url), 'utf8'); for (const f of ['./risk.js', '../shared/risk.js', '../shared/riskform.js']) assert.ok(sw.includes(`'${f}'`), f);
+});
+
+test('a day filed on a form that has since been changed still counts as filed', () => {
+  const rec = (form_id, x) => ({ id: form_id, activity_key: 'archery', form_id, form_title: 'Archery', done_at: '2026-12-21T09:00:00Z', ...x }), t = id => ({ key: 'archery', form: { id, title: 'Archery' } });
+  const one = [t('v2')]; assert.equal(doneFor([rec('v1')], one[0], one).id, 'v1'); assert.equal(doneFor([rec('v1', { voided_at: 'x' })], one[0], one), null);
+  assert.equal(doneFor([rec('v1'), rec('v2')], one[0], one).id, 'v2'); assert.equal(doneFor([rec(null)], one[0], one), null);
+  const two = [t('v2'), { key: 'archery', form: { id: 'x', title: 'Archery outdoors' } }]; assert.equal(doneFor([rec('v1')], two[0], two).id, 'v1'); assert.equal(doneFor([rec('v1')], two[1], two), null);
+  assert.equal(doneFor([rec('x')], two[0], two), null);
 });
