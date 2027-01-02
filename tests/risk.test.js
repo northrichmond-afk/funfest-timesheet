@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
+import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, filedLate, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
 
 const sql = readFileSync(new URL('../supabase/105_risk_assessments.sql', import.meta.url), 'utf8');
 const names = [...sql.split('insert into activities (name) values')[1].split('on conflict')[0].matchAll(/\('((?:[^']|'')+)'\)/g)].map(m => m[1].replace(/''/g, "'"));
@@ -46,7 +46,8 @@ test('review dates', () => {
 
 test('filled in on the day: what must be answered, who counts as done, and the search', () => {
   const yes = riskChecks(true).map(q => ({ q, a: 'yes', note: '' }));
-  assert.equal(riskChecks(false).length, riskChecks(true).length - 2);
+  assert.equal(riskChecks(false).length, riskChecks(true).length - 2); assert.equal(riskChecks(true, true).length, riskChecks(true).length);
+  assert.deepEqual([filedLate({ day: '2026-12-21', done_at: '2027-01-02T10:00:00Z' }), filedLate({ day: '2026-12-21', done_at: '2026-12-21T23:50:00Z' })], [true, false]);
   assert.equal(recordProblem({ checks: yes, risks: [] }, true), '');
   assert.match(recordProblem({ checks: yes, risks: [] }, false), /at least one risk/);
   assert.match(recordProblem({ checks: [{ q: 'x', a: 'no', note: '' }], risks: [] }, true), /problem/);
