@@ -1,14 +1,15 @@
 // Filling in and signing an activity's risk assessment on the day (Dashboard › Risk assessments and the staff app's
 // Today): the form to read, the checks, any other risks found today, and a signature. Saved through risk_save
 // (migrations 106 + 107) for today, or by an admin for a day that's over (shown as filed late); others running the activity
-// sign the same one (risk_sign). The form is shown with the assessor's name and the date in their places (riskstamp.js).
+// sign the same one (risk_sign). A standard form (riskdoc.js) is drawn on the page; for one kept as a file, the file is shown with the assessor's name and the date in their places (riskstamp.js).
 import { esc, toast } from './ui.js';
 import { signaturePad } from './signature.js';
 import { ANSWERS } from './safety.js';
 import { LEVELS, riskChecks, recordProblem, filedLate } from './risk.js';
+import { riskDocHTML, riskDocPdf, loadPdf } from './riskdoc.js';
 
 export const BUCKET = 'risk-forms';
-const isPdf = f => /\.pdf$/i.test(f.file_name), shows = f => /\.(pdf|png|jpe?g)$/i.test(f.file_name);
+const isPdf = f => !f.standard && /\.pdf$/i.test(f.file_name), shows = f => /\.(pdf|png|jpe?g)$/i.test(f.file_name);
 const offline = m => (/fetch|network/i.test(m || '') ? 'No signal: what you’ve written is still here. Try again when you have signal.' : m);
 const when = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
 const longDay = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -41,10 +42,29 @@ export async function openFilled(sb, f, info, made = null) {
   } catch (e) { w?.close(); toast(`Couldn’t open it: ${offline(e.message)}`, 6000); }
 }
 
+/** A standard form's content. */
+export async function formContent(sb, f) {
+  const { data, error } = await sb.rpc('risk_form_content', { p_id: f.id }).then(r => r, e => ({ error: e }));
+  if (error || !data) throw new Error(offline(error?.message || 'the form isn’t there any more'));
+  return data;
+}
+const printed = () => new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
+/** A standard form as a PDF (a jsPDF document). info: as riskDocPdf; content: when it's already here. */
+export async function standardPdf(sb, f, info, content = null) {
+  const [[JsPDF, logo], c] = await Promise.all([loadPdf(), content || formContent(sb, f)]);
+  return riskDocPdf(JsPDF, f, c, { printed: printed(), ...info }, logo);
+}
+/** Opens a standard form's PDF in a new tab (opened first, or the browser would block it). */
+export async function openStandard(sb, f, info, content = null) {
+  const w = window.open('', '_blank');
+  try { const url = URL.createObjectURL((await standardPdf(sb, f, info, content)).output('blob')); if (w) w.location.href = url; else location.href = url; }
+  catch (e) { w?.close(); toast(`Couldn’t make the PDF: ${e.message}`, 6000); }
+}
+
 const close = (dlg, cls) => dlg.addEventListener('close', () => { dlg.oncancel = null; dlg.classList.remove(cls); }, { once: true });
 const sigBox = '<canvas class="sigpad"></canvas><button type="button" data-clear class="small">Clear</button>';
 
-/** ctx = { sb, dlg, club, clubLabel, me: { name }, day, past: that day is over }; task = { key, name, form, other } (dayTasks) */
+/** ctx = { sb, dlg, club, clubLabel, me: { name }, heading: the title (clubTitle), day, past: that day is over }; task = { key, name, form, other } (dayTasks) */
 export function riskForm(ctx, task, done) {
   const { dlg, sb } = ctx, id = crypto.randomUUID(), f = task.form, past = !!ctx.past, qs = riskChecks(!!f, past), info = { name: ctx.me?.name || '', date: shortDay(ctx.day) };
   const made = f && isPdf(f) ? filledPdf(sb, f, info).then(b => URL.createObjectURL(new Blob([b], { type: 'application/pdf' }))) : null; made?.catch(() => {});
@@ -53,7 +73,7 @@ export function riskForm(ctx, task, done) {
     <label>What are you doing about it?<textarea name="action" rows="2" maxlength="500"></textarea></label><button type="button" class="small" data-del>✕ Remove</button></div>`;
   dlg.innerHTML = `<form class="stack safety-form" novalidate><h2>📝 ${esc(task.name)}</h2>
     <p class="small muted" style="margin:0">Risk assessment for ${past ? `<b>${esc(longDay(ctx.day))}</b>` : 'today'}, ${esc(ctx.clubLabel)}.</p>${past ? '<div class="msg warn small">That day is over, so this is marked as filed late, with the real date and time you sign it.</div>' : ''}
-    ${f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
+    ${f?.standard ? `${task.other ? '<div><span class="pill warn">Written for another club</span></div>' : ''}<div data-doc><p class="muted">Loading the form…</p></div><div><button type="button" class="small" data-read>🖨 Open as a PDF</button></div>` : f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
     <ol class="safety-q">${qs.map((q, i) => `<li data-q="${i}"><div>${esc(q)}</div><div class="safety-a" role="radiogroup" aria-label="${esc(q)}">${Object.entries(ANSWERS).map(([k, l]) => `<label class="${k}"><input type="radio" name="a${i}" value="${k}"><span>${l}</span></label>`).join('')}</div>
       <label class="small hidden" data-note="${i}">What’s the problem, and what have you done about it?<textarea name="n${i}" rows="2" maxlength="1000"></textarea></label></li>`).join('')}</ol>
     <div class="stack" data-risks><b>${f ? `Any other risks ${past ? 'that day' : 'today'}?` : 'Risks'}</b>${f ? '<span class="small muted">Only ones that aren’t on the form.</span>' : risk()}</div>
@@ -63,11 +83,15 @@ export function riskForm(ctx, task, done) {
     <div class="msgs"></div><div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-save>✔ Sign and file</button><button type="button" data-x>Cancel</button></div></form>`;
   const form = dlg.querySelector('form'), $ = s => form.querySelector(s); let touched = false;
   dlg.oncancel = ev => { if (touched) ev.preventDefault(); };   // Escape doesn't throw away what's been written
-  close(dlg, 'wide'); dlg.classList.add('wide');
+  const size = f?.standard ? 'xwide' : 'wide', about = { heading: ctx.heading, activity: task.daily ? '' : task.name, day: ctx.day, name: info.name }; let content = null;
+  close(dlg, size); dlg.classList.add(size);
   dlg.showModal(); dlg.scrollTop = 0;
   const pad = signaturePad($('canvas'));
   $('[data-clear]').onclick = () => pad.clear();
-  $('[data-read]')?.addEventListener('click', () => openFilled(sb, f, info, made));
+  $('[data-read]')?.addEventListener('click', () => (f.standard ? openStandard(sb, f, about, content) : openFilled(sb, f, info, made)));
+  const drawDoc = () => formContent(sb, f).then(c => { content = c; const box = $('[data-doc]'); if (box) box.innerHTML = riskDocHTML(f, c, about); })
+    .catch(e => { const box = $('[data-doc]'); if (!box) return; box.innerHTML = `<div class="msg bad">Couldn’t load the form: ${esc(e.message)} <button type="button" class="small">Try again</button></div>`; box.querySelector('button').onclick = drawDoc; });
+  if (f?.standard) drawDoc();
   // On a computer the form shows here too; phones show only a PDF's first page in a box, so they open it
   if ($('[data-view]') && window.matchMedia('(min-width: 900px) and (pointer: fine)').matches) made.then(url => {
     const box = $('[data-view]'); if (!box) return;
@@ -89,6 +113,7 @@ export function riskForm(ctx, task, done) {
       checks.forEach((x, i) => $(`[data-q="${i}"]`).classList.toggle('todo', !x.a || (x.a === 'no' && !x.note)));
       $('.todo')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return bad(why);
     }
+    if (f?.standard && !content) return bad('The form hasn’t loaded yet, so it can’t be signed.');
     if (pad.isEmpty()) return bad('Please sign in the box.');
     const b = $('[data-save]'); b.disabled = true;
     const { error } = await sb.rpc('risk_save', { p_id: id, p_club: ctx.club, p_activity: task.name, p_key: task.key, p_form: f?.id || null, p_checks: checks, p_risks: risks, p_notes: fd.get('notes') || null, p_signature: pad.toDataURL(), ...(past ? { p_day: ctx.day } : {}) }).then(r => r, e => ({ error: e }));

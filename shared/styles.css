@@ -205,3 +205,17 @@ h2 .pill { font-family: var(--font-body, 'Open Sans', sans-serif); vertical-alig
 button.link { background: none; border: 0; padding: .2rem 0; color: var(--brand, #7c4b9e); text-decoration: underline; text-align: left; font-weight: 600; min-height: 0; }
 .risk-item { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; }
 .risk-view iframe { width: 100%; height: 60vh; border: 1px solid var(--line); border-radius: 8px; }
+.risk-doc { border: 1px solid var(--line); border-radius: 8px; padding: .9rem; background: #fff; overflow-wrap: anywhere; }
+.risk-doc header { display: flex; gap: .8rem; align-items: center; } .risk-doc header img { width: 64px; flex: none; }
+.risk-doc h3 { margin: 0; color: var(--purple); font-size: 1.15rem; } .risk-doc header p { margin: .1rem 0 0; }
+.risk-doc dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: .8rem 0; border: 1px solid var(--line); border-radius: 6px; }
+.risk-doc dl div { padding: .4rem .6rem; } .risk-doc dt { font-size: .75rem; color: var(--muted, #6b6870); } .risk-doc dd { margin: 0; font-weight: 600; }
+.risk-doc table { width: 100%; border-collapse: collapse; font-size: .85rem; table-layout: fixed; }
+.risk-doc th { background: #f3f0f7; text-align: left; font-size: .75rem; text-transform: none; letter-spacing: 0; } .risk-doc th, .risk-doc td { border: 1px solid var(--line); padding: .4rem; vertical-align: top; white-space: normal; }
+.risk-doc th:nth-child(1) { width: 15%; } .risk-doc th:nth-child(4) { width: 28%; } .risk-doc th:nth-child(n+5) { width: 10%; } .risk-doc td:first-child { font-weight: 600; } .risk-doc td .pill { white-space: normal; }
+.risk-doc h4 { margin: .9rem 0 .2rem; } .risk-doc ul { margin: 0; padding-left: 1.2rem; font-size: .9rem; }
+@media (max-width: 760px) {
+  .risk-doc table, .risk-doc tbody, .risk-doc tr, .risk-doc td { display: block; width: auto; } .risk-doc thead { display: none; }
+  .risk-doc tr { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin-bottom: .6rem; } .risk-doc td { border: 0; padding: .2rem 0; }
+  .risk-doc td:not(:first-child)::before { content: attr(data-l); display: block; font-size: .72rem; color: #6b6870; } .risk-doc td:first-child { font-size: 1rem; } .risk-doc td.none { display: none; }
+}
