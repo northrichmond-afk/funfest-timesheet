@@ -7,8 +7,8 @@ import { org } from '../shared/org.js';
 import { liveLines } from '../shared/bookings.js';
 import { clubsLoaded } from '../shared/clubs.js';
 import { allRows } from '../shared/allrows.js';
-import { uniqueActivities, dayRisks, everyDayForms, formsFor, reviewState, readActivities, readFileName, formProblem, dayTasks, filedFor, searchRecords, riskPdf } from '../shared/risk.js';
-import { BUCKET, riskForm, riskSign, riskViewHTML, openForm } from '../shared/riskform.js';
+import { uniqueActivities, dayRisks, everyDayForms, formsFor, reviewState, readActivities, readFileName, formProblem, dayTasks, filedFor, filedLate, searchRecords, riskPdf } from '../shared/risk.js';
+import { BUCKET, riskForm, riskSign, riskViewHTML, openForm, openFilled, filledPdf, stampInfo } from '../shared/riskform.js';
 import { CLUBS, loadJsPDF } from './invoice.js';
 
 const ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png';
@@ -53,8 +53,8 @@ export async function riskPane(box, ctx) {
   // One form of the day's list: today it opens to fill in and sign; once filed, what was filed
   const task = t => { const i = tasks.indexOf(t), r = filedFor(filed, t.key, t.form?.id), f = t.form;
     return `<div class="risk-form">${f ? `<button type="button" class="link" data-task="${i}">📄 ${esc(f.title)}</button> ${review(f, today)}${t.other ? ` <span class="pill warn">Written for ${esc(clubsOf(f))}</span>` : ''}` : `<span class="pill bad">No form</span> <button type="button" class="small" data-add="${esc(t.name)}">➕ Add form</button>`}
-      <div class="small">${r ? `<span class="pill ${r.problems ? 'warn' : 'ok'}">✔ Filed ${esc(at(r.done_at))}</span> ${esc(r.signers.join(', '))} <button type="button" class="link" data-rec="${r.id}">View</button>${day === today ? ` <button type="button" class="small" data-sign="${r.id}">✍ Add signature</button>` : ''}`
-        : day === today ? `<button type="button" class="${t.daily ? 'small' : 'small primary'}" data-task="${i}">📝 Fill in and sign</button>` : day < today && day >= first && !t.daily ? '<span class="pill bad">Not filed</span>' : ''}</div></div>`; };
+      <div class="small">${r ? `<span class="pill ${r.problems ? 'warn' : 'ok'}">✔ Filed ${filedLate(r) ? `late, ${esc(long(r.done_at.slice(0, 10)))}` : esc(at(r.done_at))}</span> ${esc(r.signers.join(', '))} <button type="button" class="link" data-rec="${r.id}">View</button> <button type="button" class="small" data-sign="${r.id}">✍ Add signature</button>`
+        : day <= today ? `${day < today && day >= first && !t.daily ? '<span class="pill bad">Not filed</span> ' : ''}<button type="button" class="small ${day === today && !t.daily ? 'primary' : ''}" data-task="${i}">📝 Fill in and sign</button>` : ''}</div></div>`; };
   const formRow = (f, other) => `<div class="risk-form"><button type="button" class="link" data-open="${f.id}">📄 ${esc(f.title)}</button> ${review(f, today)}${other ? ` <span class="pill warn">Written for ${esc(clubsOf(f))}</span>` : ''}</div>`;
   box.innerHTML = `
     <div class="card"><div class="toolbar">
@@ -90,7 +90,7 @@ export async function riskPane(box, ctx) {
   let recs = [], shown = [];
   const drawRecs = () => { shown = searchRecords(recs, look); if (!$('#rkRecs')) return; $('#rkCount').textContent = `${shown.length}${recs.length >= 1000 ? ' (the newest 1000: pick fewer days)' : ''}`;
     $('#rkRecs').innerHTML = shown.map(r => `<tr><td>${esc(fmt(r.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</td><td><button type="button" class="link" data-rec="${r.id}">${esc(r.activity)}</button></td><td class="small">${r.form_title ? esc(r.form_title) : '<span class="muted">No form</span>'}</td><td class="small">${esc(r.signers.join(', '))}</td>
-      <td>${r.voided_at ? '<span class="pill warn">Mistake</span>' : ''}${r.problems ? `<span class="pill bad">${r.problems} problem${r.problems === 1 ? '' : 's'}</span>` : ''}${r.risks?.length ? ` <span class="pill info">${r.risks.length} other risk${r.risks.length === 1 ? '' : 's'}</span>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${recs.length ? 'Nothing found.' : 'None filed between these dates.'}</td></tr>`; };
+      <td>${r.voided_at ? '<span class="pill warn">Mistake</span> ' : ''}${filedLate(r) ? '<span class="pill warn">Filed late</span> ' : ''}${r.problems ? `<span class="pill bad">${r.problems} problem${r.problems === 1 ? '' : 's'}</span>` : ''}${r.risks?.length ? ` <span class="pill info">${r.risks.length} other risk${r.risks.length === 1 ? '' : 's'}</span>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${recs.length ? 'Nothing found.' : 'None filed between these dates.'}</td></tr>`; };
   const loadRecs = async () => { const { data, error } = await sb.from('risk_records').select(COLS).eq('club', club).gte('day', from).lte('day', to).order('day', { ascending: false }).order('done_at', { ascending: false }).limit(1000);
     if (error) { if ($('#rkRecs')) $('#rkRecs').innerHTML = `<tr><td colspan="5" class="bad">${esc(error.message)}</td></tr>`; return; } recs = flat(data); drawRecs(); };
   loadRecs();
@@ -105,10 +105,10 @@ export async function riskPane(box, ctx) {
   $('#rkFiles').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addForms(c, files); };
   box.onclick = e => {
     const b = e.target.closest('[data-open],[data-edit],[data-add],[data-task],[data-rec],[data-sign]'); if (!b) return;
-    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), me: ctx.me };
+    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), me: ctx.me, day, past: day < today };
     if (b.dataset.sign) return riskSign(fc, rec, ctx.staff, again);
     if (b.dataset.rec) return viewRecord(ctx, rec, again);
-    if (b.dataset.task) { const t = tasks[+b.dataset.task]; return day === today && !filedFor(filed, t.key, t.form?.id) ? riskForm(fc, t, again) : openForm(sb, t.form); }
+    if (b.dataset.task) { const t = tasks[+b.dataset.task]; const r = filedFor(filed, t.key, t.form?.id); return r ? viewRecord(ctx, r, again) : day <= today ? riskForm(fc, t, again) : openForm(sb, t.form); }
     const f = forms.find(x => x.id === (b.dataset.open || b.dataset.edit));
     if (b.dataset.add) pick(x => addForms(c, x, b.dataset.add)); else if (b.dataset.open) openForm(sb, f); else editForm(c, f);
   };
@@ -134,8 +134,8 @@ async function print(ctx, b, records, range) {
     if (one?.form_id) {
       const { data: f } = await sb.from('risk_forms').select('path').eq('id', one.form_id).maybeSingle();
       if (/\.pdf$/.test(f?.path || '')) {
-        const { data: file, error } = await sb.storage.from(BUCKET).download(f.path); if (error) throw new Error(error.message);
-        const { PDFDocument } = await import('../shared/vendor/pdf-lib.esm.min.js'), out = await PDFDocument.load(bytes), form = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+        const filled = await filledPdf(sb, f, stampInfo(one, sig.get(one.id)?.[0]?.signature));
+        const { PDFDocument } = await import('../shared/vendor/pdf-lib.esm.min.js'), out = await PDFDocument.load(bytes), form = await PDFDocument.load(filled, { ignoreEncryption: true });
         for (const p of await out.copyPages(form, form.getPageIndices())) out.addPage(p);
         bytes = await out.save();
       }
@@ -147,7 +147,7 @@ async function print(ctx, b, records, range) {
 }
 
 async function viewRecord(ctx, r, again) {
-  const { dlg, sb } = ctx;
+  const { dlg, sb } = ctx; let first;   // the signature of who filled it in, for the form
   dlg.innerHTML = `<div class="stack" style="min-width:min(560px,100%)">${riskViewHTML(r)}<div><b>Signed by</b><div id="rkSigs" class="small muted">${esc(r.signers.join(', '))}</div></div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="primary" data-x>Close</button><button type="button" data-pdf>🖨 PDF with the form</button>${r.form_id ? '<button type="button" data-form>📄 Open the form</button>' : ''}${r.voided_at ? '' : '<button type="button" data-void>Saved by mistake…</button>'}</div>
     <form class="stack hidden" data-why><label>It stays on record, marked as a mistake. Why?<textarea name="t" rows="2" maxlength="500"></textarea></label><div><button class="danger">Mark as a mistake</button></div><div class="small bad" data-err></div></form></div>`;
@@ -155,11 +155,12 @@ async function viewRecord(ctx, r, again) {
   const $ = s => dlg.querySelector(s);
   $('[data-x]').onclick = () => dlg.close(); $('[data-pdf]').onclick = e => print(ctx, e.target, [r], long(r.day));
   // The version it was filled in from, also when there's a newer one now
-  $('[data-form]')?.addEventListener('click', async () => { const { data } = await sb.from('risk_forms').select('path,file_name').eq('id', r.form_id).maybeSingle(); if (data) openForm(sb, data); else toast('The form isn’t there any more'); });
+  const file = r.form_id ? sb.from('risk_forms').select('path,file_name').eq('id', r.form_id).maybeSingle().then(x => x) : null;
+  $('[data-form]')?.addEventListener('click', async () => { const { data } = await file; if (data) openFilled(sb, data, stampInfo(r, first)); else toast('The form isn’t there any more'); });
   $('[data-void]')?.addEventListener('click', () => { $('[data-why]').classList.remove('hidden'); $('[name=t]').focus(); });
   $('[data-why]').onsubmit = async e => { e.preventDefault(); const { error } = await sb.rpc('risk_void', { p_id: r.id, p_reason: $('[name=t]').value }); if (error) { $('[data-err]').textContent = error.message; return; } dlg.close(); toast('Marked as a mistake'); again(); };
-  const sig = await signatures(sb, [r.id]).catch(() => null), box = $('#rkSigs');
-  if (box && sig) { box.classList.remove('muted'); box.innerHTML = (sig.get(r.id) || []).map(s => `<div style="margin:.4rem 0">${esc(s.name)}, ${esc(at(s.signed_at))}${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.signature) ? `<br><img alt="Signature of ${esc(s.name)}" src="${s.signature}" style="max-width:200px;border:1px solid var(--line);border-radius:8px">` : ''}</div>`).join(''); }
+  const sig = await signatures(sb, [r.id]).catch(() => null), box = $('#rkSigs'); first = sig?.get(r.id)?.[0]?.signature;
+  if (box && sig) { box.classList.remove('muted'); box.innerHTML = (sig.get(r.id) || []).map(s => `<div style="margin:.4rem 0">${esc(s.name)}, ${esc(new Date(s.signed_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }))}${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.signature) ? `<br><img alt="Signature of ${esc(s.name)}" src="${s.signature}" style="max-width:200px;border:1px solid var(--line);border-radius:8px">` : ''}</div>`).join(''); }
 }
 function pick(done) { const i = Object.assign(document.createElement('input'), { type: 'file', accept: ACCEPT }); i.onchange = () => i.files.length && done([...i.files]); i.click(); }
 

@@ -71,12 +71,18 @@ export const formProblem = f => (!String(f.title || '').trim() ? 'Give it a name
 
 export const SITE_KEY = 'site';   // activity_key of a form shown every day
 export const LEVELS = { L: 'Low', M: 'Medium', H: 'High' };
-/** What's confirmed each time; worded so that Yes means all is well. The first two are about the form itself. */
-export const riskChecks = hasForm => [
+/** What's confirmed each time; worded so that Yes means all is well. The first two are about the form itself. past: the day is over. */
+export const riskChecks = (hasForm, past = false) => (past ? [
+  ...(hasForm ? ['I have read this risk assessment', 'Everything it says to do to reduce the risks was in place'] : []),
+  'The area was checked and safe to use', 'The equipment and materials were checked and safe to use',
+  'Everyone running it knew the risks and what to do', 'Children’s medical, allergy and SEND needs were thought about',
+] : [
   ...(hasForm ? ['I have read this risk assessment today', 'Everything it says to do to reduce the risks is in place'] : []),
   'The area has been checked and is safe to use', 'The equipment and materials have been checked and are safe to use',
   'Everyone running it knows the risks and what to do', 'Children’s medical, allergy and SEND needs have been thought about',
-];
+]);
+/** Filled in after its day was over? */
+export const filedLate = r => new Date(r.done_at).toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) > r.day;
 /** What stops it being saved ('' = fine), the same rules as risk_save. */
 export function recordProblem({ checks, risks }, hasForm) {
   if (checks.some(c => !c.a)) return 'Please answer every question.';
@@ -116,6 +122,7 @@ export function riskPdf(JsPDF, records, info) {
     room(30); doc.setFillColor(243, 240, 247); doc.rect(L, y - 4.5, R - L, 7, 'F');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...ink); doc.text(T(`${r.activity}: ${longDay(r.day)}`), L + 1.5, y); y += 7;
     para(r.form_title ? `Form: ${r.form_title}` : 'No form: the risks were written down on the day', { colour: grey });
+    if (filedLate(r)) para(`Filed late: filled in on ${when(r.done_at)}`, { bold: true });
     if (r.voided_at) para(`Saved by mistake: ${r.void_reason} (${r.voided_by || ''}, ${when(r.voided_at)}). Doesn't count.`, { colour: red });
     for (const c of r.checks || []) {
       room(5); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...(c.a === 'no' ? red : ink)); doc.text({ yes: 'Yes', no: 'Problem', na: 'N/A' }[c.a] || '', L, y);

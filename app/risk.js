@@ -2,9 +2,9 @@
 // sign. Same roles as the safety checks (Setup › Roles and permissions); the database checks too.
 import { sb } from '../shared/supabase.js';
 import { esc } from '../shared/ui.js';
-import { localTime } from '../shared/hours.js';
+import { localDate, localTime } from '../shared/hours.js';
 import { dayRisks, everyDayForms, dayTasks, filedFor } from '../shared/risk.js';
-import { riskForm, riskSign, openForm } from '../shared/riskform.js';
+import { riskForm, riskSign, openFilled, stampInfo } from '../shared/riskform.js';
 
 export async function riskCard(box, me, dlg) {
   const { data, error } = await sb.rpc('staff_risk').then(r => r, e => ({ error: e }));
@@ -17,9 +17,9 @@ export async function riskCard(box, me, dlg) {
         ${t.done ? `<div class="small">✔ ${esc(localTime(t.done.done_at))}: ${esc((t.done.signers || [t.done.staff_name]).join(', '))}${t.form ? ` <button type="button" class="link small" data-read="${ci}.${i}">Read it</button>` : ''}</div>` : ''}</div>
         <button type="button" class="${t.done || t.daily ? 'small' : 'primary'}" data-go="${ci}.${i}" ${t.done?.signers?.includes(me.name) ? 'disabled' : ''}>${t.done ? (t.done.signers?.includes(me.name) ? 'Signed' : '✍ Sign too') : 'Fill in'}</button></div>`).join('')}</div>`; }).join('');
   const at = v => { const [c, i] = v.split('.'); return [clubs[c], clubs[c].tasks[i]]; };
-  box.querySelectorAll('[data-read]').forEach(b => { b.onclick = () => openForm(sb, at(b.dataset.read)[1].form); });
+  box.querySelectorAll('[data-read]').forEach(b => { b.onclick = () => { const t = at(b.dataset.read)[1]; openFilled(sb, t.form, stampInfo({ ...t.done, day: localDate(new Date()) })); }; });
   box.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => {
-    const [c, t] = at(b.dataset.go), ctx = { sb, dlg, club: c.club, clubLabel: c.label, me };
+    const [c, t] = at(b.dataset.go), ctx = { sb, dlg, club: c.club, clubLabel: c.label, me, day: localDate(new Date()) };
     if (t.done) riskSign(ctx, { ...t.done, activity: t.name }, [me.name], again); else riskForm(ctx, t, again);
   }; });
 }
