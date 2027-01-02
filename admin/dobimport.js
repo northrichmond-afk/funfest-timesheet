@@ -128,15 +128,17 @@ export function listenForDobs(onDone, { auto = false, again: rereadLast = false 
   ping();
 }
 
+/** When head office's registers last brought something new (null: never). */
+export const registersLast = () => sb.from('child_contacts').select('read_at').not('read_at', 'is', null).order('read_at', { ascending: false }).limit(1).then(r => r.data?.[0]?.read_at || null);
 /** Setup › Connections › Registers: the row's text, when it was last read, its buttons, and how the last load went (under it). */
 export async function registersRow() {
-  const [{ count }, { count: cc }, { data: last }] = await Promise.all([
+  const [{ count }, { count: cc }, last] = await Promise.all([
     sb.from('child_details').select('*', { count: 'exact', head: true }).eq('updated_by', HO_BY),
     sb.from('child_contacts').select('id', { count: 'exact', head: true }).not('read_at', 'is', null),
-    sb.from('child_contacts').select('read_at').not('read_at', 'is', null).order('read_at', { ascending: false }).limit(1),
+    registersLast(),
   ]);
   return {
-    last: last?.[0]?.read_at || null,
+    last,
     text: `${cc || 0} children's contacts and collection passwords, ${count || 0} dates of birth and notes.`,
     buttons: `<a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open Registers</a>
       <button type="button" id="hoAutoRun" hidden>Load now</button>`,

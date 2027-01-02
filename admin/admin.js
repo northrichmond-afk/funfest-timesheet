@@ -357,7 +357,7 @@ function runTab(tab) {
   ({ today: tabToday, rota: () => { todayTab = 'rota'; go('today'); }, entries: tabEntries, requests: tabRequests, reports: tabReports,
      staff: tabStaff, forms: () => tabForms({ view, dlg, me: state.me, staff: state.staff, staffName, open: (t, sub) => { if (t === 'today') todayTab = sub; if (t === 'staff') staffGroup = sub; go(t); } }), sites: tabSetupPage, franchisees: () => tabFranchisees({ sb, view, dlg }), settings: tabSetupPage, invoices: () => tabAdmin(view, dlg), pnl: () => import('./pnl.js').then(m => m.tabPnl({ sb, view, club: curClub(), clubLabel, sites: state.sites, allSites: state.allSites, staff: state.allStaff, rules: payRules() })), payroll: () => import('./payroll.js').then(m => m.tabPayroll({ sb, view, dlg, clubLabel, sites: state.allSites, holidayRate: holidayPayRate(), business: org.name || brand(),
        paidMins: e => calcEntry(e, e.planned_shifts, payRulesOf(e.staff_id)).paidMins, range: rangeTs, openPerson: (id, after) => staffHub(state.allStaff.find(s => s.id === id), 'pay', after) })),
-     payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view, email: state.me.email, limited: state.limited }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
+     payments: () => tabPayments({ view, dlg, me: state.me }), status: () => tabStatus({ view, email: state.me.email, limited: state.limited, club: CLUBS[curClub()]?.base, feat }), history: () => tabHistory({ sb, view, club: curClub(), clubLabel, staffName, siteName, clubSiteIds }), admin: () => go('invoices') }[tab] || tabToday)();
 }
 
 // ── Dashboard (was Today) ───────────────────────────────────

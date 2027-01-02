@@ -1,6 +1,6 @@
 // The Chrome extension "Fun Fest Hub Sync" (extension/) as seen by the admin pages: telling it when the orders are loaded (it
 // reads head office's registers half an hour later and PonchoPay 5 minutes after that), and the status and Load now
-// button on Setup › Connections › Registers ('ho') and PonchoPay ('pp').
+// button on the Status page and Setup › Connections, for Registers ('ho') and PonchoPay ('pp').
 // Talks only through window messages that the extension's own script on this page passes on; without it nothing shows.
 import { esc, toast } from '../shared/ui.js';
 import { DEFAULT_SCHEDULE } from '../shared/woosched.js';
@@ -34,8 +34,9 @@ const note = html => `<div class="msg info small" style="margin:.6rem 0">${html}
 const WHAT = { ho: 'the registers', pp: 'PonchoPay' };
 /** Draws the status and shows the Load now button (btn), and keeps both up to date while they're on the page: every few
  *  seconds during a load, else every half minute. at: the row's Last updated cell (data-at: the time it
- *  shows, from the database): shows the last good load when that's later, also one that found nothing new. */
-export async function bindAuto(box, btn, { job = 'ho', at = null, busy = 3000, idle = 30000 } = {}) {
+ *  shows, from the database): shows the last good load when that's later, also one that found nothing new.
+ *  seen(status): told each time the extension answers (the Status page's green / red). */
+export async function bindAuto(box, btn, { job = 'ho', at = null, seen = null, busy = 3000, idle = 30000 } = {}) {
   if (!box || !btn) return;
   let shown = '', timer = null, first = true;
   const put = html => { if (html !== shown) box.innerHTML = shown = html; };
@@ -49,7 +50,7 @@ export async function bindAuto(box, btn, { job = 'ho', at = null, busy = 3000, i
     const on = s && s.on !== false, now = s && (s.running || s.waiting);
     timer = setTimeout(draw, now || (s && !on) ? busy : idle);
     if (!s) return;
-    btn.hidden = !on; btn.disabled = !!now;
+    btn.hidden = !on; btn.disabled = !!now; seen?.(on ? s : null);
     put(on ? autoStatusHtml(s, job) : '');
     if (at && s.last?.ok && s.last.at > (Date.parse(at.dataset.at) || 0)) { at.dataset.at = new Date(s.last.at).toISOString(); at.textContent = short(s.last.at); at.classList.remove('bad'); }
   }

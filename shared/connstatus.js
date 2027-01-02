@@ -26,9 +26,9 @@ export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = nu
   const pp = {
     ok: synced <= 2 || (heard <= 2 && synced <= 7),
     detail: [
-      !settings.pp_synced_at ? 'Never synced.' : synced <= 2 ? 'Synced in the last 2 days.'
-        : synced <= 7 && heard <= 2 ? 'Payments arriving from PonchoPay; run the sync bookmark this week for payouts.'
-          : 'Not synced for over 2 days: run the PonchoPay Sync bookmark on PonchoPay.',
+      !settings.pp_synced_at ? 'Never loaded.' : synced <= 2 ? 'Loaded in the last 2 days.'
+        : synced <= 7 && heard <= 2 ? 'Payments arriving from PonchoPay; press Load now this week for payouts.'
+          : 'Not loaded for over 2 days: press Load now.',
       lastEventAt ? `Last message from PonchoPay: ${when(lastEventAt)}.` : '',
     ].filter(Boolean).join(' '),
     last: settings.pp_synced_at,
@@ -42,3 +42,11 @@ export function judge({ clubs = [], tests = {}, settings = {}, lastBankDate = nu
   return { wp, pp, bank };
 }
 
+
+/** Registers and PonchoPay on the Status page, from the Chrome extension's answer (s: { running, waiting, last: { at, ok } })
+ *  when this browser has it, else from base (true / false, or null = can't tell). → 'busy' | 'ok' | 'bad' | '' */
+export function loadState(s, base = null, now = Date.now()) {
+  if (s?.running || s?.waiting) return 'busy';
+  if (s?.last) return s.last.ok && (now - s.last.at) / DAY <= 2 ? 'ok' : 'bad';
+  return base === null ? '' : base ? 'ok' : 'bad';
+}
