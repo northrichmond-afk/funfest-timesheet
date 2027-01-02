@@ -10,7 +10,7 @@ export const FEATURES = [
   ['rota', 'Rota', 'Dashboard › Rota, and My rota in the staff app', 'club', true],
   ['children', 'Children register', 'Register, QR check-in, the staff app Children tab, comments, medicine, SEND', 'club', true],
   ['accidents', 'Accident forms', 'Dashboard › Accident forms, body map, signing at collection', 'club', true],
-  ['safety', 'Safety checks', 'Dashboard › Safety checks, and the checks on the staff app’s Today: opening, closing, first aid box, fire drills', 'club', true],
+  ['safety', 'Safety checks and risk assessments', 'Dashboard › Safety checks and Risk assessments, and the checks on the staff app’s Today: opening, closing, first aid box, fire drills', 'club', true],
   ['activities', 'Activities', 'Dashboard › Activities (children booked per activity)', 'club', true],
   ['parent_emails', 'Parent emails', 'Important Information / automatic welcome emails with the check-in QR code', 'club', true],
   ['onboarding', 'Staff onboarding', 'Applications, references, DBS, suitability declarations, recruitment emails (whole business)', 'business', true],
@@ -36,4 +36,4 @@ export function featureOn(key, club, clubs = []) {
 /** Admin pages and the feature each needs (pages not listed are always there). */
 export const TAB_FEATURE = { entries: 'timesheets', requests: 'timesheets', reports: 'timesheets', invoices: 'invoices', payments: 'payments', pnl: 'pnl', payroll: 'payroll' };
 /** Dashboard sub-tabs and the feature each needs. */
-export const TODAY_FEATURE = { shifts: 'timesheets', rota: 'rota', children: 'children', accidents: 'accidents', safety: 'safety', activities: 'activities', send: 'children' };
+export const TODAY_FEATURE = { shifts: 'timesheets', rota: 'rota', children: 'children', accidents: 'accidents', safety: 'safety', risk: 'safety', activities: 'activities', send: 'children' };

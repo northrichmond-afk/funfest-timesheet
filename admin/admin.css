@@ -191,3 +191,12 @@ ul.rates button { padding: .05rem .45rem; margin-left: .3rem; }
 .chase ul { margin: .4rem 0 0; padding-left: 1.1rem; }
 .chase li { margin: .3rem 0; }
 .site-link { white-space: nowrap; }
+/* Dashboard › Risk assessments */
+.risk-row { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: .3rem 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.risk-form { padding: .15rem 0; } .risk-form .pill { white-space: nowrap; }
+button.link { background: none; border: 0; padding: .2rem 0; color: var(--brand, #7c4b9e); text-decoration: underline; text-align: left; font-weight: 600; min-height: 0; }
+.risk-item { border: 1px solid var(--line); border-radius: 8px; padding: .8rem; }
+.risk-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; margin-top: .5rem; }
+.risk-fields .ticks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 600px) { .risk-row { grid-template-columns: 1fr; } }

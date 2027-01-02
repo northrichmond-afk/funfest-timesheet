@@ -15,6 +15,7 @@ import { loadClubs, clubsLoaded } from '../shared/clubs.js';
 import { tabClubs, tabFranchisees } from './clubs.js';
 import { featureOn, TAB_FEATURE, TODAY_FEATURE } from '../shared/features.js';
 import { safetyPane, safetyCount } from './safety.js';
+import { riskPane } from './risk.js';
 import { loadStatusColour } from './statusbtn.js';
 import { tabSetup } from './setup.js';
 import { setHelpContact } from '../shared/help.js';
@@ -363,7 +364,7 @@ function runTab(tab) {
 // ── Dashboard (was Today) ───────────────────────────────────
 
 // ── Dashboard (sub-tabs: Staff shifts, Register, Accident forms, Activities) ──
-const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['safety', 'Safety checks'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
+const TODAY_TABS = [['children', 'Register'], ['shifts', 'Staff shifts'], ['accidents', 'Accident forms'], ['safety', 'Safety checks'], ['risk', 'Risk assessments'], ['rota', 'Rota'], ['activities', 'Activities'], ['send', 'Child details']];
 let todayTab = 'children';   // the Register opens first
 remember('todayTab', () => todayTab, v => { todayTab = v; });   // a refresh stays on the same sub-tab (shared/keep.js)
 function todayTabsHTML() {
@@ -394,6 +395,11 @@ async function tabToday() {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();
     return safetyPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), clubLabel, me: state.me, changed: safetyBadge });
+  }
+  if (todayTab === 'risk') {
+    view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
+    wireTodayTabs();
+    return riskPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), clubLabel, me: state.me, nextDay: nextBookingDay });
   }
   if (todayTab === 'activities') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
