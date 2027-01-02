@@ -3,10 +3,12 @@
 import { sb } from '../shared/supabase.js';
 import { SUPABASE_URL } from '../shared/config.js';
 import { esc, toast } from '../shared/ui.js';
-import { org } from '../shared/org.js';
-import { connectionCard, bindConnectionCard } from './invoice.js';
+import { org, defaultClub } from '../shared/org.js';
+import { CLUBS, connectionCard, bindConnectionCard } from './invoice.js';
 import { dataSourcesHtml, bindDataSources } from './payments.js';
 import { registersRow, bindRegisters } from './dobimport.js';
+import { syncRow, bindSync } from './registerauto.js';
+import { bindConnHelp } from './connhelp.js';
 import { EVERY_HOURS, DEFAULT_SCHEDULE, scheduleText } from '../shared/woosched.js';
 
 // When orders are loaded from the website (recon_settings, migration 055)
@@ -64,14 +66,14 @@ export async function connectionsHtml() {
             : '<p class="small muted">None yet.</p>'}</div>
       </div>
     </details>`;
-  return dataSourcesHtml({ wordpress: connectionCard(scheduleForm(rs)), ponchopay: ppKey, registers })
+  return dataSourcesHtml({ wordpress: connectionCard(scheduleForm(rs)), ponchopay: ppKey, registers, sync: syncRow() })
     .catch(e => `<div class="card msg warn">Data sources: ${esc(e.message)}</div>`);
 }
 
 export function bindConnections(root, redraw) {
   if (root.querySelector('#dataSources')) bindDataSources(redraw);
   bindConnectionCard(root, redraw);
-  bindRegisters(root);
+  bindRegisters(root); bindSync(root); bindConnHelp(root, CLUBS[defaultClub(Object.keys(CLUBS))]?.base);
   const sched = root.querySelector('#wooSched');
   if (sched) {
     const show = () => { root.querySelector('#wooSchedText').textContent = scheduleText(+sched.every.value, +sched.start.value); };

@@ -301,7 +301,7 @@ export function bookmarklet() {
 
 let sourcesSettings = {};
 /** Admin › Setup › Connections › Data sources, in order: WordPress (orders), PonchoPay, Registers (head office), bank statements, with their update buttons. */
-export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, ponchopay, registers }: folded parts (login, key) and the Registers row (connections.js)
+export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, ponchopay, registers, sync }: folded parts (login, key), the Registers row and the extension's (connections.js)
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
   sourcesSettings = settings || {};
@@ -317,7 +317,7 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000, sub = html => (html ? `<tr class="ds-subrow"><td colspan="3">${html}</td></tr>` : '');
   return `
     <div class="card" id="dataSources">
-      <h2 style="margin-top:0">Data sources and connections</h2>
+      <div style="display:flex;gap:.6rem;align-items:center"><h2 style="margin:0;flex:1">Data sources and connections</h2><button type="button" class="link" data-connhelp="">❓ Help</button></div>
       <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
@@ -337,6 +337,7 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
           <td id="hoAutoAt" data-at="${esc(extra.registers.last || '')}" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
           <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
         ${sub(extra.registers.help)}` : ''}
+        ${extra.sync || ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>

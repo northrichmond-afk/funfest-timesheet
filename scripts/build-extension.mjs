@@ -1,7 +1,9 @@
 // Makes the parts of the Chrome extension that come from the app: ho-main.js (the reader, the same code as the Register
 // Sync bookmark) and woosched.js. Run `npm run build:extension` after changing shared/dobsync.js or shared/woosched.js
-// (tests/extension.test.js fails until it's done). To load or upload it, zip the extension folder.
-import { readFileSync, writeFileSync } from 'node:fs';
+// (tests/extension.test.js fails until it's done). Also the zip admins download on Setup › Connections and the Hub's note of
+// its version: run it after any change in extension/, and raise the version in its manifest.
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 import { HO_READER } from '../shared/dobsync.js';
 const root = new URL('../', import.meta.url);
 export const hoMain = () => `// Made by scripts/build-extension.mjs from shared/dobsync.js (HO_READER): don't edit here.
@@ -53,7 +55,25 @@ export const hoMain = () => `// Made by scripts/build-extension.mjs from shared/
 })();
 `;
 export const woosched = () => `// Copied from shared/woosched.js by scripts/build-extension.mjs: don't edit here.\n${readFileSync(new URL('shared/woosched.js', root), 'utf8')}`;
+export const version = () => JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')).version;
+export const syncext = () => `// Made by scripts/build-extension.mjs from extension/manifest.json: don't edit here.\nexport const SYNC_VERSION = '${version()}';\n`;
+/** The extension folder as a zip (stored, always the same bytes for the same files), in a folder named as the extension. */
+export function extensionZip() {
+  const names = readdirSync(new URL('extension/', root), { recursive: true, withFileTypes: true }).filter(f => f.isFile() && !f.name.startsWith('.'))
+    .map(f => `${(f.parentPath || f.path).replaceAll('\\', '/').split('/extension').at(-1).replace(/^\/+|\/+$/g, '')}/${f.name}`.replace(/^\//, '')).sort();
+  const parts = [], index = []; let at = 0;
+  for (const n of names) {
+    const data = readFileSync(new URL(`extension/${n}`, root)), name = Buffer.from(`Fun Fest Hub Sync/${n}`);
+    const h = Buffer.alloc(26);   // version 2.0, no flags, stored, 1 January 2027, sizes, name's length
+    h.writeUInt16LE(20, 0); h.writeUInt16LE(((2027 - 1980) << 9) | (1 << 5) | 1, 8); h.writeUInt32LE(crc32(data), 10); h.writeUInt32LE(data.length, 14); h.writeUInt32LE(data.length, 18); h.writeUInt16LE(name.length, 22);
+    const tail = Buffer.alloc(14); tail.writeUInt32LE(at, 10);
+    parts.push(Buffer.from('PK\x03\x04'), h, name, data); index.push(Buffer.from('PK\x01\x02'), Buffer.from([20, 0]), h, tail, name); at += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(index), end = Buffer.alloc(18); end.writeUInt16LE(names.length, 4); end.writeUInt16LE(names.length, 6); end.writeUInt32LE(dir.length, 8); end.writeUInt32LE(at, 12);
+  return Buffer.concat([...parts, dir, Buffer.from('PK\x05\x06'), end]);
+}
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').at(-1))) {
   writeFileSync(new URL('extension/ho-main.js', root), hoMain()); writeFileSync(new URL('extension/woosched.js', root), woosched());
-  console.log('extension/ho-main.js and extension/woosched.js made');
+  mkdirSync(new URL('shared/downloads/', root), { recursive: true }); writeFileSync(new URL('shared/downloads/fun-fest-hub-sync.zip', root), extensionZip()); writeFileSync(new URL('shared/syncext.js', root), syncext());
+  console.log('extension/ho-main.js and extension/woosched.js made, and the zip for Setup › Connections');
 }

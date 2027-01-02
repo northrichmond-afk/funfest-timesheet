@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hoMain, woosched } from '../scripts/build-extension.mjs';
+import { hoMain, woosched, extensionZip, syncext } from '../scripts/build-extension.mjs';
 import { lastDue, nextDue, AFTER } from '../extension/schedule.js';
 import { autoDays } from '../shared/childcontacts.js';
-import { autoStatusHtml, bindAuto } from '../admin/registerauto.js';
+import { helpHtml } from '../admin/connhelp.js';
+import { autoStatusHtml, bindAuto, syncRow } from '../admin/registerauto.js';
 
 const file = n => readFileSync(new URL(`../extension/${n}`, import.meta.url), 'utf8');
 const iso = t => new Date(t).toISOString();
@@ -16,6 +17,18 @@ test('extension: the made files are up to date (npm run build:extension) and rea
   const m = JSON.parse(file('manifest.json'));
   assert.deepEqual(m.permissions, ['alarms', 'storage', 'notifications']);
   assert.ok(m.host_permissions.every(h => /^https:\/\/(manage\.fun-fest\.co\.uk|pay\.ponchopay\.com|(\*\.)?funfesthub\.co\.uk)\/\*$/.test(h)), 'only head office, PonchoPay and the Hub');
+});
+
+test('extension: the zip to download on Setup › Connections is the folder as it is now (npm run build:extension)', () => {
+  const zip = extensionZip(), at = n => new URL(`../shared/${n}`, import.meta.url);
+  assert.ok(zip.equals(readFileSync(at('downloads/fun-fest-hub-sync.zip')))); assert.equal(readFileSync(at('syncext.js'), 'utf8'), syncext());
+  for (const n of ['manifest.json', 'background.js', 'icons/128.png']) { const i = zip.indexOf(`Fun Fest Hub Sync/${n}`), f = readFileSync(new URL(`../extension/${n}`, import.meta.url)); assert.ok(i > 0 && zip.subarray(i + `Fun Fest Hub Sync/${n}`.length).subarray(0, f.length).equals(f), n); }
+  assert.ok(syncRow().includes(`Version ${JSON.parse(file('manifest.json')).version}`)); assert.match(syncRow(), /downloads\/fun-fest-hub-sync\.zip\?v=/);
+});
+
+test('connections help: the club’s own WordPress page, and the download', () => {
+  const h = helpHtml('https://example.com/oak'); assert.match(h, /href="https:\/\/example\.com\/oak\/wp-admin\/profile\.php"/); assert.match(h, /Add Application Password/); assert.match(h, /fun-fest-hub-sync\.zip/);
+  assert.doesNotMatch(helpHtml(''), /profile\.php/);
 });
 
 test('extension: due half an hour after each order load, UK time, summer and winter', () => {

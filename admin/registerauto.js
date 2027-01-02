@@ -4,6 +4,7 @@
 // Talks only through window messages that the extension's own script on this page passes on; without it nothing shows.
 import { esc, toast } from '../shared/ui.js';
 import { DEFAULT_SCHEDULE } from '../shared/woosched.js';
+import { SYNC_VERSION } from '../shared/syncext.js';
 
 /** A source's name as a link that opens its website in a new tab (Status page and Setup › Connections); plain without an address. */
 export const siteLink = (name, url) => (url ? `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener" title="Open ${esc(name)}">${esc(name)} <span aria-hidden="true">↗</span></a>` : esc(name));
@@ -17,6 +18,19 @@ export function askExtension(m, wait = 2500) {
     function end(v) { clearInterval(again); clearTimeout(stop); window.removeEventListener('message', on); done(v); }
     window.addEventListener('message', on); send();
   });
+}
+/** The extension's zip, for Setup › Connections and its Help. */
+export const syncLink = (id = '') => `<a class="btn" style="text-decoration:none" ${id ? `id="${id}"` : ''} href="${esc(new URL('../shared/downloads/fun-fest-hub-sync.zip', import.meta.url).href)}?v=${esc(SYNC_VERSION)}" download="Fun Fest Hub Sync.zip">⬇ Download</a>`;
+/** Setup › Connections: the extension itself, to download (how to install it is in connhelp.js). */
+export const syncRow = () => `<tr><td><b>Fun Fest Hub Sync</b> (Chrome extension)<div class="small muted">Loads the registers and PonchoPay by itself. Needed on one computer only, with Chrome. <button type="button" class="link" data-connhelp="sync">How to install it</button></div><div id="syncHas" class="small"></div></td>
+    <td class="small">Version ${esc(SYNC_VERSION)}</td>
+    <td><div class="actions">${syncLink('syncGet')}</div></td></tr>`;
+const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+/** Says whether this browser has it, and when there's a newer one to download (versions before 1.1.2 don't tell theirs). */
+export async function bindSync(root) {
+  const box = root.querySelector('#syncHas'); if (!box) return;
+  const s = await askExtension({ type: 'status' }); if (!box.isConnected || !s) return;
+  box.innerHTML = s.version && newer(SYNC_VERSION, s.version) ? `<span class="pill warn">This browser has ${esc(s.version)}: a newer one is ready to download</span>` : '<span class="pill ok">✓ Installed in this browser</span>';
 }
 /** pp: the business uses Payments, so PonchoPay is loaded too. */
 export async function sendSchedule(sb, pp = false) {
@@ -46,7 +60,7 @@ export async function bindAuto(box, btn, { job = 'ho', at = null, seen = null, b
     clearTimeout(timer);
     const all = await askExtension({ type: 'status' }), s = all && (job === 'ho' ? all : all.pp);
     if (!box.isConnected) return;   // left the page
-    if (!all && first) return put(note(`To load ${WHAT[job]}, use Chrome on the computer that has the <b>Fun Fest Hub Sync</b> extension: <b>Load now</b> shows there.`));
+    if (!all && first) return put(note(`To load ${WHAT[job]}, use Chrome on the computer that has the <b>Fun Fest Hub Sync</b> extension: <b>Load now</b> shows there. Not installed yet? Download it on Setup › Connections.`));
     if (all && !s) return put(note(`To load ${WHAT[job]} by itself, install the newer <b>Fun Fest Hub Sync</b> extension (1.1.0) in this browser.`));
     first = false; clearTimeout(timer);
     const on = s && s.on !== false, now = s && (s.running || s.waiting);
