@@ -1,0 +1,105 @@
+// Filling in and signing an activity's risk assessment on the day (Dashboard › Risk assessments and the staff app's
+// Today): the form to read, the checks, any other risks found today, and a signature. Saved through risk_save
+// (migration 106) for today only; others running the activity sign the same one (risk_sign).
+import { esc, toast } from './ui.js';
+import { signaturePad } from './signature.js';
+import { ANSWERS } from './safety.js';
+import { LEVELS, riskChecks, recordProblem } from './risk.js';
+
+export const BUCKET = 'risk-forms';
+const isPdf = f => /\.pdf$/i.test(f.file_name), shows = f => /\.(pdf|png|jpe?g)$/i.test(f.file_name);
+const offline = m => (/fetch|network/i.test(m || '') ? 'No signal: what you’ve written is still here. Try again when you have signal.' : m);
+const when = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
+const longDay = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const fileUrl = (sb, f, secs = 300) => sb.storage.from(BUCKET).createSignedUrl(f.path, secs, shows(f) ? {} : { download: f.file_name }).then(r => r, e => ({ error: e }));
+
+/** Opens the file in a new tab (opened first, or the browser would block it), from a link that works for five minutes. */
+export async function openForm(sb, f) {
+  const w = window.open('', '_blank'), { data, error } = await fileUrl(sb, f);
+  if (error || !data) { w?.close(); return toast(`Couldn’t open it: ${offline(error?.message || 'no link')}`, 6000); }
+  if (w) { w.opener = null; w.location.href = data.signedUrl; } else location.href = data.signedUrl;
+}
+
+const close = (dlg, cls) => dlg.addEventListener('close', () => { dlg.oncancel = null; dlg.classList.remove(cls); }, { once: true });
+const sigBox = '<canvas class="sigpad"></canvas><button type="button" data-clear class="small">Clear</button>';
+
+/** ctx = { sb, dlg, club, clubLabel, me: { name } }; task = { key, name, form, other } (dayTasks) */
+export function riskForm(ctx, task, done) {
+  const { dlg, sb } = ctx, id = crypto.randomUUID(), f = task.form, qs = riskChecks(!!f);
+  const risk = () => `<div class="risk-item" data-risk><label>What’s the risk?<textarea name="risk" rows="2" maxlength="500"></textarea></label>
+    <label>How high?<select name="level"><option value="">Choose…</option>${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label>What are you doing about it?<textarea name="action" rows="2" maxlength="500"></textarea></label><button type="button" class="small" data-del>✕ Remove</button></div>`;
+  dlg.innerHTML = `<form class="stack safety-form" novalidate><h2>📝 ${esc(task.name)}</h2>
+    <p class="small muted" style="margin:0">Risk assessment for today, ${esc(ctx.clubLabel)}.</p>
+    ${f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
+    <ol class="safety-q">${qs.map((q, i) => `<li data-q="${i}"><div>${esc(q)}</div><div class="safety-a" role="radiogroup" aria-label="${esc(q)}">${Object.entries(ANSWERS).map(([k, l]) => `<label class="${k}"><input type="radio" name="a${i}" value="${k}"><span>${l}</span></label>`).join('')}</div>
+      <label class="small hidden" data-note="${i}">What’s the problem, and what have you done about it?<textarea name="n${i}" rows="2" maxlength="1000"></textarea></label></li>`).join('')}</ol>
+    <div class="stack" data-risks><b>${f ? 'Any other risks today?' : 'Risks'}</b>${f ? '<span class="small muted">Only ones that aren’t on the form.</span>' : risk()}</div>
+    <div><button type="button" class="small" data-more>➕ Add a risk</button></div>
+    <label>Notes (optional)<textarea name="notes" rows="2" maxlength="2000"></textarea></label>
+    <div><div class="small" style="font-weight:600;margin-bottom:.3rem">Signed by ${esc(ctx.me?.name || '')}</div>${sigBox}</div>
+    <div class="msgs"></div><div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-save>✔ Sign and file</button><button type="button" data-x>Cancel</button></div></form>`;
+  const form = dlg.querySelector('form'), $ = s => form.querySelector(s); let touched = false;
+  dlg.oncancel = ev => { if (touched) ev.preventDefault(); };   // Escape doesn't throw away what's been written
+  close(dlg, 'wide'); dlg.classList.add('wide');
+  dlg.showModal(); dlg.scrollTop = 0;
+  const pad = signaturePad($('canvas'));
+  $('[data-clear]').onclick = () => pad.clear();
+  $('[data-read]')?.addEventListener('click', () => openForm(sb, f));
+  // On a computer the form shows here too; phones show only a PDF's first page in a box, so they open it
+  if ($('[data-view]') && window.matchMedia('(min-width: 900px) and (pointer: fine)').matches) fileUrl(sb, f, 3600).then(({ data }) => {
+    const box = $('[data-view]'); if (!box || !data) return;
+    const i = document.createElement('iframe'); i.src = `${data.signedUrl}#toolbar=0`; i.title = f.title; box.append(i);
+  });
+  $('[data-x]').onclick = () => { if (!touched || window.confirm('Leave without filing this?')) dlg.close(); }; // eslint-disable-line no-alert
+  $('[data-more]').onclick = () => { $('[data-risks]').insertAdjacentHTML('beforeend', risk()); [...form.querySelectorAll('[name=risk]')].pop().focus(); };
+  form.addEventListener('click', ev => ev.target.closest('[data-del]')?.closest('[data-risk]').remove());
+  form.addEventListener('input', () => { touched = true; });
+  form.addEventListener('change', ev => { const m = /^a(\d+)$/.exec(ev.target.name || '');
+    if (m) { $(`[data-note="${m[1]}"]`).classList.toggle('hidden', ev.target.value !== 'no'); $(`[data-q="${m[1]}"]`).classList.remove('todo'); } });
+  const bad = t => { $('.msgs').innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const fd = new FormData(form), checks = qs.map((q, i) => ({ q, a: fd.get(`a${i}`) || '', note: fd.get(`a${i}`) === 'no' ? String(fd.get(`n${i}`) || '').trim() : '' }));
+    const risks = [...form.querySelectorAll('[data-risk]')].map(r => Object.fromEntries(['risk', 'level', 'action'].map(k => [k, r.querySelector(`[name=${k}]`).value.trim()]))).filter(r => r.risk || r.level || r.action);
+    const why = recordProblem({ checks, risks }, !!f);
+    if (why) {
+      checks.forEach((x, i) => $(`[data-q="${i}"]`).classList.toggle('todo', !x.a || (x.a === 'no' && !x.note)));
+      $('.todo')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return bad(why);
+    }
+    if (pad.isEmpty()) return bad('Please sign in the box.');
+    const b = $('[data-save]'); b.disabled = true;
+    const { error } = await sb.rpc('risk_save', { p_id: id, p_club: ctx.club, p_activity: task.name, p_key: task.key, p_form: f?.id || null, p_checks: checks, p_risks: risks, p_notes: fd.get('notes') || null, p_signature: pad.toDataURL() }).then(r => r, e => ({ error: e }));
+    b.disabled = false; if (error) return bad(offline(error.message));
+    dlg.close(); toast(`${task.name}: signed and filed ✔`); done?.();
+  };
+}
+
+/** Somebody else running the activity signs one already filed today. names: staff to choose from (any name can be typed). */
+export function riskSign(ctx, r, names, done) {
+  const { dlg, sb } = ctx;
+  dlg.innerHTML = `<form class="stack" novalidate><h2>✍ ${esc(r.activity)}</h2><p class="small muted" style="margin:0">Signed so far: ${esc((r.signers || []).join(', '))}. By signing, you confirm you’ve read today’s risk assessment.</p>
+    <label>Your name<input name="name" list="rkNames" maxlength="120" autocomplete="off"></label><datalist id="rkNames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div>${sigBox}</div><div class="msgs"></div><div style="display:flex;gap:.5rem"><button class="primary">Sign</button><button type="button" data-x>Cancel</button></div></form>`;
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  const form = dlg.querySelector('form'), pad = signaturePad(form.querySelector('canvas')), bad = t => { form.querySelector('.msgs').innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
+  form.querySelector('[data-clear]').onclick = () => pad.clear(); form.querySelector('[data-x]').onclick = () => dlg.close();
+  form.onsubmit = async ev => {
+    ev.preventDefault(); const name = form.elements.name.value.trim();
+    if (!name) return bad('Please give your name.'); if (pad.isEmpty()) return bad('Please sign in the box.');
+    const b = form.querySelector('.primary'); b.disabled = true;
+    const { error } = await sb.rpc('risk_sign', { p_id: r.id, p_name: name, p_signature: pad.toDataURL() }).then(x => x, e => ({ error: e })); b.disabled = false;
+    if (error) return bad(offline(error.message));
+    dlg.close(); toast('Signed ✔'); done?.();
+  };
+}
+
+/** One that's been filed, as it was filled in (signatures come separately). */
+export const riskViewHTML = r => `<h2>📝 ${esc(r.activity)}</h2>
+  <p class="small muted" style="margin:0">${esc(longDay(r.day))} · filled in by <b>${esc(r.staff_name)}</b>, ${esc(when(r.done_at))}</p>
+  ${r.voided_at ? `<div class="msg warn small">Saved by mistake, so it doesn’t count: ${esc(r.void_reason)} (${esc(r.voided_by || '')}, ${esc(when(r.voided_at))})</div>` : ''}
+  <p style="margin:0"><b>Form:</b> ${r.form_title ? esc(r.form_title) : 'none, the risks were written down on the day'}</p>
+  <ol class="safety-q view">${(r.checks || []).map(x => `<li><div>${esc(x.q)} <span class="pill ${x.a === 'yes' ? 'ok' : x.a === 'no' ? 'bad' : 'info'}">${esc(ANSWERS[x.a] || '')}</span></div>${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}</li>`).join('')}</ol>
+  ${r.risks?.length ? `<div><b>Other risks found on the day</b>${r.risks.map(x => `<div class="risk-item" style="margin-top:.4rem"><span class="pill ${{ L: 'ok', M: 'warn', H: 'bad' }[x.level]}">${esc(LEVELS[x.level])}</span> ${esc(x.risk)}<div class="small muted">What was done: ${esc(x.action)}</div></div>`).join('')}</div>` : ''}
+  ${r.notes ? `<p><b>Notes:</b> ${esc(r.notes)}</p>` : ''}`;

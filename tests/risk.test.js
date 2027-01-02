@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem } from '../shared/risk.js';
+import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
 
 const sql = readFileSync(new URL('../supabase/105_risk_assessments.sql', import.meta.url), 'utf8');
 const names = [...sql.split('insert into activities (name) values')[1].split('on conflict')[0].matchAll(/\('((?:[^']|'')+)'\)/g)].map(m => m[1].replace(/''/g, "'"));
@@ -42,4 +42,26 @@ test('files are matched by name', () => {
 test('review dates', () => {
   const s = d => reviewState({ review_on: d }, '2027-01-02');
   assert.deepEqual([s(null), s('2026-12-31'), s('2027-01-31'), s('2027-04-30')], ['none', 'overdue', 'soon', 'ok']);
+});
+
+test('filled in on the day: what must be answered, who counts as done, and the search', () => {
+  const yes = riskChecks(true).map(q => ({ q, a: 'yes', note: '' }));
+  assert.equal(riskChecks(false).length, riskChecks(true).length - 2);
+  assert.equal(recordProblem({ checks: yes, risks: [] }, true), '');
+  assert.match(recordProblem({ checks: yes, risks: [] }, false), /at least one risk/);
+  assert.match(recordProblem({ checks: [{ q: 'x', a: 'no', note: '' }], risks: [] }, true), /problem/);
+  assert.match(recordProblem({ checks: yes, risks: [{ risk: 'Wet grass', level: '', action: 'Moved' }] }, true), /how high/);
+  const rec = (id, key, f, t, x) => ({ id, activity_key: key, form_id: f, done_at: t, activity: key, staff_name: 'Ann Example', signers: ['Ann Example', 'Bob Sample'], day: '2026-12-21', risks: [], checks: [], ...x });
+  const rs = [rec('1', 'archery', 'f1', '09'), rec('2', 'archery', 'f1', '10', { voided_at: 'x' }), rec('3', 'pottery', null, '11', { risks: [{ risk: 'Hot kiln', level: 'H', action: 'Roped off' }] })];
+  assert.equal(filedFor(rs, 'archery', 'f1').id, '1'); assert.equal(filedFor(rs, 'archery', 'f2'), null); assert.equal(filedFor(rs, 'pottery', undefined).id, '3');
+  const ids = q => searchRecords(rs, q).map(r => r.id).join('');
+  assert.deepEqual([ids(''), ids('kiln'), ids('bob december'), ids('monday archery'), ids('zebra')], ['123', '3', '123', '12', '']);
+  const t = dayTasks(dayRisks([{ activity: 'Archery', slot: 'AM' }, { activity: 'Hockey', slot: 'PM' }], [form('Archery'), form('Archery', { id: 'b' })], 'north'), [form('Site')]);
+  assert.deepEqual(t.map(x => [x.name, x.form?.id || null]), [['Site', 'Site'], ['Archery', 'Archery'], ['Archery', 'b'], ['Hockey', null]]);
+});
+test('filled-in assessments as a PDF, and the staff app keeps the files for no signal', () => {
+  const texts = []; class Doc { constructor() { return new Proxy(this, { get: (_, k) => (k === 'splitTextToSize' ? t => [t] : (...a) => { if (k === 'text') texts.push(a[0]); }) }); } }
+  riskPdf(Doc, [{ activity: 'Archery', day: '2026-12-21', form_title: 'Archery - North', checks: [{ q: 'Area is safe', a: 'no', note: 'Wet' }], risks: [{ risk: 'Wind', level: 'M', action: 'Moved in' }], signatures: [{ name: 'Ann Example', signed_at: '2026-12-21T09:00:00Z', signature: 'data:image/png;base64,AA' }] }], { club: 'North', printed: 'now' });
+  const all = texts.join('|'); for (const w of ['Archery: Monday', 'Problem: Wet', 'Medium: Wind', 'Signed: Ann Example']) assert.ok(all.includes(w), w);
+  const sw = readFileSync(new URL('../app/sw.js', import.meta.url), 'utf8'); for (const f of ['./risk.js', '../shared/risk.js', '../shared/riskform.js']) assert.ok(sw.includes(`'${f}'`), f);
 });
