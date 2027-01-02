@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, doneFor, filedLate, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
+import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem, riskChecks, recordProblem, filedFor, doneFor, templatesFor, filedLate, searchRecords, dayTasks, riskPdf } from '../shared/risk.js';
 
 const sql = readFileSync(new URL('../supabase/105_risk_assessments.sql', import.meta.url), 'utf8');
 const names = [...sql.split('insert into activities (name) values')[1].split('on conflict')[0].matchAll(/\('((?:[^']|'')+)'\)/g)].map(m => m[1].replace(/''/g, "'"));
@@ -25,6 +25,13 @@ test('forms: the club’s own and every-club ones, else another club’s, marked
   assert.deepEqual([everyDayForms(forms, 'north').length, everyDayForms(forms, 'west').length], [1, 0]);
   const d = dayRisks([{ activity: 'Pottery', slot: 'PM', child_id: '1' }, { activity: 'Archery', slot: 'AM', child_id: '1' }, { activity: 'Archery', slot: 'PM', child_id: '2' }, { activity: 'Archery', slot: 'PM', child_id: '1' }, { activity: '', child_id: '3' }], forms, 'north');
   assert.deepEqual(d.map(r => [r.name, r.sessions.join(), r.kids, r.forms.length, r.other]), [['Archery', 'AM,PM', 2, 1, false], ['Pottery', 'PM', 1, 1, true]]);
+});
+test('templates: only the ones not there yet; another version for one club isn’t ticked', () => {
+  const t = (title, acts, clubs = null) => ({ id: title, title, activities: acts, clubs, risks: 1 });
+  const all = [t('Archery', ['Archery']), t('Cooks A', ['Creative Cooks', 'Cupcake Heaven'], ['west']), t('Cooks B', ['Creative Cooks', 'Master Chef'], ['north']), t('Gardens A', ['Summer Gardens'], ['north']), t('Gardens B', ['Summer Gardens (Yrs 3-6)'], ['west']), t('Heat Wave', [])];
+  const on = forms => templatesFor(all, forms).map(x => `${x.title}:${x.on}`);
+  assert.deepEqual(on([]), ['Archery:true', 'Cooks A:true', 'Cooks B:true', 'Gardens A:true', 'Gardens B:false', 'Heat Wave:true']);
+  assert.deepEqual(on([form('archery'), form('Mine', { activities: ['Summer Gardens'] }), form('Heat Wave', { archived_at: 'x' })]), ['Cooks A:true', 'Cooks B:true', 'Gardens A:false', 'Gardens B:false', 'Heat Wave:true']);
 });
 test('files are matched by name', () => {
   const r = f => { const { activities, clubs: c, every_day, old, unknown } = readFileName(f, known, clubs); return [activities.join('|'), c, every_day, old, unknown.length]; };
