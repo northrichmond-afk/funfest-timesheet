@@ -399,7 +399,7 @@ async function tabToday() {
   if (todayTab === 'risk') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;
     wireTodayTabs();
-    return riskPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), clubLabel, me: state.me, nextDay: nextBookingDay });
+    return riskPane(document.getElementById('todayPane'), { sb, dlg, club: curClub(), clubLabel, me: state.me, nextDay: nextBookingDay, staff: state.staff.filter(s => s.status === 'active' || s.status === 'invited').map(s => s.name).sort() });
   }
   if (todayTab === 'activities') {
     view.innerHTML = `${todayTabsHTML()}<div id="todayPane"><p class="center muted">Loading…</p></div>`;

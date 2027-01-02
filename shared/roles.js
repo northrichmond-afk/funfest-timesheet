@@ -12,7 +12,7 @@ export const STAFF_APP_AREAS = [
   ['hours', 'My hours'],
   ['details', 'My details'],
   ['forms', 'Forms'],
-  ['safety', 'Safety checks: on Today, while on shift'],
+  ['safety', 'Safety checks and risk assessments: on Today, while on shift'],
 ];
 export const roleLabel = r => (JOB_ROLES.find(([k]) => k === r)?.[1]) || (r === 'admin' ? 'Admin' : 'Play Worker');
 /** The person's role: job_role ('staff' from before migration 062 reads as Play Worker), else from the older role field. */
