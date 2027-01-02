@@ -35,6 +35,7 @@ test('files are matched by name', () => {
   assert.deepEqual(r('Fun Day Friday & Water fight.pdf')[0], 'Fun Day Friday & Water fight');
   assert.deepEqual(r('Old - Archery - West.docx'), ['Archery', ['west'], false, true, 0]);
   assert.deepEqual(r('Site Risk Assessment - North Town.pdf'), ['', ['north'], true, false, 0]);
+  assert.deepEqual(readFileName('Archery - North Town.pdf', known, [{ slug: 'northtown', name: 'Town', label: 'Town' }]).clubs, ['northtown']);
   assert.equal(r('All ball games Risk Assessment.pdf')[4], 1);
   assert.match(formProblem({ title: 'A', unknown: ['X'] }), /X/); assert.equal(formProblem({ title: 'A', clubs: null }), '');
 });

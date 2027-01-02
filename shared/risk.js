@@ -56,7 +56,7 @@ export function readActivities(text, known) {
 export function readFileName(file, known, clubs) {
   let t = String(file || '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   const title = t, old = /^old\b\s*-?\s*/i.test(t); if (old) t = t.replace(/^old\b\s*-?\s*/i, '');
-  const m = t.match(/^(.*\S)\s+-\s+(\S.*)$/), low = s => String(s || '').trim().toLowerCase();
+  const m = t.match(/^(.*\S)\s+-\s+(\S.*)$/), low = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');   // "North Town" is also the club "northtown"
   const club = m && clubs.find(c => [c.slug, c.name, c.label].some(x => x && low(x) === low(m[2]))); if (club) t = m[1];
   const every_day = /^site risk ass?ess?ment/i.test(t);
   const { names, unknown } = every_day ? { names: [], unknown: [] } : readActivities(t, known);
