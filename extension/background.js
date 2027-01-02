@@ -27,7 +27,7 @@ const setRun = async r => { run = r; await chrome.storage.session.set({ run: r }
 async function status() {
   const s = await store(), r = await getRun();
   const of = job => ({ need: s[job].need, last: s[job].last, running: r?.job === job, waiting: r?.job !== job && s[job].manual && !!s[job].retryAt && !!r, next: nextDue(s.every, s.start, Date.now(), AFTER[job]) });
-  return { hub: s.hub, ...of('ho'), pp: { on: s.ppOn, ...of('pp') } };
+  return { version: chrome.runtime.getManifest().version, hub: s.hub, ...of('ho'), pp: { on: s.ppOn, ...of('pp') } };
 }
 
 let starting = false;

@@ -4,6 +4,7 @@
 // Talks only through window messages that the extension's own script on this page passes on; without it nothing shows.
 import { esc, toast } from '../shared/ui.js';
 import { DEFAULT_SCHEDULE } from '../shared/woosched.js';
+import { SYNC_VERSION } from '../shared/syncext.js';
 
 /** A source's name as a link that opens its website in a new tab (Status page and Setup › Connections); plain without an address. */
 export const siteLink = (name, url) => (url ? `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener" title="Open ${esc(name)}">${esc(name)} <span aria-hidden="true">↗</span></a>` : esc(name));
@@ -17,6 +18,26 @@ export function askExtension(m, wait = 2500) {
     function end(v) { clearInterval(again); clearTimeout(stop); window.removeEventListener('message', on); done(v); }
     window.addEventListener('message', on); send();
   });
+}
+/** Setup › Connections: the extension itself, to download, with how to install it. */
+export const syncRow = () => `<tr><td><b>Fun Fest Hub Sync</b> (Chrome extension)<div class="small muted">Loads the registers and PonchoPay by itself. Needed on one computer only, with Chrome.</div><div id="syncHas" class="small"></div></td>
+    <td class="small">Version ${esc(SYNC_VERSION)}</td>
+    <td><div class="actions"><a class="btn" style="text-decoration:none" id="syncGet" href="${esc(new URL('../shared/downloads/fun-fest-hub-sync.zip', import.meta.url).href)}?v=${esc(SYNC_VERSION)}" download="Fun Fest Hub Sync.zip">⬇ Download</a></div></td></tr>
+  <tr class="ds-subrow"><td colspan="3"><details class="ds-sub" id="syncHow"><summary><b>How to install it</b> <span class="small muted">about 5 minutes</span></summary>
+    <ol class="small" style="margin:.8rem 0 0">
+      <li>On the computer that will do the loading, press <b>Download</b> in Chrome.</li>
+      <li>Open the downloaded file and take the <b>Fun Fest Hub Sync</b> folder out of it: on Windows, right-click it › <b>Extract All</b>; on a Mac, double-click it. Keep the folder somewhere permanent, such as Documents.</li>
+      <li>In Chrome, type <code>chrome://extensions</code> in the address bar <button type="button" class="small" data-copy="chrome://extensions">Copy</button> and turn on <b>Developer mode</b> (top right).</li>
+      <li>Press <b>Load unpacked</b> and choose the <b>Fun Fest Hub Sync</b> folder (the one with the file <i>manifest.json</i> in it).</li>
+      <li>In the same Chrome, sign in to this Hub, to head office’s Registers and, if you use Payments, to PonchoPay (their names above open them).</li>
+      <li>Refresh this page and press <b>Load now</b> next to each.</li></ol>
+    <p class="small muted">Don’t move or delete the folder afterwards. <b>Updating:</b> download it again, put the new files in the same folder in place of the old ones, and press the reload arrow on the extension at <code>chrome://extensions</code>.</p></details></td></tr>`;
+const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+/** Says whether this browser has it, and when there's a newer one to download (versions before 1.1.2 don't tell theirs). */
+export async function bindSync(root) {
+  const box = root.querySelector('#syncHas'); if (!box) return;
+  const s = await askExtension({ type: 'status' }); if (!box.isConnected || !s) return;
+  box.innerHTML = s.version && newer(SYNC_VERSION, s.version) ? `<span class="pill warn">This browser has ${esc(s.version)}: a newer one is ready to download</span>` : '<span class="pill ok">✓ Installed in this browser</span>';
 }
 /** pp: the business uses Payments, so PonchoPay is loaded too. */
 export async function sendSchedule(sb, pp = false) {
@@ -46,7 +67,7 @@ export async function bindAuto(box, btn, { job = 'ho', at = null, seen = null, b
     clearTimeout(timer);
     const all = await askExtension({ type: 'status' }), s = all && (job === 'ho' ? all : all.pp);
     if (!box.isConnected) return;   // left the page
-    if (!all && first) return put(note(`To load ${WHAT[job]}, use Chrome on the computer that has the <b>Fun Fest Hub Sync</b> extension: <b>Load now</b> shows there.`));
+    if (!all && first) return put(note(`To load ${WHAT[job]}, use Chrome on the computer that has the <b>Fun Fest Hub Sync</b> extension: <b>Load now</b> shows there. Not installed yet? Download it on Setup › Connections.`));
     if (all && !s) return put(note(`To load ${WHAT[job]} by itself, install the newer <b>Fun Fest Hub Sync</b> extension (1.1.0) in this browser.`));
     first = false; clearTimeout(timer);
     const on = s && s.on !== false, now = s && (s.running || s.waiting);

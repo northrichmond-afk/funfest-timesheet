@@ -301,7 +301,7 @@ export function bookmarklet() {
 
 let sourcesSettings = {};
 /** Admin › Setup › Connections › Data sources, in order: WordPress (orders), PonchoPay, Registers (head office), bank statements, with their update buttons. */
-export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, ponchopay, registers }: folded parts (login, key) and the Registers row (connections.js)
+export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, ponchopay, registers, sync }: folded parts (login, key), the Registers row and the extension's (connections.js)
   const count = (t, q = x => x) => q(sb.from(t).select('*', { count: 'exact', head: true })).then(r => r.count || 0);
   const { data: settings } = await sb.from('recon_settings').select('*').maybeSingle();
   sourcesSettings = settings || {};
@@ -337,6 +337,7 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
           <td id="hoAutoAt" data-at="${esc(extra.registers.last || '')}" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
           <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
         ${sub(extra.registers.help)}` : ''}
+        ${extra.sync || ''}
         <tr><td><b>Bank statements</b> (CSV)<div class="small muted">${data.bank.length} transactions${res.bankTo ? `, up to ${fmtD(res.bankTo)}` : ''}. Folder: ${BANK_HINT}. Save each new bank CSV download there.</div>
             ${canPick() ? '' : '<div class="msg warn small">Reading the whole folder needs Chrome or Edge on the Mac. Here, use Upload CSV.</div>'}</td>
           <td class="small">${fmtWhen(settings.bank_synced_at)}</td>
