@@ -115,7 +115,7 @@ export function addStatement(d, id, whole, today) {
   const n = structuredClone(d), a = n.accounts.find(x => x.id === id), before = a.date, oldest = n.start ? '' : add(today, -400), s = n.start ? fromDay(whole, n.start) : whole;
   a.statements = [...(a.statements || []).filter(x => x.date !== s.date), { date: s.date, from: s.from, open: s.open, close: s.close }].sort((x, y) => x.date < y.date ? -1 : 1);
   a.tx = mergeStatement(a.tx, s, a.kind).filter(t => t.date >= oldest);
-  if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date };
+  if (a.kind === 'card' && s.date >= (a.statement?.date || '')) a.statement = { amount: r2(-s.close), date: s.date, ...(a.statement?.date === s.date && a.statement.debit ? { debit: a.statement.debit } : {}) };
   if (a.kind === 'bank') learnWords(d, n);
   if (s.date > before) { a.balance = s.close; a.date = s.date; delete a.typed; }
   if (a.kind === 'bank') { const last = bank(d).tx.at(-1)?.date; followPayments(n, last ? add(last, 1) : before, d); }   // only payments newer than any seen
@@ -212,6 +212,7 @@ export function fromStatements(d, list, start, today, csvs = [], typed = {}) {
     if (files.length && !addCsvs(a, files, start, typed[a.id])) ask.push(a.id);
     const was = d.accounts.find(x => x.id === a.id).statement;                                    // its last statement's amount, already known
     if (a.kind === 'card' && !a.statement && was && was.date >= start && was.date <= a.date) a.statement = was;
+    else if (was?.debit && a.statement?.date === was.date) a.statement.debit = was.debit;
   }
   const reg = regulars({ ...n, plans: d.plans }, used.map(f => f.st)), names = new Set(reg.map(p => p.name));
   n.plans = reg.map(({ last, late, ...p }) => p);
@@ -398,6 +399,8 @@ export function cardPlan(c, asOf, until) {
   let ym = ref.slice(0, 7); if (cut(ym) > ref) ym = nextMonth(ym, -1);             // the last statement made
   const end = cut(ym), start = cut(nextMonth(ym, -1)), first = c.tx[0]?.date || end;
   const known = d => c.statement && Math.abs(T(c.statement.date) - T(d)) <= 12 * DAY ? c.statement.amount : null, typed = known(end);
+  // statement.debit {date, amount}: what the card's own email says it will take for that statement, less anything paid early
+  const debitOf = d => known(d) !== null && c.statement.debit || null;
   const yearly = (c.yearly || []).map(key), once = t => yearly.some(y => key(t.text).includes(y));
   const cycle = c.tx.filter(t => t.date > start && t.date <= end && !isPayment(t)), from = first > add(start, 1) ? add(first, -1) : start;
   const sum = l => -l.reduce((a, t) => a + t.amount, 0);
@@ -405,14 +408,16 @@ export function cardPlan(c, asOf, until) {
   const rate = Math.max(0, ((typed === null ? sum(cycle) : typed) - sum(cycle.filter(once))) / days);
   const owed0 = -c.balance, bills = [], later = d => c.tx.filter(t => t.date > d), yearlyIn = (a, b) => sum(c.tx.filter(t => t.date > a && t.date <= b && !isPayment(t) && once(t)));
   let last = { cut: end, amount: typed ?? Math.max(0, owed0 - sum(later(end))) }, m = nextMonth(ym);      // what was owed when the statement was made
-  if (pays(ym) > ref && last.amount > 0) bills.push({ date: pays(ym), amount: -r2(last.amount), basis: 'Last statement' });
+  const bill = (at, l) => { const e = debitOf(l.cut), date = e?.date || at, amount = e ? e.amount : l.amount; if (date > ref && amount > 0) bills.push({ date, amount: -r2(amount), basis: e ? "From the card's email" : 'Last statement' }); };
+  bill(pays(ym), last);
   for (; pays(m) <= until && cut(m) <= c.date; m = nextMonth(m)) {                  // made since the bank was last updated, so it's already known
     last = { cut: cut(m), amount: known(cut(m)) ?? Math.max(0, owed0 - sum(later(cut(m)))) };
-    if (last.amount > 0) bills.push({ date: pays(m), amount: -r2(last.amount), basis: 'Last statement' });
+    bill(pays(m), last);
   }
   const paid = later(last.cut).filter(isPayment).reduce((a, t) => a + t.amount, 0), usual = Math.max(0, last.amount - yearlyIn(cut(nextMonth(last.cut.slice(0, 7), -1)), last.cut));
   const spent = owed0 - last.amount + paid, whole = later(last.cut).some(t => isPayment(t) && t.amount >= last.amount * .95);
-  let early = Math.max(0, paid - (whole ? last.amount : 0));                       // paid on top of the statement's own payment
+  const debit = debitOf(last.cut), taken = debit && later(last.cut).some(t => isPayment(t) && Math.abs(t.amount - debit.amount) < .005 && t.date >= add(debit.date, -3));
+  let early = Math.max(0, debit ? paid - (last.amount - debit.amount) - (taken ? debit.amount : 0) : paid - (whole ? last.amount : 0));      // paid on top of the statement's own payment
   for (let first = true; pays(m) <= until; m = nextMonth(m), first = false) {
     const amount = first ? Math.max(usual, spent) : usual, off = Math.min(early, amount); early -= off;
     if (amount - off > 0.005) bills.push({ date: pays(m), amount: -r2(amount - off), basis: `${first && spent > usual ? 'Spent since the last statement' : 'Same as the last statement'}${off > 0.005 ? `, less £${off.toFixed(2)} already paid` : ''}` });
