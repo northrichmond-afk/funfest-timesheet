@@ -436,6 +436,20 @@ test('an amount set by hand stays when any file is loaded, until that payment is
   assert.equal(gas(addFiles(d, 'b', [read('10/02/2030,GAS CO,-46', 'bank')], 954, '2030-02-11')), -46);        // the next one
 });
 
+test('a card\'s email gives its own date and amount: what was paid early comes off that bill, not the next', () => {
+  const c = { name: 'Card', kind: 'card', balance: -160, date: '2030-01-30', cutDay: 24, payDay: 8, statement: { amount: 200, date: '2030-01-24' }, tx: [{ date: '2030-01-28', text: 'PAYMENT RECEIVED', amount: 50 }, { date: '2030-01-29', text: 'SHOP', amount: -10 }] };
+  const bills = (x, asOf = '2030-01-30') => cardPlan(x, asOf, '2030-04-10').bills.map(b => [b.date, b.amount]);
+  assert.deepEqual(bills(c), [['2030-02-08', -200], ['2030-03-08', -150], ['2030-04-08', -200]]);
+  const e = { ...c, statement: { ...c.statement, debit: { date: '2030-02-05', amount: 150 } } };
+  assert.deepEqual(bills(e), [['2030-02-05', -150], ['2030-03-08', -200], ['2030-04-08', -200]]);
+  assert.equal(cardPlan(e, '2030-01-30', '2030-02-28').bills[0].basis, "From the card's email");
+  const after = { ...e, balance: -10, date: '2030-02-06', tx: [...e.tx, { date: '2030-02-05', text: 'DIRECT DEBIT PAYMENT RECEIVED', amount: 150 }] };
+  assert.deepEqual(bills(after, '2030-02-06'), [['2030-03-08', -200], ['2030-04-08', -200]]);                 // taken: the next ones stay whole
+  const more = { ...after, balance: 20, tx: [...after.tx, { date: '2030-02-06', text: 'PAYMENT RECEIVED', amount: 30 }] };
+  assert.deepEqual(bills(more, '2030-02-06')[0], ['2030-03-08', -170]);                                      // paid early after it: off the next one
+  assert.deepEqual(bills({ ...e, statement: { amount: 90, date: '2030-02-24' }, balance: -90, date: '2030-02-25' }, '2030-02-25')[0], ['2030-03-08', -90]);   // a newer statement has none
+});
+
 test('month ends: worked back from today\'s balances, only whole months the transactions cover', () => {
   const d = book(); d.start = '2030-01-01';
   Object.assign(d.accounts[0], { date: '2030-04-10', balance: 500, tx: [['2030-01-20', 100], ['2030-02-28', 40], ['2030-03-31', -30], ['2030-04-01', 10]].map(([date, amount]) => ({ date, text: 'X', amount })) });
