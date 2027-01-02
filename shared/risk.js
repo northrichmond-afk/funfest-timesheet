@@ -15,7 +15,8 @@ export function uniqueActivities(names) {
 }
 
 const forClub = (f, club) => !f.clubs || f.clubs.includes(club);
-const covers = (f, key) => (f.activities || []).some(a => activityKey(a) === key);
+/** Is a form (or template) about this activity? */
+export const covers = (f, key) => (f.activities || []).some(a => activityKey(a) === key);
 const live = forms => forms.filter(f => !f.archived_at);
 /** The forms for an activity at a club: { forms, other }. other: true when there's only one written for another club. */
 export function formsFor(name, forms, club) {
@@ -36,6 +37,14 @@ export function dayRisks(lines, forms, club) {
   }
   return [...by.values()].map(({ s, k, ...a }) => ({ ...a, sessions: SESSIONS.filter(x => s.has(x)), kids: k.size, ...formsFor(a.name, forms, club) }))
     .sort((x, y) => SESSIONS.indexOf(x.sessions[0]) - SESSIONS.indexOf(y.sessions[0]) || x.name.localeCompare(y.name));
+}
+
+/** The templates a business hasn't got (by name), ticked to start with. One written for a single club is only ticked when it
+ *  has an activity no other ticked one (or form of theirs) is about: [{ ...template, on }]. */
+export function templatesFor(templates, forms) {
+  const have = new Set(live(forms).map(f => f.title.toLowerCase())), rest = templates.filter(t => !have.has(t.title.toLowerCase()));
+  const got = new Set([...live(forms), ...rest.filter(t => !t.clubs)].flatMap(f => f.activities.map(activityKey)));
+  return rest.map(t => { const keys = t.activities.map(activityKey), on = !t.clubs || keys.some(k => !got.has(k)); if (on) keys.forEach(k => got.add(k)); return { ...t, on }; });
 }
 
 /** 'none' (no review date) | 'overdue' | 'soon' (within 30 days) | 'ok' */
