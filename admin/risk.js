@@ -8,9 +8,9 @@ import { org } from '../shared/org.js';
 import { liveLines } from '../shared/bookings.js';
 import { clubsLoaded } from '../shared/clubs.js';
 import { allRows } from '../shared/allrows.js';
-import { uniqueActivities, dayRisks, everyDayForms, formsFor, reviewState, readActivities, readFileName, formProblem, dayTasks, filedFor, filedLate, searchRecords, riskPdf } from '../shared/risk.js';
+import { uniqueActivities, dayRisks, everyDayForms, formsFor, reviewState, readActivities, readFileName, formProblem, dayTasks, doneFor, filedLate, searchRecords, riskPdf } from '../shared/risk.js';
 import { BUCKET, riskForm, riskSign, riskViewHTML, openForm, openFilled, filledPdf, stampInfo, formContent, standardPdf, openStandard } from '../shared/riskform.js';
-import { COLUMNS, RISK_LEVELS, clubTitle, riskDocHTML, cleanContent, contentProblem } from '../shared/riskdoc.js';
+import { COLUMNS, RISK_LEVELS, clubTitle, siteName, riskDocHTML, cleanContent, contentProblem, toPlaces } from '../shared/riskdoc.js';
 import { CLUBS, loadJsPDF } from './invoice.js';
 
 const ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png';
@@ -31,7 +31,8 @@ const review = (f, today) => { const s = reviewState(f, today);
   return s === 'none' ? '<span class="pill warn">No review date</span>' : `<span class="pill ${{ overdue: 'bad', soon: 'warn', ok: 'ok' }[s]}">${s === 'overdue' ? 'Review was due' : 'Review by'} ${esc(long(f.review_on))}</span>`; };
 const FORM_COLS = 'id,title,activities,clubs,every_day,review_on,path,file_name,uploaded_at,uploaded_by,archived_at,standard';
 /** The title of every form at a club: its name and site, as on Setup › Business and clubs. */
-export const headingOf = slug => { const c = clubsLoaded.find(x => x.slug === slug) || {}; return clubTitle({ brand: org.brand, name: c.name || c.label || '', venue: c.details?.venue || c.details?.premises }); };
+const placeOf = slug => { const c = clubsLoaded.find(x => x.slug === slug) || {}; return { brand: org.brand, name: c.name || c.label || '', venue: c.details?.venue || c.details?.premises }; };
+const headingOf = slug => clubTitle(placeOf(slug));
 const clubsOf = f => (f.clubs ? f.clubs.map(clubName).join(', ') || 'No club' : 'Every club');
 
 /** ctx = { sb, dlg, club, clubLabel, me, staff: names, nextDay: () => Promise<date> } */
@@ -54,9 +55,9 @@ export async function riskPane(box, ctx) {
   } catch (e) { if (box.isConnected) box.innerHTML = `<div class="card msg bad">Couldn’t load the risk assessments: ${esc(e.message)}</div>`; return; }
   if (!box.isConnected) return;
   const known = uniqueActivities(names), rows = dayRisks(lines, forms, club), daily = everyDayForms(forms, club), c = { ...ctx, forms, known, again };
-  const missing = rows.filter(r => !r.forms.length || r.other).length, tasks = dayTasks(rows, daily), todo = tasks.filter(t => !t.daily && !filedFor(filed, t.key, t.form?.id)).length;
+  const missing = rows.filter(r => !r.forms.length || r.other).length, tasks = dayTasks(rows, daily), todo = tasks.filter(t => !t.daily && !doneFor(filed, t, tasks)).length;
   // One form of the day's list: today it opens to fill in and sign; once filed, what was filed
-  const task = t => { const i = tasks.indexOf(t), r = filedFor(filed, t.key, t.form?.id), f = t.form;
+  const task = t => { const i = tasks.indexOf(t), r = doneFor(filed, t, tasks), f = t.form;
     return `<div class="risk-form">${f ? `<button type="button" class="link" data-task="${i}">📄 ${esc(f.title)}</button> ${review(f, today)}${t.other ? ` <span class="pill warn">Written for ${esc(clubsOf(f))}</span>` : ''}` : `<span class="pill bad">No form</span> <button type="button" class="small" data-new="${esc(t.name)}">✏ Write the form</button> <button type="button" class="small" data-add="${esc(t.name)}">📎 Add a file</button>`}
       <div class="small">${r ? `<span class="pill ${r.problems ? 'warn' : 'ok'}">✔ Filed ${filedLate(r) ? `late, ${esc(long(r.done_at.slice(0, 10)))}` : esc(at(r.done_at))}</span> ${esc(r.signers.join(', '))} <button type="button" class="link" data-rec="${r.id}">View</button> <button type="button" class="small" data-sign="${r.id}">✍ Add signature</button>`
         : day <= today ? `${day < today && day >= first && !t.daily ? '<span class="pill bad">Not filed</span> ' : ''}<button type="button" class="small ${day === today && !t.daily ? 'primary' : ''}" data-task="${i}">📝 Fill in and sign</button>` : ''}</div></div>`; };
@@ -78,7 +79,7 @@ export async function riskPane(box, ctx) {
     <details class="card" id="rkAll"><summary><b>All forms</b> <span class="muted">${forms.length}</span>${n(forms.filter(f => reviewState(f, today) === 'overdue').length, 'review overdue')}</summary>
       <div class="toolbar" style="margin-top:.8rem"><input type="search" id="rkFind" placeholder="🔍 Search" value="${esc(find)}" aria-label="Search the forms" style="max-width:16rem"><span class="grow"></span>
         <button type="button" class="primary" data-new="">✏ Write a form</button> <label class="btn" for="rkFiles">📎 Add files</label><input type="file" id="rkFiles" multiple accept="${ACCEPT}" class="sr-file" aria-label="Choose risk assessment files"></div>
-      <p class="small muted">Forms written here all have the same layout, with <b>${esc(headingOf(club))}</b> as their title. For files, name each one after its activity and club, e.g. <i>Archery - ${esc(ctx.clubLabel(club) || "Club name")}.pdf</i> or <i>Autumn Gardens + Winter Gardens.pdf</i>, and it’s matched by itself. PDFs open on any phone; Word files are downloaded.</p>
+      <p class="small muted">Forms written here all have the same layout, and take the name of the club they’re opened at: here <b>${esc(headingOf(club))}</b>. For files, name each one after its activity and club, e.g. <i>Archery - ${esc(ctx.clubLabel(club) || "Club name")}.pdf</i> or <i>Autumn Gardens + Winter Gardens.pdf</i>, and it’s matched by itself. PDFs open on any phone; Word files are downloaded.</p>
       <div class="table-wrap"><table><thead><tr><th>Form</th><th>Activities</th><th>Club</th><th>Review</th><th></th></tr></thead><tbody id="rkList"></tbody></table></div></details>
     <details class="card" id="rkActs"><summary><b>Activities</b> <span class="muted">${known.length}</span>${n(known.filter(a => !formsFor(a.name, forms, club).forms.length).length, 'without a form')}</summary>
       <p class="small muted">Every activity on head office’s list, once each (age groups and times are together).</p>
@@ -110,10 +111,10 @@ export async function riskPane(box, ctx) {
   $('#rkFiles').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addForms(c, files); };
   box.onclick = e => {
     const b = e.target.closest('[data-open],[data-edit],[data-add],[data-new],[data-task],[data-rec],[data-sign]'); if (!b) return;
-    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), heading: headingOf(club), me: ctx.me, day, past: day < today };
+    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), place: placeOf(club), me: ctx.me, day, past: day < today, edit: (f, x, row) => writeForm(c, f, x, row) };
     if (b.dataset.sign) return riskSign(fc, rec, ctx.staff, again);
     if (b.dataset.rec) return viewRecord(ctx, rec, again);
-    if (b.dataset.task) { const t = tasks[+b.dataset.task]; const r = filedFor(filed, t.key, t.form?.id); return r ? viewRecord(ctx, r, again) : day <= today ? riskForm(fc, t, again) : showForm(c, t.form, t.daily ? '' : t.name); }
+    if (b.dataset.task) { const t = tasks[+b.dataset.task]; const r = doneFor(filed, t, tasks); return r ? viewRecord(ctx, r, again) : day <= today ? riskForm(fc, t, again) : showForm(c, t.form, t.daily ? '' : t.name); }
     if (b.dataset.new !== undefined) return writeForm(c, { title: b.dataset.new, activities: b.dataset.new ? readActivities(b.dataset.new, known).names : [], clubs: null, every_day: false }, { written: new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), rows: [{}], sections: [] });
     const f = forms.find(x => x.id === (b.dataset.open || b.dataset.edit));
     if (b.dataset.add) pick(x => addForms(c, x, b.dataset.add)); else if (b.dataset.open) showForm(c, f); else if (f.standard) formContent(sb, f).then(x => writeForm(c, f, x), e => toast(e.message, 6000)); else editForm(c, f);
@@ -121,7 +122,7 @@ export async function riskPane(box, ctx) {
 }
 const n = (k, what) => (k ? ` <span class="pill warn">${k} ${what}</span>` : '');
 
-const clubInfo = ctx => { const c = CLUBS[ctx.club] || {}; return { club: headingOf(ctx.club), heading: headingOf(ctx.club), ofsted: c.ofsted, company: c.company, printed: new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) }; };
+const clubInfo = ctx => { const c = CLUBS[ctx.club] || {}; return { club: headingOf(ctx.club), place: placeOf(ctx.club), ofsted: c.ofsted, company: c.company, printed: new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) }; };
 async function signatures(sb, ids) {
   const by = new Map();
   for (let i = 0; i < ids.length; i += 50) { const { data, error } = await sb.from('risk_signatures').select('record_id,name,signature,signed_at').in('record_id', ids.slice(i, i + 50)).order('signed_at'); if (error) throw new Error(error.message);
@@ -229,9 +230,8 @@ function addForms(ctx, files, activity) {
 
 /** A form to read, not being filled in. */
 async function showForm(ctx, f, activity = '') {
-  const { sb, dlg, club } = ctx; if (!f.standard) return openForm(sb, f);
-  const info = { ...clubInfo(ctx), activity }, slug = f.clubs && !f.clubs.includes(club) ? f.clubs[0] : club;   // another club's form has that club's title
-  info.heading = headingOf(slug);
+  const { sb, dlg } = ctx; if (!f.standard) return openForm(sb, f);
+  const info = { ...clubInfo(ctx), activity, edit: true };   // always as the club picked
   dlg.innerHTML = '<div class="stack"><div data-doc><p class="muted">Loading the form…</p></div><div class="toolbar"><button type="button" class="primary" data-x>Close</button><button type="button" data-pdf>🖨 PDF</button><button type="button" data-ed>✏ Edit</button></div></div>';
   dlg.classList.add('xwide'); dlg.addEventListener('close', () => dlg.classList.remove('xwide'), { once: true });
   dlg.showModal(); dlg.scrollTop = 0; dlg.querySelector('[data-x]').onclick = () => dlg.close();
@@ -239,12 +239,14 @@ async function showForm(ctx, f, activity = '') {
   try {
     const content = await formContent(sb, f); if (!box.isConnected) return;
     box.innerHTML = riskDocHTML(f, content, info);
-    dlg.querySelector('[data-pdf]').onclick = () => openStandard(sb, f, info, content); dlg.querySelector('[data-ed]').onclick = () => { dlg.close(); setTimeout(() => writeForm(ctx, f, content), 0); };
+    dlg.querySelector('[data-pdf]').onclick = () => openStandard(sb, f, info, content); 
+    const change = row => { dlg.close(); setTimeout(() => writeForm(ctx, f, content, row), 0); };
+    dlg.querySelector('[data-ed]').onclick = () => change(-1); box.onclick = ev => { const b = ev.target.closest('[data-change]'); if (b) change(+b.dataset.change); };
   } catch (e) { box.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
 }
 
-/** Write a standard form, or change one (f.id). Changing what it says makes a new version; the old one stays with what was filed on it. */
-function writeForm(ctx, f, content) {
+/** Write a standard form, or change one (f.id). row: the risk to open. Changing what it says makes a new version; the old one stays with what was filed on it. */
+function writeForm(ctx, f, content, row0 = -1) {
   const { sb, dlg, known, again, me } = ctx; let c = { written: content.written || '', rows: content.rows.map(r => ({ ...r })), sections: content.sections.map(s => ({ ...s })) };
   const before = JSON.stringify(cleanContent(content)), $ = s => dlg.querySelector(s), val = (el, n) => el.querySelector(`[name=${n}]`).value;
   const read = () => { c = { written: val(dlg, 'written'), rows: [...dlg.querySelectorAll('[data-r]')].map(el => Object.fromEntries(COLUMNS.map(([k]) => [k, val(el, k)]))), sections: [...dlg.querySelectorAll('[data-s]')].map(el => ({ title: val(el, 'stitle'), lines: val(el, 'slines').split('\n') })) }; };
@@ -252,10 +254,10 @@ function writeForm(ctx, f, content) {
   const draw = (openRow = -1) => {
     const top = { ...f, unknown: [] };
     dlg.innerHTML = `<form class="stack" novalidate><h2 style="margin:0">${f.id ? `✏ ${esc(f.title)}` : '✏ Write a risk assessment'}</h2>
-      <p class="small muted" style="margin:0">The title, the assessor and the date are put on by themselves: <b>${esc(headingOf(f.clubs?.[0] || ctx.club))}</b> comes from Setup › Business and clubs.</p>
+      <p class="small muted" style="margin:0">The title, the assessor and the date are put on by themselves. In the wording, write <b>{club}</b> for the club’s name and <b>{site}</b> for its school: each club sees its own, here <b>${esc(placeOf(ctx.club).name)}</b> and <b>${esc(siteName(placeOf(ctx.club).venue) || 'the school')}</b>.</p>
       <div data-top>${fields(top, 0, known)}</div><label style="max-width:16rem">Form written <input name="written" value="${esc(c.written)}" maxlength="60" placeholder="July 2026"></label>
-      <h3 style="margin:0">Risks</h3>
-      ${c.rows.map((r, i) => `<details class="risk-item" data-r="${i}" ${i === openRow || (c.rows.length === 1 && !r.item) ? 'open' : ''}><summary><b>${esc(r.item || r.hazard || 'New risk').split('\n')[0]}</b> ${r.level || r.left ? '' : '<span class="pill warn">No risk level</span>'}</summary>
+      <h3 style="margin:0">Risks</h3><p class="small muted" style="margin:0">Tap a risk to change it.</p>
+      ${c.rows.map((r, i) => `<details class="risk-item" data-r="${i}" ${i === openRow || (c.rows.length === 1 && !r.item) ? 'open' : ''}><summary>✏ <b>${esc(r.item || r.hazard || 'New risk').split('\n')[0]}</b> ${r.level || r.left ? '' : '<span class="pill warn">No risk level</span>'}</summary>
         <div class="risk-fields">${COLUMNS.map(([k, l]) => `<label${k === 'controls' ? ' style="grid-column:1/-1"' : ''}>${l} ${k === 'level' || k === 'left' ? level(k, r[k]) : `<textarea name="${k}" rows="${k === 'controls' ? 4 : k === 'further' ? 1 : 2}" maxlength="${k === 'controls' ? 4000 : 2000}">${esc(r[k] || '')}</textarea>`}</label>`).join('')}</div>
         <button type="button" class="small" data-delr="${i}">✕ Remove this risk</button></details>`).join('')}
       <div><button type="button" data-addr>➕ Add a risk</button></div>
@@ -278,7 +280,7 @@ function writeForm(ctx, f, content) {
   };
   const f2 = {}, say = m => { $('.msgs').innerHTML = `<div class="msg bad">${esc(m)}</div>`; };
   async function save(ev) {
-    ev.preventDefault(); read(); const v = readFields($('.risk-fields'), known), tidy = cleanContent(c), bad = formProblem(v) || contentProblem(tidy); if (bad) return say(bad);
+    ev.preventDefault(); read(); const v = readFields($('.risk-fields'), known), tidy = cleanContent(toPlaces(cleanContent(c), clubsLoaded.map(x => placeOf(x.slug)), org.brand)), bad = formProblem(v) || contentProblem(tidy); if (bad) return say(bad);
     const b = $('.primary'), changed = JSON.stringify(tidy) !== before; b.disabled = true;
     try {
       const q = f.id && !changed ? await sb.from('risk_forms').update(row(v)).eq('id', f.id) : await sb.from('risk_forms').insert({ ...row(v), content: tidy, path: f.path || null, file_name: f.file_name || null, uploaded_by: me?.name || me?.email || null });
@@ -288,7 +290,8 @@ function writeForm(ctx, f, content) {
     } catch (e) { b.disabled = false; say(e.message); }
   }
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
-  draw(); dlg.showModal(); dlg.scrollTop = 0;
+  draw(row0); dlg.showModal(); dlg.scrollTop = 0;
+  const at = dlg.querySelector(`[data-r="${row0}"]`); if (at) { at.scrollIntoView({ block: 'start' }); at.querySelector('[name=item]').focus({ preventScroll: true }); }
 }
 
 function editForm(ctx, f) {

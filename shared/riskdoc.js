@@ -19,6 +19,15 @@ export function clubTitle({ brand = 'Fun Fest', name = '', venue = '' } = {}) {
 }
 /** What it's about: the activity, else the form's name ("Site Risk Assessment" → "Site"). */
 const subject = (f, info) => info.activity || f.title.replace(/\s*risk assessment$/i, '') || f.title;
+/** The wording is kept once for every club, with {club} and {site} where a club's name or its school goes. place = { name, venue }, as clubTitle. */
+const inWords = (c, fn) => ({ ...c, rows: c.rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fn(v)]))), sections: c.sections.map(s => ({ title: fn(s.title), lines: s.lines.map(fn) })) });
+export const fillPlaces = (c, place) => inWords(c, v => String(v ?? '').replace(/\{club\}/gi, () => place?.name || 'the club').replace(/\{site\}/gi, () => siteName(place?.venue) || 'the school'));
+/** A club's own names typed in the wording become the places: "Kings School" → "{site}", "Fun Fest Riverside" → "Fun Fest {club}". */
+export function toPlaces(c, places, brand = 'Fun Fest') {
+  const safe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), swaps = places.flatMap(p => [[siteName(p.venue), '{site}'], [p.name && `${brand} ${p.name}`, `${brand} {club}`]])
+    .filter(([a]) => a && a.length > 5).sort((a, b) => b[0].length - a[0].length).map(([a, b]) => [new RegExp(`(?<!\\w)${safe(a)}(?!\\w)`, 'gi'), b]);
+  return inWords(c, v => swaps.reduce((t, [a, b]) => t.replace(a, () => b), String(v ?? '')));
+}
 const text = (s, max) => String(s ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ *\n\s*/g, '\n').trim().slice(0, max);
 /** Tidied for saving: empty rows, lines and sections go. */
 export const cleanContent = c => ({ written: text(c?.written, 60),
@@ -35,11 +44,12 @@ const when = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', tim
 /** The box under the title. info: { day, name } of the assessment (none: a form not being filled in). */
 export const docFacts = (f, c, info = {}) => [['Date of assessment', info.day ? longDate(info.day) : ''], ['Name of assessor', info.name || ''], ['Review date', f.review_on ? longDate(f.review_on) : 'Not set'], ['Form written', c.written || 'Not known']];
 
-/** On a page: a table, or one card per row on a phone. info: { heading, activity, day, name } */
-export function riskDocHTML(f, c, info) {
-  return `<article class="risk-doc"><header><img src="${new URL('./brand/fun-fest-logo.png', import.meta.url).href}" alt=""><div><h3>${esc(info.heading)}</h3><p>Risk assessment: <b>${esc(subject(f, info))}</b></p></div></header>
+/** On a page: a table, or one card per row on a phone. info: { place: the club's { brand, name, venue }, activity, day, name, edit: with a button to change each risk } */
+export function riskDocHTML(f, content, info) {
+  const c = fillPlaces(content, info.place);
+  return `<article class="risk-doc"><header><img src="${new URL('./brand/fun-fest-logo.png', import.meta.url).href}" alt=""><div><h3>${esc(clubTitle(info.place))}</h3><p>Risk assessment: <b>${esc(subject(f, info))}</b></p></div></header>
     <dl>${docFacts(f, c, info).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v) || '—'}</dd></div>`).join('')}</dl>
-    ${c.rows.length ? `<table><thead><tr>${COLUMNS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${c.rows.map(r => `<tr>${COLUMNS.map(([k, l]) => `<td data-l="${l}"${r[k] ? '' : ' class="none"'}>${['level', 'left'].includes(k) && r[k] ? `<span class="pill ${levelPill(r[k])}">${esc(r[k])}</span>` : esc(r[k]).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="msg warn small">No risks are written down on this form yet.</p>'}
+    ${c.rows.length ? `<table><thead><tr>${COLUMNS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${c.rows.map((r, i) => `<tr>${COLUMNS.map(([k, l]) => `<td data-l="${l}"${r[k] ? '' : ' class="none"'}>${['level', 'left'].includes(k) && r[k] ? `<span class="pill ${levelPill(r[k])}">${esc(r[k])}</span>` : esc(r[k]).replace(/\n/g, '<br>')}${info.edit && k === 'item' ? `<div><button type="button" class="small" data-change="${i}">✏ Change</button></div>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="msg warn small">No risks are written down on this form yet.</p>'}
     ${c.sections.map(s => `<section><h4>${esc(s.title)}</h4><ul>${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`).join('')}</article>`;
 }
 
@@ -50,8 +60,9 @@ export function loadPdf() {
   logo ||= fetch(new URL('./brand/fun-fest-logo.png', import.meta.url)).then(r => r.blob()).then(b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); })).catch(() => { logo = null; return null; });
   return Promise.all([jsPdf, logo]);
 }
-/** As a PDF (A4, landscape). info: { heading, activity, day, name, company, ofsted, printed, record: the filled-in one with signatures: [{ name, signature, signed_at }] } */
-export function riskDocPdf(JsPDF, f, c, info, logoPng = null) {
+/** As a PDF (A4, landscape). info: { place, activity, day, name, company, ofsted, printed, record: the filled-in one with signatures: [{ name, signature, signed_at }] } */
+export function riskDocPdf(JsPDF, f, content, info, logoPng = null) {
+  const c = fillPlaces(content, info.place);
   const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' }), T = pdfText, L = 14, R = 283, W = R - L, BOTTOM = 194, LH = 3.5;
   const ink = [44, 44, 44], grey = [107, 104, 112], purple = [125, 76, 158], red = [185, 28, 28], r = info.record, facts = docFacts(f, c, info);
   let y = 0, page = 0;
@@ -60,7 +71,7 @@ export function riskDocPdf(JsPDF, f, c, info, logoPng = null) {
   const foot = () => { font(7.5, false, grey); doc.text(T([info.company, info.ofsted && `Ofsted registration ${info.ofsted}`, r ? `Filled in and signed by ${r.staff_name}, ${when(r.done_at)}${filedLate(r) ? ' (filed late)' : ''}` : `Printed ${info.printed}`].filter(Boolean).join('. ')), L, 203); doc.text(`Page ${page}`, R, 203, { align: 'right' }); };
   const head = () => { page++;
     if (logoPng) { try { doc.addImage(logoPng, 'PNG', L, 7, 23, 16.9); } catch { /* without the logo */ } }
-    font(15, true, purple); doc.text(T(info.heading), L + 28, 14); font(11.5, true); doc.text(T(`Risk assessment: ${subject(f, info)}`), L + 28, 21); y = 28; };
+    font(15, true, purple); doc.text(T(clubTitle(info.place)), L + 28, 14); font(11.5, true); doc.text(T(`Risk assessment: ${subject(f, info)}`), L + 28, 21); y = 28; };
   const newPage = () => { if (page) { foot(); doc.addPage(); } head(); };
   const room = h => { if (y + h > BOTTOM) { newPage(); y += 5; } };
   newPage();

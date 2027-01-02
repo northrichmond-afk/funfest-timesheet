@@ -64,7 +64,7 @@ export async function openStandard(sb, f, info, content = null) {
 const close = (dlg, cls) => dlg.addEventListener('close', () => { dlg.oncancel = null; dlg.classList.remove(cls); }, { once: true });
 const sigBox = '<canvas class="sigpad"></canvas><button type="button" data-clear class="small">Clear</button>';
 
-/** ctx = { sb, dlg, club, clubLabel, me: { name }, heading: the title (clubTitle), day, past: that day is over }; task = { key, name, form, other } (dayTasks) */
+/** ctx = { sb, dlg, club, clubLabel, me: { name }, place: { brand, name, venue } for the title (clubTitle), day, past: that day is over, edit(form, content, row): for admins, changes the form }; task = { key, name, form, other } (dayTasks) */
 export function riskForm(ctx, task, done) {
   const { dlg, sb } = ctx, id = crypto.randomUUID(), f = task.form, past = !!ctx.past, qs = riskChecks(!!f, past), info = { name: ctx.me?.name || '', date: shortDay(ctx.day) };
   const made = f && isPdf(f) ? filledPdf(sb, f, info).then(b => URL.createObjectURL(new Blob([b], { type: 'application/pdf' }))) : null; made?.catch(() => {});
@@ -73,7 +73,7 @@ export function riskForm(ctx, task, done) {
     <label>What are you doing about it?<textarea name="action" rows="2" maxlength="500"></textarea></label><button type="button" class="small" data-del>✕ Remove</button></div>`;
   dlg.innerHTML = `<form class="stack safety-form" novalidate><h2>📝 ${esc(task.name)}</h2>
     <p class="small muted" style="margin:0">Risk assessment for ${past ? `<b>${esc(longDay(ctx.day))}</b>` : 'today'}, ${esc(ctx.clubLabel)}.</p>${past ? '<div class="msg warn small">That day is over, so this is marked as filed late, with the real date and time you sign it.</div>' : ''}
-    ${f?.standard ? `${task.other ? '<div><span class="pill warn">Written for another club</span></div>' : ''}<div data-doc><p class="muted">Loading the form…</p></div><div><button type="button" class="small" data-read>🖨 Open as a PDF</button></div>` : f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
+    ${f?.standard ? `${task.other ? '<div><span class="pill warn">Written for another club</span></div>' : ''}<div data-doc><p class="muted">Loading the form…</p></div><div><button type="button" class="small" data-read>🖨 Open as a PDF</button>${ctx.edit ? ' <button type="button" class="small" data-change>✏ Edit this form</button>' : ''}</div>` : f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
     <ol class="safety-q">${qs.map((q, i) => `<li data-q="${i}"><div>${esc(q)}</div><div class="safety-a" role="radiogroup" aria-label="${esc(q)}">${Object.entries(ANSWERS).map(([k, l]) => `<label class="${k}"><input type="radio" name="a${i}" value="${k}"><span>${l}</span></label>`).join('')}</div>
       <label class="small hidden" data-note="${i}">What’s the problem, and what have you done about it?<textarea name="n${i}" rows="2" maxlength="1000"></textarea></label></li>`).join('')}</ol>
     <div class="stack" data-risks><b>${f ? `Any other risks ${past ? 'that day' : 'today'}?` : 'Risks'}</b>${f ? '<span class="small muted">Only ones that aren’t on the form.</span>' : risk()}</div>
@@ -83,7 +83,7 @@ export function riskForm(ctx, task, done) {
     <div class="msgs"></div><div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-save>✔ Sign and file</button><button type="button" data-x>Cancel</button></div></form>`;
   const form = dlg.querySelector('form'), $ = s => form.querySelector(s); let touched = false;
   dlg.oncancel = ev => { if (touched) ev.preventDefault(); };   // Escape doesn't throw away what's been written
-  const size = f?.standard ? 'xwide' : 'wide', about = { heading: ctx.heading, activity: task.daily ? '' : task.name, day: ctx.day, name: info.name }; let content = null;
+  const size = f?.standard ? 'xwide' : 'wide', about = { place: ctx.place, edit: !!ctx.edit, activity: task.daily ? '' : task.name, day: ctx.day, name: info.name }; let content = null;
   close(dlg, size); dlg.classList.add(size);
   dlg.showModal(); dlg.scrollTop = 0;
   const pad = signaturePad($('canvas'));
@@ -92,6 +92,8 @@ export function riskForm(ctx, task, done) {
   const drawDoc = () => formContent(sb, f).then(c => { content = c; const box = $('[data-doc]'); if (box) box.innerHTML = riskDocHTML(f, c, about); })
     .catch(e => { const box = $('[data-doc]'); if (!box) return; box.innerHTML = `<div class="msg bad">Couldn’t load the form: ${esc(e.message)} <button type="button" class="small">Try again</button></div>`; box.querySelector('button').onclick = drawDoc; });
   if (f?.standard) drawDoc();
+  form.addEventListener('click', ev => { const b = ev.target.closest('[data-change]'); if (!b || !content || (touched && !window.confirm('Leave to edit the form? What you’ve filled in here isn’t kept.'))) return; // eslint-disable-line no-alert
+    dlg.close(); setTimeout(() => ctx.edit(f, content, b.dataset.change === '' ? -1 : +b.dataset.change), 0); });
   // On a computer the form shows here too; phones show only a PDF's first page in a box, so they open it
   if ($('[data-view]') && window.matchMedia('(min-width: 900px) and (pointer: fine)').matches) made.then(url => {
     const box = $('[data-view]'); if (!box) return;

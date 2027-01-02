@@ -92,6 +92,13 @@ export function recordProblem({ checks, risks }, hasForm) {
 }
 /** The newest one filled in for an activity and form (formId null: without a form), not counting mistakes. */
 export const filedFor = (records, key, formId) => records.filter(r => !r.voided_at && r.activity_key === key && (r.form_id || null) === (formId || null)).sort((a, b) => b.done_at.localeCompare(a.done_at))[0] || null;
+/** The one that counts for a day's task (dayTasks): filed on its form, else on an earlier version of it (a form that has since been changed or replaced). */
+export function doneFor(records, task, tasks) {
+  const ids = tasks.filter(t => t.key === task.key).map(t => t.form?.id), exact = filedFor(records, task.key, task.form?.id);
+  if (exact || !task.form) return exact;
+  const old = records.filter(r => !r.voided_at && r.activity_key === task.key && r.form_id && !ids.includes(r.form_id)).sort((a, b) => b.done_at.localeCompare(a.done_at));
+  return old.find(r => r.form_title === task.form.title) || (ids.length === 1 ? old[0] : null) || null;
+}
 /** What a day needs: one line per activity and form: [{ key, name, sessions, kids, form, other }]; every-day forms first. */
 export const dayTasks = (rows, daily) => [...daily.map(f => ({ key: SITE_KEY, name: f.title, form: f, daily: true })),
   ...rows.flatMap(r => (r.forms.length ? r.forms : [null]).map(form => ({ ...r, form })))];
