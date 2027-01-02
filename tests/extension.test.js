@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { hoMain, woosched, extensionZip, syncext } from '../scripts/build-extension.mjs';
 import { lastDue, nextDue, AFTER } from '../extension/schedule.js';
 import { autoDays } from '../shared/childcontacts.js';
+import { helpHtml } from '../admin/connhelp.js';
 import { autoStatusHtml, bindAuto, syncRow } from '../admin/registerauto.js';
 
 const file = n => readFileSync(new URL(`../extension/${n}`, import.meta.url), 'utf8');
@@ -23,6 +24,11 @@ test('extension: the zip to download on Setup › Connections is the folder as i
   assert.ok(zip.equals(readFileSync(at('downloads/fun-fest-hub-sync.zip')))); assert.equal(readFileSync(at('syncext.js'), 'utf8'), syncext());
   for (const n of ['manifest.json', 'background.js', 'icons/128.png']) { const i = zip.indexOf(`Fun Fest Hub Sync/${n}`), f = readFileSync(new URL(`../extension/${n}`, import.meta.url)); assert.ok(i > 0 && zip.subarray(i + `Fun Fest Hub Sync/${n}`.length).subarray(0, f.length).equals(f), n); }
   assert.ok(syncRow().includes(`Version ${JSON.parse(file('manifest.json')).version}`)); assert.match(syncRow(), /downloads\/fun-fest-hub-sync\.zip\?v=/);
+});
+
+test('connections help: the club’s own WordPress page, and the download', () => {
+  const h = helpHtml('https://example.com/oak'); assert.match(h, /href="https:\/\/example\.com\/oak\/wp-admin\/profile\.php"/); assert.match(h, /Add Application Password/); assert.match(h, /fun-fest-hub-sync\.zip/);
+  assert.doesNotMatch(helpHtml(''), /profile\.php/);
 });
 
 test('extension: due half an hour after each order load, UK time, summer and winter', () => {

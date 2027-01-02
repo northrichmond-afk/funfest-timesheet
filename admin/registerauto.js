@@ -19,19 +19,12 @@ export function askExtension(m, wait = 2500) {
     window.addEventListener('message', on); send();
   });
 }
-/** Setup › Connections: the extension itself, to download, with how to install it. */
-export const syncRow = () => `<tr><td><b>Fun Fest Hub Sync</b> (Chrome extension)<div class="small muted">Loads the registers and PonchoPay by itself. Needed on one computer only, with Chrome.</div><div id="syncHas" class="small"></div></td>
+/** The extension's zip, for Setup › Connections and its Help. */
+export const syncLink = (id = '') => `<a class="btn" style="text-decoration:none" ${id ? `id="${id}"` : ''} href="${esc(new URL('../shared/downloads/fun-fest-hub-sync.zip', import.meta.url).href)}?v=${esc(SYNC_VERSION)}" download="Fun Fest Hub Sync.zip">⬇ Download</a>`;
+/** Setup › Connections: the extension itself, to download (how to install it is in connhelp.js). */
+export const syncRow = () => `<tr><td><b>Fun Fest Hub Sync</b> (Chrome extension)<div class="small muted">Loads the registers and PonchoPay by itself. Needed on one computer only, with Chrome. <button type="button" class="link" data-connhelp="sync">How to install it</button></div><div id="syncHas" class="small"></div></td>
     <td class="small">Version ${esc(SYNC_VERSION)}</td>
-    <td><div class="actions"><a class="btn" style="text-decoration:none" id="syncGet" href="${esc(new URL('../shared/downloads/fun-fest-hub-sync.zip', import.meta.url).href)}?v=${esc(SYNC_VERSION)}" download="Fun Fest Hub Sync.zip">⬇ Download</a></div></td></tr>
-  <tr class="ds-subrow"><td colspan="3"><details class="ds-sub" id="syncHow"><summary><b>How to install it</b> <span class="small muted">about 5 minutes</span></summary>
-    <ol class="small" style="margin:.8rem 0 0">
-      <li>On the computer that will do the loading, press <b>Download</b> in Chrome.</li>
-      <li>Open the downloaded file and take the <b>Fun Fest Hub Sync</b> folder out of it: on Windows, right-click it › <b>Extract All</b>; on a Mac, double-click it. Keep the folder somewhere permanent, such as Documents.</li>
-      <li>In Chrome, type <code>chrome://extensions</code> in the address bar <button type="button" class="small" data-copy="chrome://extensions">Copy</button> and turn on <b>Developer mode</b> (top right).</li>
-      <li>Press <b>Load unpacked</b> and choose the <b>Fun Fest Hub Sync</b> folder (the one with the file <i>manifest.json</i> in it).</li>
-      <li>In the same Chrome, sign in to this Hub, to head office’s Registers and, if you use Payments, to PonchoPay (their names above open them).</li>
-      <li>Refresh this page and press <b>Load now</b> next to each.</li></ol>
-    <p class="small muted">Don’t move or delete the folder afterwards. <b>Updating:</b> download it again, put the new files in the same folder in place of the old ones, and press the reload arrow on the extension at <code>chrome://extensions</code>.</p></details></td></tr>`;
+    <td><div class="actions">${syncLink('syncGet')}</div></td></tr>`;
 const newer = (a, b) => { const [x, y] = [a, b].map(v => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 /** Says whether this browser has it, and when there's a newer one to download (versions before 1.1.2 don't tell theirs). */
 export async function bindSync(root) {

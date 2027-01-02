@@ -81,10 +81,10 @@ export function connectionCard(extra = '') {   // extra: the order loading sched
       <summary><b>WordPress login and order schedule</b> <span class="small muted">${c.user && c.pass ? `connected as ${esc(c.user)}` : 'not set up'}</span></summary>
       <form id="invConn" class="stack" style="max-width:520px;margin-top:.8rem">
         <p class="small muted">One login is used for all the club sites (${Object.values(CLUBS).map(k => esc(k.label)).join(', ')}).</p>
-        <label>WordPress username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
+        <label>WordPress email or username (or WooCommerce consumer key <code>ck_…</code>)<input name="user" value="${esc(c.user)}" autocomplete="off" required></label>
         <label>Application password (or consumer secret <code>cs_…</code>)<input name="pass" type="password" value="${esc(c.pass)}" autocomplete="new-password" required></label>
-        <p class="small muted">To get an application password: WordPress admin › <b>Users › Profile</b> › <b>Application Passwords</b>,
-          name it “Fun Fest Hub”, click <i>Add</i> and paste the code here. It's saved only in this browser on this computer.
+        <p class="small muted">Use an application password, not the one you sign in to WordPress with: <button type="button" class="link" data-connhelp="wp">how to create one</button>.
+          It's kept in this browser and, for the order fetch, in the database, where it can't be read back.
           Alternatively WooCommerce › Settings › Advanced › REST API › Add key with <b>Read</b> permission.</p>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary">Save &amp; test</button><button type="button" id="connForget">Forget</button></div>
       </form>

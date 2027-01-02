@@ -317,7 +317,7 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
   const stale = d => !d || (Date.now() - new Date(d)) > 2 * 86400000, sub = html => (html ? `<tr class="ds-subrow"><td colspan="3">${html}</td></tr>` : '');
   return `
     <div class="card" id="dataSources">
-      <h2 style="margin-top:0">Data sources and connections</h2>
+      <div style="display:flex;gap:.6rem;align-items:center"><h2 style="margin:0;flex:1">Data sources and connections</h2><button type="button" class="link" data-connhelp="">❓ Help</button></div>
       <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
