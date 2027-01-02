@@ -47,6 +47,12 @@ fieldset.venues { border: 1px solid var(--line, #ddd); border-radius: 8px; paddi
 fieldset.venues label.inline { display: inline-flex; gap: 4px; align-items: center; margin-right: 12px; }
 
 .status-row { display: flex; gap: .8rem; align-items: flex-start; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--radius, 8px); background: #fff; }
+.status-row { flex-wrap: wrap; }
+.status-row .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.status-row [data-auto] .msg { margin: .5rem 0 0 !important; }
+.status-row .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.status-row .dot { background: #cbd5e1; }
+.status-row.busy .dot { background: #6366f1; box-shadow: 0 0 0 4px #e0e7ff; }
 .status-row .dot { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; margin-top: .2rem; }
 .status-row.ok .dot { background: #16a34a; box-shadow: 0 0 0 4px #dcfce7; }
 .status-row.bad .dot { background: #dc2626; box-shadow: 0 0 0 4px #fee2e2; }
@@ -184,3 +190,4 @@ ul.rates li { padding: .15rem 0; }
 ul.rates button { padding: .05rem .45rem; margin-left: .3rem; }
 .chase ul { margin: .4rem 0 0; padding-left: 1.1rem; }
 .chase li { margin: .3rem 0; }
+.site-link { white-space: nowrap; }

@@ -41,3 +41,12 @@ test('status: WordPress goes red when orders haven\'t been fetched for over a da
   assert.equal(ordersFresh({ woo_synced_at: '2026-12-04T10:00:00Z', woo_last_error: 'x' }, now), false);
   assert.equal(ordersFresh({}, now), false);
 });
+
+test('status: Registers and PonchoPay follow the last load of the Chrome extension, else the database', async () => {
+  const { loadState } = await import('../shared/connstatus.js');
+  assert.equal(loadState({ running: true, last: { ok: false, at: now } }, true, now), 'busy');
+  assert.equal(loadState({ last: { ok: true, at: now - 36e5 } }, false, now), 'ok');
+  assert.equal(loadState({ last: { ok: false, at: now - 36e5 } }, true, now), 'bad');
+  assert.equal(loadState({ last: { ok: true, at: now - 3 * 864e5 } }, true, now), 'bad', 'nothing loaded for over 2 days');
+  assert.deepEqual([loadState(null, true, now), loadState(null, false, now), loadState(null, null, now), loadState({}, null, now)], ['ok', 'bad', '', '']);
+});
