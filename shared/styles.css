@@ -219,3 +219,6 @@ button.link { background: none; border: 0; padding: .2rem 0; color: var(--brand,
   .risk-doc tr { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin-bottom: .6rem; } .risk-doc td { border: 0; padding: .2rem 0; }
   .risk-doc td:not(:first-child)::before { content: attr(data-l); display: block; font-size: .72rem; color: #6b6870; } .risk-doc td:first-child { font-size: 1rem; } .risk-doc td.none { display: none; }
 }
+dialog.riskwide { max-width: 1250px; }   /* a risk assessment being changed */
+.risk-doc textarea, .risk-doc select, .risk-doc section input { width: 100%; margin: 0; padding: .35rem .4rem; font-size: .85rem; } .risk-doc textarea { resize: vertical; min-height: 2.6rem; overflow: hidden; }
+.risk-doc section[data-part] { display: grid; gap: .4rem; margin-top: .8rem; } .risk-doc section[data-part] input { font-weight: 700; } .risk-doc section[data-part] button { justify-self: start; } .risk-doc td button { margin-top: .3rem; }

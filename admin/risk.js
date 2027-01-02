@@ -10,7 +10,7 @@ import { clubsLoaded } from '../shared/clubs.js';
 import { allRows } from '../shared/allrows.js';
 import { uniqueActivities, dayRisks, everyDayForms, formsFor, reviewState, readActivities, readFileName, formProblem, dayTasks, doneFor, filedLate, searchRecords, riskPdf } from '../shared/risk.js';
 import { BUCKET, riskForm, riskSign, riskViewHTML, openForm, openFilled, filledPdf, stampInfo, formContent, standardPdf, openStandard } from '../shared/riskform.js';
-import { COLUMNS, RISK_LEVELS, clubTitle, siteName, riskDocHTML, cleanContent, contentProblem, toPlaces } from '../shared/riskdoc.js';
+import { COLUMNS, RISK_LEVELS, clubTitle, siteName, cleanContent, contentProblem, toPlaces } from '../shared/riskdoc.js';
 import { CLUBS, loadJsPDF } from './invoice.js';
 
 const ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png';
@@ -60,7 +60,7 @@ export async function riskPane(box, ctx) {
   const task = t => { const i = tasks.indexOf(t), r = doneFor(filed, t, tasks), f = t.form;
     return `<div class="risk-form">${f ? `<button type="button" class="link" data-task="${i}">📄 ${esc(f.title)}</button> ${review(f, today)}${t.other ? ` <span class="pill warn">Written for ${esc(clubsOf(f))}</span>` : ''}` : `<span class="pill bad">No form</span> <button type="button" class="small" data-new="${esc(t.name)}">✏ Write the form</button> <button type="button" class="small" data-add="${esc(t.name)}">📎 Add a file</button>`}
       <div class="small">${r ? `<span class="pill ${r.problems ? 'warn' : 'ok'}">✔ Filed ${filedLate(r) ? `late, ${esc(long(r.done_at.slice(0, 10)))}` : esc(at(r.done_at))}</span> ${esc(r.signers.join(', '))} <button type="button" class="link" data-rec="${r.id}">View</button> <button type="button" class="small" data-sign="${r.id}">✍ Add signature</button>`
-        : day <= today ? `${day < today && day >= first && !t.daily ? '<span class="pill bad">Not filed</span> ' : ''}<button type="button" class="small ${day === today && !t.daily ? 'primary' : ''}" data-task="${i}">📝 Fill in and sign</button>` : ''}</div></div>`; };
+        : day <= today ? `${t.daily ? '' : day === today ? (f ? '<span class="pill warn">To sign</span>' : '') : day >= first ? '<span class="pill bad">Not filed</span>' : ''}` : ''}</div></div>`; };
   const formRow = (f, other) => `<div class="risk-form"><button type="button" class="link" data-open="${f.id}">📄 ${esc(f.title)}</button> ${review(f, today)}${other ? ` <span class="pill warn">Written for ${esc(clubsOf(f))}</span>` : ''}</div>`;
   box.innerHTML = `
     <div class="card"><div class="toolbar">
@@ -111,7 +111,7 @@ export async function riskPane(box, ctx) {
   $('#rkFiles').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addForms(c, files); };
   box.onclick = e => {
     const b = e.target.closest('[data-open],[data-edit],[data-add],[data-new],[data-task],[data-rec],[data-sign]'); if (!b) return;
-    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), place: placeOf(club), me: ctx.me, day, past: day < today, edit: (f, x, row) => writeForm(c, f, x, row) };
+    const rec = [...filed, ...recs].find(r => r.id === (b.dataset.rec || b.dataset.sign)), fc = { sb, dlg: ctx.dlg, club, clubLabel: ctx.clubLabel(club), place: placeOf(club), me: ctx.me, day, past: day < today, edit: editor(c) };
     if (b.dataset.sign) return riskSign(fc, rec, ctx.staff, again);
     if (b.dataset.rec) return viewRecord(ctx, rec, again);
     if (b.dataset.task) { const t = tasks[+b.dataset.task]; const r = doneFor(filed, t, tasks); return r ? viewRecord(ctx, r, again) : day <= today ? riskForm(fc, t, again) : showForm(c, t.form, t.daily ? '' : t.name); }
@@ -228,26 +228,26 @@ function addForms(ctx, files, activity) {
   };
 }
 
-/** A form to read, not being filled in. */
-async function showForm(ctx, f, activity = '') {
-  const { sb, dlg } = ctx; if (!f.standard) return openForm(sb, f);
-  const info = { ...clubInfo(ctx), activity, edit: true };   // always as the club picked
-  dlg.innerHTML = '<div class="stack"><div data-doc><p class="muted">Loading the form…</p></div><div class="toolbar"><button type="button" class="primary" data-x>Close</button><button type="button" data-pdf>🖨 PDF</button><button type="button" data-ed>✏ Edit</button></div></div>';
-  dlg.classList.add('xwide'); dlg.addEventListener('close', () => dlg.classList.remove('xwide'), { once: true });
-  dlg.showModal(); dlg.scrollTop = 0; dlg.querySelector('[data-x]').onclick = () => dlg.close();
-  const box = dlg.querySelector('[data-doc]');
-  try {
-    const content = await formContent(sb, f); if (!box.isConnected) return;
-    box.innerHTML = riskDocHTML(f, content, info);
-    dlg.querySelector('[data-pdf]').onclick = () => openStandard(sb, f, info, content); 
-    const change = row => { dlg.close(); setTimeout(() => writeForm(ctx, f, content, row), 0); };
-    dlg.querySelector('[data-ed]').onclick = () => change(-1); box.onclick = ev => { const b = ev.target.closest('[data-change]'); if (b) change(+b.dataset.change); };
-  } catch (e) { box.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
+/** A form opened from a list: to read and change, not to fill in. */
+function showForm(ctx, f, activity = '') {
+  const { sb, dlg, club } = ctx; if (!f.standard) return openForm(sb, f);
+  riskForm({ sb, dlg, club, clubLabel: ctx.clubLabel(club), place: placeOf(club), sign: false, edit: editor(ctx) }, { name: activity || f.title, form: f, daily: !activity }, ctx.again);
+}
+/** What the pop-up needs to change a form where it's read (riskForm's ctx.edit). */
+const editor = ctx => ({ places: clubsLoaded.map(x => placeOf(x.slug)), brand: org.brand, save: (f, content) => newVersion(ctx, f, { title: f.title, activities: f.activities, clubs: f.clubs, every_day: f.every_day, review_on: f.review_on }, content), details: (f, content) => writeForm(ctx, f, content) });
+/** Saves what a form says: a new row, and the old one is archived. Refused if somebody else has changed it meanwhile. */
+async function newVersion({ sb, me }, f, v, content) {
+  const a = await sb.from('risk_forms').insert({ ...v, content, path: f.path || null, file_name: f.file_name || null, uploaded_by: me?.name || me?.email || null }).select(FORM_COLS).single();
+  if (a.error) throw new Error(a.error.message);
+  if (!f.id) return a.data;
+  const off = id => sb.from('risk_forms').update({ archived_at: new Date().toISOString() }).eq('id', id).is('archived_at', null).select('id'), old = await off(f.id);
+  if (!old.error && old.data.length) return a.data;
+  await off(a.data.id); throw new Error(old.error?.message || 'Somebody else has changed this form since you opened it. Close it and open it again.');
 }
 
-/** Write a standard form, or change one (f.id). row: the risk to open. Changing what it says makes a new version; the old one stays with what was filed on it. */
-function writeForm(ctx, f, content, row0 = -1) {
-  const { sb, dlg, known, again, me } = ctx; let c = { written: content.written || '', rows: content.rows.map(r => ({ ...r })), sections: content.sections.map(s => ({ ...s })) };
+/** Write a standard form, or change one (f.id). Changing what it says makes a new version; the old one stays with what was filed on it. */
+function writeForm(ctx, f, content) {
+  const { sb, dlg, known, again } = ctx; let c = { written: content.written || '', rows: content.rows.map(r => ({ ...r })), sections: content.sections.map(s => ({ ...s })) };
   const before = JSON.stringify(cleanContent(content)), $ = s => dlg.querySelector(s), val = (el, n) => el.querySelector(`[name=${n}]`).value;
   const read = () => { c = { written: val(dlg, 'written'), rows: [...dlg.querySelectorAll('[data-r]')].map(el => Object.fromEntries(COLUMNS.map(([k]) => [k, val(el, k)]))), sections: [...dlg.querySelectorAll('[data-s]')].map(el => ({ title: val(el, 'stitle'), lines: val(el, 'slines').split('\n') })) }; };
   const level = (k, v) => `<select name="${k}">${['', ...RISK_LEVELS, ...(v && !RISK_LEVELS.includes(v) ? [v] : [])].map(l => `<option ${l === (v || '') ? 'selected' : ''} value="${esc(l)}">${esc(l) || 'Not set'}</option>`).join('')}</select>`;
@@ -283,15 +283,13 @@ function writeForm(ctx, f, content, row0 = -1) {
     ev.preventDefault(); read(); const v = readFields($('.risk-fields'), known), tidy = cleanContent(toPlaces(cleanContent(c), clubsLoaded.map(x => placeOf(x.slug)), org.brand)), bad = formProblem(v) || contentProblem(tidy); if (bad) return say(bad);
     const b = $('.primary'), changed = JSON.stringify(tidy) !== before; b.disabled = true;
     try {
-      const q = f.id && !changed ? await sb.from('risk_forms').update(row(v)).eq('id', f.id) : await sb.from('risk_forms').insert({ ...row(v), content: tidy, path: f.path || null, file_name: f.file_name || null, uploaded_by: me?.name || me?.email || null });
-      if (q.error) throw new Error(q.error.message);
-      if (f.id && changed) { const r = await sb.from('risk_forms').update({ archived_at: new Date().toISOString() }).eq('id', f.id); if (r.error) throw new Error(r.error.message); }
+      if (!f.id || changed) await newVersion(ctx, f, row(v), tidy);
+      else { const q = await sb.from('risk_forms').update(row(v)).eq('id', f.id); if (q.error) throw new Error(q.error.message); }
       dlg.close(); toast('Saved ✓'); again();
     } catch (e) { b.disabled = false; say(e.message); }
   }
   dlg.classList.add('wide'); dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
-  draw(row0); dlg.showModal(); dlg.scrollTop = 0;
-  const at = dlg.querySelector(`[data-r="${row0}"]`); if (at) { at.scrollIntoView({ block: 'start' }); at.querySelector('[name=item]').focus({ preventScroll: true }); }
+  draw(); dlg.showModal(); dlg.scrollTop = 0;
 }
 
 function editForm(ctx, f) {

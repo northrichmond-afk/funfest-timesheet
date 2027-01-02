@@ -8,6 +8,19 @@ import { LEVELS, filedLate } from './risk.js';
 export const COLUMNS = [['item', 'Activity, area or hazard', 42], ['hazard', 'What could go wrong', 48], ['harm', 'Who might be harmed, and how', 46], ['controls', 'What we do to reduce the risk', 77],
   ['level', 'Risk level', 17], ['left', 'Risk left after this', 18], ['further', 'Further action', 21]];
 export const RISK_LEVELS = ['Low', 'Low–Medium', 'Medium', 'Medium–High', 'High'];
+const levelBox = (k, v) => `<select name="c_${k}">${['', ...RISK_LEVELS, ...(v && !RISK_LEVELS.includes(v) ? [v] : [])].map(l => `<option value="${esc(l)}" ${l === (v || '') ? 'selected' : ''}>${esc(l) || 'Not set'}</option>`).join('')}</select>`;
+/** One risk to type in; i = its place in the content it came from ('' = a new one). */
+export const riskRow = (r = {}, i = '') => `<tr data-row="${i}">${COLUMNS.map(([k, l]) => `<td data-l="${l}">${k === 'level' || k === 'left' ? levelBox(k, r[k]) : `<textarea name="c_${k}" aria-label="${l}" rows="2" maxlength="${k === 'controls' ? 4000 : 2000}">${esc(r[k] || '')}</textarea>`}${k === 'item' ? '<button type="button" class="small" data-delrow>✕ Remove</button>' : ''}</td>`).join('')}</tr>`;
+export const partBox = (s = { title: '', lines: [] }, i = '') => `<section data-part="${i}"><input name="c_title" aria-label="Heading" placeholder="Heading, e.g. Emergency procedures" value="${esc(s.title)}" maxlength="120"><textarea name="c_lines" aria-label="One point per line" placeholder="One point per line" rows="2">${esc(s.lines.join('\n'))}</textarea><button type="button" class="small" data-delrow>✕ Remove</button></section>`;
+/** What's typed in the boxes, tidied for saving. content: what they were filled from; place: the club it's open at; places: every club of the business (toPlaces). */
+export function readDoc(root, content, place, places, brand) {
+  const name = place?.name && new RegExp(`(?<!\\w)${place.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'g');
+  // A box that hasn't been touched keeps its {club} and {site}; a changed one gets them back
+  const keep = (v, was = '') => (fillText(was, place) === v ? was : /\{club\}/i.test(was) && name ? v.replace(name, '{club}') : v), val = (el, n) => el.querySelector(`[name=c_${n}]`).value;
+  return cleanContent(toPlaces({ written: content.written,
+    rows: [...root.querySelectorAll('[data-row]')].map(el => Object.fromEntries(COLUMNS.map(([k]) => [k, keep(val(el, k), content.rows[el.dataset.row || -1]?.[k])]))),
+    sections: [...root.querySelectorAll('[data-part]')].map(el => { const was = content.sections[el.dataset.part || -1]; return { title: keep(val(el, 'title'), was?.title), lines: keep(val(el, 'lines'), (was?.lines || []).join('\n')).split('\n') }; }) }, places, brand));
+}
 const levelPill = l => (/high/i.test(l) ? 'bad' : /medium/i.test(l) ? 'warn' : 'ok');
 
 /** The site's name from the club's venue: "Kings C of E Primary School (Cumberland Road, …)" → "Kings C of E Primary School". */
@@ -20,8 +33,9 @@ export function clubTitle({ brand = 'Fun Fest', name = '', venue = '' } = {}) {
 /** What it's about: the activity, else the form's name ("Site Risk Assessment" → "Site"). */
 const subject = (f, info) => info.activity || f.title.replace(/\s*risk assessment$/i, '') || f.title;
 /** The wording is kept once for every club, with {club} and {site} where a club's name or its school goes. place = { name, venue }, as clubTitle. */
+const fillText = (v, place) => String(v ?? '').replace(/\{club\}/gi, () => place?.name || 'the club').replace(/\{site\}/gi, () => siteName(place?.venue) || 'the school');
 const inWords = (c, fn) => ({ ...c, rows: c.rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fn(v)]))), sections: c.sections.map(s => ({ title: fn(s.title), lines: s.lines.map(fn) })) });
-export const fillPlaces = (c, place) => inWords(c, v => String(v ?? '').replace(/\{club\}/gi, () => place?.name || 'the club').replace(/\{site\}/gi, () => siteName(place?.venue) || 'the school'));
+export const fillPlaces = (c, place) => inWords(c, v => fillText(v, place));
 /** A club's own names typed in the wording become the places: "Kings School" → "{site}", "Fun Fest Riverside" → "Fun Fest {club}". */
 export function toPlaces(c, places, brand = 'Fun Fest') {
   const safe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), swaps = places.flatMap(p => [[siteName(p.venue), '{site}'], [p.name && `${brand} ${p.name}`, `${brand} {club}`]])
@@ -44,13 +58,13 @@ const when = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', tim
 /** The box under the title. info: { day, name } of the assessment (none: a form not being filled in). */
 export const docFacts = (f, c, info = {}) => [['Date of assessment', info.day ? longDate(info.day) : ''], ['Name of assessor', info.name || ''], ['Review date', f.review_on ? longDate(f.review_on) : 'Not set'], ['Form written', c.written || 'Not known']];
 
-/** On a page: a table, or one card per row on a phone. info: { place: the club's { brand, name, venue }, activity, day, name, edit: with a button to change each risk } */
+/** On a page: a table, or one card per row on a phone. info: { place: the club's { brand, name, venue }, activity, day, name, edit: with boxes to change it in (readDoc) } */
 export function riskDocHTML(f, content, info) {
   const c = fillPlaces(content, info.place);
   return `<article class="risk-doc"><header><img src="${new URL('./brand/fun-fest-logo.png', import.meta.url).href}" alt=""><div><h3>${esc(clubTitle(info.place))}</h3><p>Risk assessment: <b>${esc(subject(f, info))}</b></p></div></header>
     <dl>${docFacts(f, c, info).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v) || '—'}</dd></div>`).join('')}</dl>
-    ${c.rows.length ? `<table><thead><tr>${COLUMNS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${c.rows.map((r, i) => `<tr>${COLUMNS.map(([k, l]) => `<td data-l="${l}"${r[k] ? '' : ' class="none"'}>${['level', 'left'].includes(k) && r[k] ? `<span class="pill ${levelPill(r[k])}">${esc(r[k])}</span>` : esc(r[k]).replace(/\n/g, '<br>')}${info.edit && k === 'item' ? `<div><button type="button" class="small" data-change="${i}">✏ Change</button></div>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="msg warn small">No risks are written down on this form yet.</p>'}
-    ${c.sections.map(s => `<section><h4>${esc(s.title)}</h4><ul>${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`).join('')}</article>`;
+    ${c.rows.length || info.edit ? `<table><thead><tr>${COLUMNS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${info.edit ? c.rows.map(riskRow).join('') : c.rows.map(r => `<tr>${COLUMNS.map(([k, l]) => `<td data-l="${l}"${r[k] ? '' : ' class="none"'}>${['level', 'left'].includes(k) && r[k] ? `<span class="pill ${levelPill(r[k])}">${esc(r[k])}</span>` : esc(r[k]).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="msg warn small">No risks are written down on this form yet.</p>'}
+    ${info.edit ? `<div><button type="button" class="small" data-addrow>➕ Add a risk to the form</button> <button type="button" class="small" data-addpart>➕ Add a part</button></div>${c.sections.map(partBox).join('')}` : c.sections.map(s => `<section><h4>${esc(s.title)}</h4><ul>${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`).join('')}</article>`;
 }
 
 let jsPdf = null, logo = null;

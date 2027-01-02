@@ -6,7 +6,7 @@ import { esc, toast } from './ui.js';
 import { signaturePad } from './signature.js';
 import { ANSWERS } from './safety.js';
 import { LEVELS, riskChecks, recordProblem, filedLate } from './risk.js';
-import { riskDocHTML, riskDocPdf, loadPdf } from './riskdoc.js';
+import { riskDocHTML, riskDocPdf, loadPdf, readDoc, riskRow, partBox, cleanContent, contentProblem } from './riskdoc.js';
 
 export const BUCKET = 'risk-forms';
 const isPdf = f => !f.standard && /\.pdf$/i.test(f.file_name), shows = f => /\.(pdf|png|jpe?g)$/i.test(f.file_name);
@@ -64,42 +64,65 @@ export async function openStandard(sb, f, info, content = null) {
 const close = (dlg, cls) => dlg.addEventListener('close', () => { dlg.oncancel = null; dlg.classList.remove(cls); }, { once: true });
 const sigBox = '<canvas class="sigpad"></canvas><button type="button" data-clear class="small">Clear</button>';
 
-/** ctx = { sb, dlg, club, clubLabel, me: { name }, place: { brand, name, venue } for the title (clubTitle), day, past: that day is over, edit(form, content, row): for admins, changes the form }; task = { key, name, form, other } (dayTasks) */
+/** ctx = { sb, dlg, club, clubLabel, me: { name }, place: { brand, name, venue } for the title (clubTitle), day, past: that day is over, edit: for admins, the form itself can be changed here: { places, brand, save(form, content) → the new version, details(form, content) }, sign: false = only to read and change, not to fill in }; task = { key, name, form, other } (dayTasks) */
 export function riskForm(ctx, task, done) {
-  const { dlg, sb } = ctx, id = crypto.randomUUID(), f = task.form, past = !!ctx.past, qs = riskChecks(!!f, past), info = { name: ctx.me?.name || '', date: shortDay(ctx.day) };
+  let f = task.form;
+  const { dlg, sb } = ctx, id = crypto.randomUUID(), sign = ctx.sign !== false, past = !!ctx.past, qs = riskChecks(!!f, past), info = { name: ctx.me?.name || '', date: shortDay(ctx.day) };
   const made = f && isPdf(f) ? filledPdf(sb, f, info).then(b => URL.createObjectURL(new Blob([b], { type: 'application/pdf' }))) : null; made?.catch(() => {});
   const risk = () => `<div class="risk-item" data-risk><label>What’s the risk?<textarea name="risk" rows="2" maxlength="500"></textarea></label>
     <label>How high?<select name="level"><option value="">Choose…</option>${Object.entries(LEVELS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
     <label>What are you doing about it?<textarea name="action" rows="2" maxlength="500"></textarea></label><button type="button" class="small" data-del>✕ Remove</button></div>`;
   dlg.innerHTML = `<form class="stack safety-form" novalidate><h2>📝 ${esc(task.name)}</h2>
-    <p class="small muted" style="margin:0">Risk assessment for ${past ? `<b>${esc(longDay(ctx.day))}</b>` : 'today'}, ${esc(ctx.clubLabel)}.</p>${past ? '<div class="msg warn small">That day is over, so this is marked as filed late, with the real date and time you sign it.</div>' : ''}
-    ${f?.standard ? `${task.other ? '<div><span class="pill warn">Written for another club</span></div>' : ''}<div data-doc><p class="muted">Loading the form…</p></div><div><button type="button" class="small" data-read>🖨 Open as a PDF</button>${ctx.edit ? ' <button type="button" class="small" data-change>✏ Edit this form</button>' : ''}</div>` : f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
-    <ol class="safety-q">${qs.map((q, i) => `<li data-q="${i}"><div>${esc(q)}</div><div class="safety-a" role="radiogroup" aria-label="${esc(q)}">${Object.entries(ANSWERS).map(([k, l]) => `<label class="${k}"><input type="radio" name="a${i}" value="${k}"><span>${l}</span></label>`).join('')}</div>
+    ${sign ? `<p class="small muted" style="margin:0">Risk assessment for ${past ? `<b>${esc(longDay(ctx.day))}</b>` : 'today'}, ${esc(ctx.clubLabel)}.</p>${past ? '<div class="msg warn small">That day is over, so this is marked as filed late, with the real date and time you sign it.</div>' : ''}` : ''}${ctx.edit && f?.standard ? '<p class="small muted" style="margin:0">Change any risk by typing in it.</p>' : ''}
+    ${f?.standard ? `${task.other ? '<div><span class="pill warn">Written for another club</span></div>' : ''}<div data-doc><p class="muted">Loading the form…</p></div><div><button type="button" class="small" data-read>🖨 Open as a PDF</button>${ctx.edit ? ' <button type="button" class="small" data-details>⚙ Name, clubs and review date</button> <button type="button" class="small primary" data-keep disabled>💾 Save changes to the form</button>' : ''}</div>` : f ? `<div><button type="button" class="primary" data-read>📄 Read the form</button>${task.other ? ' <span class="pill warn">Written for another club</span>' : ''}</div>${isPdf(f) ? '<div class="risk-view" data-view></div>' : ''}` : '<div class="msg warn small">There’s no form for this activity yet, so write down the risks below.</div>'}
+    <div class="stack ${sign ? '' : 'hidden'}"><ol class="safety-q">${qs.map((q, i) => `<li data-q="${i}"><div>${esc(q)}</div><div class="safety-a" role="radiogroup" aria-label="${esc(q)}">${Object.entries(ANSWERS).map(([k, l]) => `<label class="${k}"><input type="radio" name="a${i}" value="${k}"><span>${l}</span></label>`).join('')}</div>
       <label class="small hidden" data-note="${i}">What’s the problem, and what have you done about it?<textarea name="n${i}" rows="2" maxlength="1000"></textarea></label></li>`).join('')}</ol>
     <div class="stack" data-risks><b>${f ? `Any other risks ${past ? 'that day' : 'today'}?` : 'Risks'}</b>${f ? '<span class="small muted">Only ones that aren’t on the form.</span>' : risk()}</div>
     <div><button type="button" class="small" data-more>➕ Add a risk</button></div>
     <label>Notes (optional)<textarea name="notes" rows="2" maxlength="2000"></textarea></label>
-    <div><div class="small" style="font-weight:600;margin-bottom:.3rem">Signed by ${esc(ctx.me?.name || '')}</div>${sigBox}</div>
-    <div class="msgs"></div><div style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-save>✔ Sign and file</button><button type="button" data-x>Cancel</button></div></form>`;
+    <div><div class="small" style="font-weight:600;margin-bottom:.3rem">Signed by ${esc(ctx.me?.name || '')}</div>${sigBox}</div></div>
+    <div class="msgs"></div><div style="display:flex;gap:.5rem;flex-wrap:wrap">${sign ? '<button class="primary" data-save>✔ Sign and file</button>' : ''}<button type="button" data-x>${sign ? 'Cancel' : 'Close'}</button></div></form>`;
   const form = dlg.querySelector('form'), $ = s => form.querySelector(s); let touched = false;
   dlg.oncancel = ev => { if (touched) ev.preventDefault(); };   // Escape doesn't throw away what's been written
-  const size = f?.standard ? 'xwide' : 'wide', about = { place: ctx.place, edit: !!ctx.edit, activity: task.daily ? '' : task.name, day: ctx.day, name: info.name }; let content = null;
+  const size = f?.standard ? (ctx.edit ? 'riskwide' : 'xwide') : 'wide', about = { place: ctx.place, edit: !!ctx.edit, activity: task.daily ? '' : task.name, day: ctx.day, name: info.name }; let content = null;
   close(dlg, size); dlg.classList.add(size);
   dlg.showModal(); dlg.scrollTop = 0;
   const pad = signaturePad($('canvas'));
   $('[data-clear]').onclick = () => pad.clear();
-  $('[data-read]')?.addEventListener('click', () => (f.standard ? openStandard(sb, f, about, content) : openFilled(sb, f, info, made)));
-  const drawDoc = () => formContent(sb, f).then(c => { content = c; const box = $('[data-doc]'); if (box) box.innerHTML = riskDocHTML(f, c, about); })
+  $('[data-read]')?.addEventListener('click', () => (f.standard ? openStandard(sb, f, about, read()) : openFilled(sb, f, info, made)));
+  const drawDoc = () => formContent(sb, f).then(c => { content = c; const box = $('[data-doc]'); if (box) draw(); })
     .catch(e => { const box = $('[data-doc]'); if (!box) return; box.innerHTML = `<div class="msg bad">Couldn’t load the form: ${esc(e.message)} <button type="button" class="small">Try again</button></div>`; box.querySelector('button').onclick = drawDoc; });
+  // An admin changes the form where it's read: saved as a new version, by itself or when it's signed
+  const read = () => (ctx.edit && content && $('[data-row],[data-part]') ? readDoc($('[data-doc]'), content, ctx.place, ctx.edit.places, ctx.edit.brand) : content);
+  const changed = () => !!ctx.edit && !!content && JSON.stringify(read()) !== JSON.stringify(cleanContent(content));
+  const grow = t => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; };
+  let saved = false;
+  const keepForm = async () => {
+    const c = read(), why = contentProblem(c); if (why) { bad(why); return false; }
+    try { f = await ctx.edit.save(f, c); } catch (e) { bad(offline(e.message)); return false; }
+    saved = true; content = c; draw(); return true;
+  };
+  const draw = () => { const box = $('[data-doc]'); if (!box) return; box.innerHTML = riskDocHTML(f, content, about); box.querySelectorAll('textarea').forEach(grow); if ($('[data-keep]')) $('[data-keep]').disabled = true; };
   if (f?.standard) drawDoc();
-  form.addEventListener('click', ev => { const b = ev.target.closest('[data-change]'); if (!b || !content || (touched && !window.confirm('Leave to edit the form? What you’ve filled in here isn’t kept.'))) return; // eslint-disable-line no-alert
-    dlg.close(); setTimeout(() => ctx.edit(f, content, b.dataset.change === '' ? -1 : +b.dataset.change), 0); });
+  if (ctx.edit && f?.standard) {
+    dlg.addEventListener('close', () => { if (saved) done?.(); }, { once: true });
+    const box = $('[data-doc]'), mark = () => { touched = true; $('[data-keep]').disabled = !changed(); };
+    box.addEventListener('input', ev => { if (ev.target.tagName === 'TEXTAREA') grow(ev.target); mark(); });
+    box.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return;
+      if (b.matches('[data-delrow]')) b.closest('[data-row],[data-part]').remove();
+      else if (b.matches('[data-addrow]')) { box.querySelector('tbody').insertAdjacentHTML('beforeend', riskRow()); box.querySelector('tbody tr:last-child textarea').focus(); }
+      else if (b.matches('[data-addpart]')) { box.querySelector('.risk-doc').insertAdjacentHTML('beforeend', partBox()); box.querySelector('[data-part]:last-child input').focus(); } else return;
+      mark(); });
+    $('[data-keep]').onclick = async ev => { ev.target.disabled = true; $('.msgs').innerHTML = ''; if (await keepForm()) toast('Form saved ✓'); else ev.target.disabled = false; };
+    $('[data-details]').onclick = () => { if (!content) return; if (touched && (changed() || sign) && !window.confirm('Leave this? What you’ve written here and not saved isn’t kept.')) return; // eslint-disable-line no-alert
+      dlg.close(); setTimeout(() => ctx.edit.details(f, content), 0); };
+  }
   // On a computer the form shows here too; phones show only a PDF's first page in a box, so they open it
   if ($('[data-view]') && window.matchMedia('(min-width: 900px) and (pointer: fine)').matches) made.then(url => {
     const box = $('[data-view]'); if (!box) return;
     const i = document.createElement('iframe'); i.src = `${url}#toolbar=0`; i.title = f.title; box.append(i);
   }).catch(() => {});
-  $('[data-x]').onclick = () => { if (!touched || window.confirm('Leave without filing this?')) dlg.close(); }; // eslint-disable-line no-alert
+  $('[data-x]').onclick = () => { if (!touched || (!sign && !changed()) || window.confirm(sign ? 'Leave without filing this?' : 'Leave without saving your changes?')) dlg.close(); }; // eslint-disable-line no-alert
   $('[data-more]').onclick = () => { $('[data-risks]').insertAdjacentHTML('beforeend', risk()); [...form.querySelectorAll('[name=risk]')].pop().focus(); };
   form.addEventListener('click', ev => ev.target.closest('[data-del]')?.closest('[data-risk]').remove());
   form.addEventListener('input', () => { touched = true; });
@@ -107,7 +130,7 @@ export function riskForm(ctx, task, done) {
     if (m) { $(`[data-note="${m[1]}"]`).classList.toggle('hidden', ev.target.value !== 'no'); $(`[data-q="${m[1]}"]`).classList.remove('todo'); } });
   const bad = t => { $('.msgs').innerHTML = `<div class="msg bad">${esc(t)}</div>`; };
   form.onsubmit = async ev => {
-    ev.preventDefault();
+    ev.preventDefault(); if (!sign) return;
     const fd = new FormData(form), checks = qs.map((q, i) => ({ q, a: fd.get(`a${i}`) || '', note: fd.get(`a${i}`) === 'no' ? String(fd.get(`n${i}`) || '').trim() : '' }));
     const risks = [...form.querySelectorAll('[data-risk]')].map(r => Object.fromEntries(['risk', 'level', 'action'].map(k => [k, r.querySelector(`[name=${k}]`).value.trim()]))).filter(r => r.risk || r.level || r.action);
     const why = recordProblem({ checks, risks }, !!f);
@@ -118,9 +141,10 @@ export function riskForm(ctx, task, done) {
     if (f?.standard && !content) return bad('The form hasn’t loaded yet, so it can’t be signed.');
     if (pad.isEmpty()) return bad('Please sign in the box.');
     const b = $('[data-save]'); b.disabled = true;
+    if (changed() && !await keepForm()) { b.disabled = false; return; }
     const { error } = await sb.rpc('risk_save', { p_id: id, p_club: ctx.club, p_activity: task.name, p_key: task.key, p_form: f?.id || null, p_checks: checks, p_risks: risks, p_notes: fd.get('notes') || null, p_signature: pad.toDataURL(), ...(past ? { p_day: ctx.day } : {}) }).then(r => r, e => ({ error: e }));
     b.disabled = false; if (error) return bad(offline(error.message));
-    dlg.close(); toast(`${task.name}: signed and filed ✔`); done?.();
+    saved = false; dlg.close(); toast(`${task.name}: signed and filed ✔`); done?.();
   };
 }
 

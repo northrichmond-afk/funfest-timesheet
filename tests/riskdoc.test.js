@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { siteName, clubTitle, cleanContent, contentProblem, docFacts, riskDocHTML, riskDocPdf, COLUMNS, fillPlaces, toPlaces } from '../shared/riskdoc.js';
+import { siteName, clubTitle, cleanContent, contentProblem, docFacts, riskDocHTML, riskDocPdf, COLUMNS, fillPlaces, toPlaces, readDoc } from '../shared/riskdoc.js';
 
 const row = { item: 'Hall', hazard: 'Wet floor', harm: 'Children: slips', controls: '- Mop\n- Sign', level: 'Medium', left: 'Low', further: 'No' };
 const f = { title: 'Crafts', review_on: '2027-07-01' };
@@ -43,5 +43,16 @@ test('one form for every club: {club} and {site} are filled in where it’s open
   assert.equal(fillPlaces(kept, A).rows[0].harm, 'Staff at St Ann’s and Fun Fest Riverside');
   assert.equal(fillPlaces(kept, B).sections[0].title, 'At Oak Primary School'); assert.equal(fillPlaces(kept, null).sections[0].title, 'At the school');
   assert.deepEqual(toPlaces(kept, [A, B]), kept); assert.equal(kept.written, 'July');
-  const html = riskDocHTML(f, kept, { place: B, edit: true }); assert.match(html, /Fun Fest Hilltop, Oak Primary School/); assert.match(html, /data-change="0"/); assert.ok(!riskDocHTML(f, kept, { place: B }).includes('data-change')); assert.ok(!html.includes('{site}'));
+  const html = riskDocHTML(f, kept, { place: B, edit: true }); assert.match(html, /Fun Fest Hilltop, Oak Primary School/); assert.ok(!riskDocHTML(f, kept, { place: B }).includes('<textarea')); assert.ok(!html.includes('{site}'));
+});
+test('changing a form where it’s read: untouched boxes stay as they were, changed ones get {club} and {site} back', () => {
+  const B = { name: 'Hilltop', venue: 'Oak Primary School (2 Road)' }, c = cleanContent({ written: 'July', rows: [{ ...row, harm: '{site} <b>' }, { ...row, item: 'Hilltop walk, {club}' }, row], sections: [{ title: 'Also', lines: ['a', 'b'] }] });
+  // Just enough of a page: each box holds what fillPlaces shows
+  const shown = fillPlaces(c, B), el = (data, o) => ({ dataset: data, querySelector: q => o[/c_(\w+)/.exec(q)[1]] }), boxes = o => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }]));
+  const rows = shown.rows.map((r, i) => el({ row: String(i) }, boxes(r))), parts = [el({ part: '0' }, boxes({ title: 'Also', lines: 'a\nb' }))], root = { querySelectorAll: q => (q === '[data-row]' ? rows : parts) };
+  const box = (i, k) => rows[i].querySelector(`[name=c_${k}]`), read = () => readDoc(root, c, B, [B], 'Fun Fest');
+  assert.match(riskDocHTML(f, c, { place: B, edit: true }), /<textarea name="c_harm"[^>]*>Oak Primary School &lt;b&gt;<\/textarea>/);
+  assert.equal(box(0, 'harm').value, 'Oak Primary School <b>'); assert.deepEqual(read(), c);
+  box(0, 'controls').value = 'Ask Oak Primary School'; box(0, 'level').value = 'High'; rows.pop(); parts[0].querySelector('c_lines').value = 'a\n\nc';
+  const n = read(); assert.equal(n.rows.length, 2); assert.equal(n.rows[0].controls, 'Ask {site}'); assert.equal(n.rows[0].level, 'High'); assert.equal(n.rows[1].item, 'Hilltop walk, {club}'); assert.deepEqual(n.sections[0].lines, ['a', 'c']);
 });
