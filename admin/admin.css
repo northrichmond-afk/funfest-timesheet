@@ -190,3 +190,4 @@ ul.rates li { padding: .15rem 0; }
 ul.rates button { padding: .05rem .45rem; margin-left: .3rem; }
 .chase ul { margin: .4rem 0 0; padding-left: 1.1rem; }
 .chase li { margin: .3rem 0; }
+.site-link { white-space: nowrap; }

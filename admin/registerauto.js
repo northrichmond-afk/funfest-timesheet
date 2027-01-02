@@ -5,6 +5,8 @@
 import { esc, toast } from '../shared/ui.js';
 import { DEFAULT_SCHEDULE } from '../shared/woosched.js';
 
+/** A source's name as a link that opens its website in a new tab (Status page and Setup › Connections); plain without an address. */
+export const siteLink = (name, url) => (url ? `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener" title="Open ${esc(name)}">${esc(name)} <span aria-hidden="true">↗</span></a>` : esc(name));
 /** Ask the extension; null when it isn't installed. */
 export function askExtension(m, wait = 2500) {
   return new Promise(done => {

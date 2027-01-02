@@ -1,5 +1,5 @@
 // Status: who is logged in, and the three things that load by themselves: WordPress (the club websites' orders), Registers (head
-// office) and PonchoPay. Each row has when it was last loaded, a link that opens its website and Load now. Registers and PonchoPay
+// office) and PonchoPay. Each row has when it was last loaded, its name as a link to its website and Load now. Registers and PonchoPay
 // are loaded by the Chrome extension (registerauto.js), so their Load now shows only in a browser that has it.
 import { sb } from '../shared/supabase.js';
 import { esc, toast } from '../shared/ui.js';
@@ -7,21 +7,21 @@ import { refreshOrders } from './payments.js';
 import { judge, loadState, when } from '../shared/connstatus.js';
 import { HO_REGISTERS } from '../shared/dobsync.js';
 import { registersLast } from './dobimport.js';
-import { bindAuto } from './registerauto.js';
+import { bindAuto, siteLink } from './registerauto.js';
 import { setStatusColour } from './statusbtn.js';
 
 const PP_PAYMENTS = 'https://pay.ponchopay.com/provider/admin/payments';
 const PILL = { ok: ['ok', 'Up to date'], bad: ['bad', 'Needs attention'], busy: ['info', 'Loading…'] };
 
-/** One row. r = { id, title, state: 'ok' | 'bad' | 'busy' | '', pill, detail, last, lastLabel, link: [text, address], button (html), auto } */
+/** One row. r = { id, title, state: 'ok' | 'bad' | 'busy' | '', pill, detail, last, lastLabel, url (its website: the title links to it), about, button (html), auto } */
 const row = r => `
   <div class="status-row ${r.state}" id="${r.id}">
     <span class="dot" aria-hidden="true"></span>
-    <div class="grow"><strong>${esc(r.title)}</strong> <span class="pill ${PILL[r.state]?.[0] || 'hidden'}" data-pill>${esc(r.pill || PILL[r.state]?.[1] || '')}</span>
+    <div class="grow"><strong>${siteLink(r.title, r.url)}</strong>${r.about ? ` ${esc(r.about)}` : ''} <span class="pill ${PILL[r.state]?.[0] || 'hidden'}" data-pill>${esc(r.pill || PILL[r.state]?.[1] || '')}</span>
       ${r.detail ? `<div class="small" data-detail>${esc(r.detail)}</div>` : ''}
       <div class="small muted">${esc(r.lastLabel)}: <b data-at="${esc(r.last || '')}">${esc(when(r.last))}</b></div>
       ${r.auto ? '<div data-auto></div>' : ''}</div>
-    <div class="actions">${r.link?.[1] ? `<a class="btn" href="${esc(r.link[1])}" target="_blank" rel="noopener">${esc(r.link[0])}</a>` : ''}${r.button}</div>
+    <div class="actions">${r.button}</div>
   </div>`;
 
 /** ctx = { view, email (who is logged in), limited (Managers / Deputies: only who is logged in, no connection checks),
@@ -49,12 +49,12 @@ export async function tabStatus({ view, email, limited, club = '', feat = () => 
         <h2 style="margin:0">Status</h2>
         ${who}
         ${note ? `<div class="msg info small">${note}</div>` : ''}
-        ${row({ id: 'stWp', title: 'WordPress (club websites)', state: s.wp.ok ? 'ok' : 'bad', pill: s.wp.ok ? 'Connected' : '', detail: s.wp.detail, last: s.wp.last, lastLabel: 'Orders last loaded',
-          link: ['Open WordPress', club && `${club}/wp-admin/`], button: '<button type="button" id="stRefresh">Load now</button>' })}
-        ${showHo ? row({ id: 'stHo', title: 'Registers (head office)', state: '', last: hoLast, lastLabel: 'Last loaded', auto: true,
-          link: ['Open Registers', HO_REGISTERS], button: '<button type="button" data-run hidden>Load now</button>' }) : ''}
-        ${showPp ? row({ id: 'stPp', title: 'PonchoPay (payments and payouts)', state: s.pp.ok ? 'ok' : 'bad', detail: s.pp.detail, last: s.pp.last, lastLabel: 'Last loaded', auto: true,
-          link: ['Open PonchoPay', PP_PAYMENTS], button: '<button type="button" data-run hidden>Load now</button>' }) : ''}
+        ${row({ id: 'stWp', title: 'WordPress', about: '(club websites)', state: s.wp.ok ? 'ok' : 'bad', pill: s.wp.ok ? 'Connected' : '', detail: s.wp.detail, last: s.wp.last, lastLabel: 'Orders last loaded',
+          url: club && `${club}/wp-admin/`, button: '<button type="button" id="stRefresh">Load now</button>' })}
+        ${showHo ? row({ id: 'stHo', title: 'Registers', about: '(head office)', state: '', last: hoLast, lastLabel: 'Last loaded', auto: true,
+          url: HO_REGISTERS, button: '<button type="button" data-run hidden>Load now</button>' }) : ''}
+        ${showPp ? row({ id: 'stPp', title: 'PonchoPay', about: '(payments and payouts)', state: s.pp.ok ? 'ok' : 'bad', detail: s.pp.detail, last: s.pp.last, lastLabel: 'Last loaded', auto: true,
+          url: PP_PAYMENTS, button: '<button type="button" data-run hidden>Load now</button>' }) : ''}
         <p class="small muted">All of these also load by themselves. The times, logins and bank statements are on Setup › Connections.</p>
       </div>`;
     view.querySelector('#stRefresh').onclick = refreshAll;

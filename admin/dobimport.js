@@ -140,8 +140,8 @@ export async function registersRow() {
   return {
     last,
     text: `${cc || 0} children's contacts and collection passwords, ${count || 0} dates of birth and notes.`,
-    buttons: `<a class="btn" href="${HO_REGISTERS}" target="_blank" rel="noopener">Open Registers</a>
-      <button type="button" id="hoAutoRun" hidden>Load now</button>`,
+    url: HO_REGISTERS,
+    buttons: '<button type="button" id="hoAutoRun" hidden>Load now</button>',
     help: '<div id="hoAuto"></div>',
   };
 }

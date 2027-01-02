@@ -21,7 +21,7 @@ import { loadCredits, creditsCard, useCreditDialog, undoCredit, giveCreditForOrd
 import { balances, creditUses, creditText, creditForOrder, creditGivenForOrder } from '../shared/credits.js';
 import { loadSendRequests, sendButton, bindSendButtons, forChild } from './send.js';
 import { loadAutopay, autopayCard } from './autopay.js';
-import { bindAuto } from './registerauto.js';
+import { bindAuto, siteLink } from './registerauto.js';
 import { autopayUses } from '../shared/autopay.js';
 
 const ADMIN_ORIGIN = location.origin;
@@ -321,21 +321,19 @@ export async function dataSourcesHtml(extra = {}) {   // extra: { wordpress, pon
       <p class="small muted" style="margin-top:0">Where the app's orders, payments, bank lines and children's details come from, and the logins and keys it uses to fetch them.</p>
       <div class="table-wrap"><table>
         <tr><th>Source</th><th>Last updated</th><th></th></tr>
-        <tr><td><b>WordPress</b> orders<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}, from the clubs' WooCommerce shops. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))}.</div>
+        <tr><td><b>${siteLink('WordPress', wp && `${wp}/wp-admin/`)}</b> orders<div class="small muted">${data.orders.length} orders from ${fmtD(settings.start_date)}, from the clubs' WooCommerce shops. Fetched automatically: ${esc(scheduleText(settings.woo_every_hours ?? 12, settings.woo_start_hour ?? 5))}.</div>
             ${settings.woo_last_error ? `<div class="msg bad small">${esc(settings.woo_last_error)}</div>` : ''}
             ${data.wpSaved ? '' : `<div class="msg warn small">The daily fetch needs the WordPress login. ${c.user && c.pass ? 'Use the one saved in this browser:' : 'Add it below.'}</div>`}</td>
           <td class="small ${stale(settings.woo_synced_at) ? 'bad' : ''}">${fmtWhen(settings.woo_synced_at)}</td>
-          <td><div class="actions">${wp ? `<a class="btn" href="${esc(wp)}/wp-admin/" target="_blank" rel="noopener">Open WordPress</a>` : ''}
-            ${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
+          <td><div class="actions">${!data.wpSaved && c.user && c.pass ? '<button id="pmWp" class="primary">Save login for daily fetch</button>' : ''}
             ${data.wpSaved ? '<button id="pmOrders">🔄 Refresh orders</button>' : ''}</div><div id="pmOrdersMsg" class="small muted"></div></td></tr>
         ${sub(extra.wordpress)}
-        <tr><td><b>PonchoPay</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.</div></td>
+        <tr><td><b>${siteLink('PonchoPay', `${PP_ORIGIN}/provider/admin/payments`)}</b> payments and payouts<div class="small muted">${data.payments.length} payments, ${data.payouts.length} payouts.</div></td>
           <td id="ppAutoAt" data-at="${esc(settings.pp_synced_at || '')}" class="small ${stale(settings.pp_synced_at) ? 'bad' : ''}">${fmtWhen(settings.pp_synced_at)}</td>
-          <td><div class="actions"><a class="btn" href="${PP_ORIGIN}/provider/admin/payments" target="_blank" rel="noopener">Open PonchoPay</a>
-            <button type="button" id="ppAutoRun" hidden>Load now</button></div></td></tr>
+          <td><div class="actions"><button type="button" id="ppAutoRun" hidden>Load now</button></div></td></tr>
         ${sub('<div id="ppAuto"></div>')}
         ${sub(extra.ponchopay)}
-        ${extra.registers ? `<tr><td><b>Registers</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
+        ${extra.registers ? `<tr><td><b>${siteLink('Registers', extra.registers.url)}</b> (head office)<div class="small muted">${extra.registers.text}</div></td>
           <td id="hoAutoAt" data-at="${esc(extra.registers.last || '')}" class="small">${'last' in extra.registers ? fmtWhen(extra.registers.last) : ''}</td>
           <td><div class="actions">${extra.registers.buttons || ''}</div></td></tr>
         ${sub(extra.registers.help)}` : ''}
