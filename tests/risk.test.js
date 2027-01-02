@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { activityKey, uniqueActivities, formsFor, everyDayForms, dayRisks, reviewState, readFileName, formProblem } from '../shared/risk.js';
+
+const sql = readFileSync(new URL('../supabase/105_risk_assessments.sql', import.meta.url), 'utf8');
+const names = [...sql.split('insert into activities (name) values')[1].split('on conflict')[0].matchAll(/\('((?:[^']|'')+)'\)/g)].map(m => m[1].replace(/''/g, "'"));
+const known = uniqueActivities(names), clubs = [{ slug: 'north', name: 'North Town', label: 'North' }, { slug: 'west', name: 'West Town', label: 'West' }];
+const form = (title, x = {}) => ({ id: title, title, activities: [title], clubs: null, every_day: false, review_on: null, archived_at: null, ...x });
+
+test('activities: the same one at another age group or time is one', () => {
+  for (const n of ['Around The World', 'Around The World ASC', 'Around the World (Nursery - Yr2)']) assert.equal(activityKey(n), 'around the world');
+  assert.equal(activityKey('Track & Field'), activityKey('Track and Field (Nursery-Yr6)'));
+  assert.equal(activityKey('Fun Fest Boot Camp (Yrs 3-6)'), activityKey('Fun Fest Bootcamp 15:00-16:30'));
+  assert.notEqual(activityKey('Fun Day Friday'), activityKey('Fun Day Friday & Water fight'));
+  assert.ok(names.length > 240 && !names.some(n => /auto-draft/i.test(n)));
+  assert.equal(new Set(names.map(n => n.toLowerCase())).size, names.length);
+  assert.equal(known.filter(a => a.key === 'around the world').length, 1);
+});
+test('forms: the club’s own and every-club ones, else another club’s, marked', () => {
+  const forms = [form('Archery', { clubs: ['west'] }), form('Archery', { id: 'n', clubs: ['north'] }), form('Pottery', { clubs: ['west'] }), form('Hockey', { archived_at: 'x' }), form('Site', { activities: [], every_day: true, clubs: ['north'] })];
+  assert.deepEqual(formsFor('Archery', forms, 'north').forms.map(f => f.id), ['n']);
+  const p = formsFor('Pottery (yrs 3-6)', forms, 'north'); assert.deepEqual([p.forms.length, p.other], [1, true]);
+  assert.deepEqual(formsFor('Hockey', forms, 'north'), { forms: [], other: false });
+  assert.deepEqual([everyDayForms(forms, 'north').length, everyDayForms(forms, 'west').length], [1, 0]);
+  const d = dayRisks([{ activity: 'Pottery', slot: 'PM', child_id: '1' }, { activity: 'Archery', slot: 'AM', child_id: '1' }, { activity: 'Archery', slot: 'PM', child_id: '2' }, { activity: 'Archery', slot: 'PM', child_id: '1' }, { activity: '', child_id: '3' }], forms, 'north');
+  assert.deepEqual(d.map(r => [r.name, r.sessions.join(), r.kids, r.forms.length, r.other]), [['Archery', 'AM,PM', 2, 1, false], ['Pottery', 'PM', 1, 1, true]]);
+});
+test('files are matched by name', () => {
+  const r = f => { const { activities, clubs: c, every_day, old, unknown } = readFileName(f, known, clubs); return [activities.join('|'), c, every_day, old, unknown.length]; };
+  assert.deepEqual(r('Archery - West Town.pdf'), ['Archery', ['west'], false, false, 0]);
+  assert.deepEqual(r('Lights, Camera, Action - North.doc'), ['Lights, Camera, Action', ['north'], false, false, 0]);
+  assert.deepEqual(r('Autumn Gardens + Winter Gardens.pdf'), ['Autumn Gardens|Winter Gardens', null, false, false, 0]);
+  assert.deepEqual(r('Sand Fest (Salt Painting) - North Town.pdf'), ['Sand Fest', ['north'], false, false, 0]);
+  assert.deepEqual(r('Fun Day Friday & Water fight.pdf')[0], 'Fun Day Friday & Water fight');
+  assert.deepEqual(r('Old - Archery - West.docx'), ['Archery', ['west'], false, true, 0]);
+  assert.deepEqual(r('Site Risk Assessment - North Town.pdf'), ['', ['north'], true, false, 0]);
+  assert.equal(r('All ball games Risk Assessment.pdf')[4], 1);
+  assert.match(formProblem({ title: 'A', unknown: ['X'] }), /X/); assert.equal(formProblem({ title: 'A', clubs: null }), '');
+});
+test('review dates', () => {
+  const s = d => reviewState({ review_on: d }, '2027-01-02');
+  assert.deepEqual([s(null), s('2026-12-31'), s('2027-01-31'), s('2027-04-30')], ['none', 'overdue', 'soon', 'ok']);
+});
